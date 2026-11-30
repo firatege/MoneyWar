@@ -1,0 +1,389 @@
+//! Bölgeler arası ham madde ticareti. Sınırlar ölçümden önce
+//! `docs/company-plan.md` dosyasına yazıldı (33–42).
+
+mod common;
+
+use common::{
+    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, food, play, raw,
+    rules, scenario, shared, uneven,
+};
+use moneywar_companies::{FoodRules, History, RouteKind, TradeRules};
+use moneywar_society::{Event, Region, Scenario, Supply};
+
+const START: u32 = 61;
+const END: u32 = 72;
+const LATE: usize = END as usize + 36;
+
+fn trade_of(rules: &FoodRules) -> TradeRules {
+    rules.trade.clone().unwrap()
+}
+
+/// 12 ay sıfır hasat; `region` yoksa her bölgede.
+fn no_harvest(region: Option<Region>) -> Scenario {
+    let mut event = Event::new("hasat yok", region, START, END);
+    event.supplies_bps[Supply::Food as usize] = 0;
+    Scenario {
+        events: vec![event],
+        ..scenario("baseline")
+    }
+}
+
+fn imported(h: &History, month: usize, region: Region) -> u64 {
+    shared(h, month, region).materials.imported
+}
+
+fn total_trade(h: &History, month: usize) -> u64 {
+    Region::ALL.iter().map(|r| imported(h, month, *r)).sum()
+}
+
+fn exports(h: &History, region: Region) -> u64 {
+    (1..=h.reports().len())
+        .map(|m| shared(h, m, region).materials.exported)
+        .sum()
+}
+
+/// Karşılanmayan ve istenen gıda.
+fn unmet(h: &History, regions: &[Region]) -> (u64, u64) {
+    let reports = (1..=h.reports().len()).flat_map(|m| regions.iter().map(move |r| (m, *r)));
+    reports.fold((0, 0), |(missing, demand), (m, region)| {
+        let r = food(h, m, region);
+        (missing + r.demand - r.sold, demand + r.demand)
+    })
+}
+
+/// 33. sınır: her gönderi, ay başındaki fiyat ve stoklara göre denetlenir.
+fn check_routes(h: &History, rules: &FoodRules) {
+    let trade = trade_of(rules);
+    for (m, report) in h.reports().iter().enumerate() {
+        let old = &h.worlds()[m];
+        for route in &report.routes {
+            let (from, to) = (route.from, route.to);
+            let at = format!("ay {} {} → {}", m + 1, from.name(), to.name());
+            let landed = old.raw_company(from).price + route.freight;
+            assert_eq!(route.price, old.raw_company(from).price, "{at}");
+            assert!(route.freight >= trade.freight, "{at}");
+            assert_eq!(route.freight % trade.freight.max(1), 0, "{at}");
+            let i = to.index();
+            let outside = (report.food[i].inputs)
+                .checked_div(report.food[i].produced)
+                .unwrap_or(rules.input_cost);
+            match route.kind {
+                RouteKind::Cheap => assert!(landed < old.raw_company(to).price, "{at}"),
+                RouteKind::Shortage => {
+                    assert!(landed + outside <= report.food[i].price, "{at}");
+                }
+            }
+            let seller = &report.regions[from.index()].materials;
+            let kept = seller.ordered + seller.ordered * u64::from(trade.reserve_bps) / 10_000;
+            let stock = old.raw_company(from).stock;
+            assert!(stock - seller.exported >= kept, "{at}: {stock} {kept}");
+        }
+    }
+}
+
+#[test]
+fn every_shipment_respects_price_stock_and_local_orders() {
+    let mut kinds = [0, 0];
+    for s in [scenario("together"), no_harvest(Some(Region::Ege))] {
+        for rules in [rules(), uneven()] {
+            let h = play(&s, &rules, STEPS);
+            check_books(&h);
+            check_routes(&h, &rules);
+            for route in h.reports().iter().flat_map(|r| &r.routes) {
+                kinds[usize::from(route.kind == RouteKind::Shortage)] += 1;
+            }
+        }
+    }
+    assert!(kinds.iter().all(|count| *count > 0), "{kinds:?}");
+}
+
+/// Kıtlıkta ödenen fiyattan gıdanın diğer girdisi çıkarılmıştır: varış fiyatı
+/// gıda fiyatının altında olsa da zararına alım yapılmaz.
+#[test]
+fn a_shortage_is_not_filled_at_a_loss() {
+    let trade = TradeRules {
+        freight: 600,
+        ..trade_of(&rules())
+    };
+    let dear = FoodRules {
+        trade: Some(trade),
+        ..rules()
+    };
+    let h = play(&no_harvest(Some(Region::Ege)), &dear, STEPS);
+    check_routes(&h, &dear);
+    assert!((1..=END as usize).all(|m| total_trade(&h, m) == 0));
+}
+
+/// 34. sınır.
+#[test]
+fn equal_regions_do_not_trade() {
+    let h = play(&scenario("baseline"), &rules(), STEPS);
+    assert!((1..=STEPS as usize).all(|m| total_trade(&h, m) == 0));
+}
+
+/// 35. sınır.
+#[test]
+fn very_expensive_transport_gives_the_game_without_trade() {
+    for s in [scenario("together"), no_harvest(Some(Region::Ege))] {
+        let trade = TradeRules {
+            freight: 1_000_000,
+            ..trade_of(&uneven())
+        };
+        let expensive = FoodRules {
+            trade: Some(trade),
+            ..uneven()
+        };
+        let without = FoodRules {
+            trade: None,
+            ..uneven()
+        };
+        let (a, b) = (play(&s, &expensive, STEPS), play(&s, &without, STEPS));
+        assert_eq!(a.worlds(), b.worlds());
+    }
+}
+
+/// Net alışın yönü kaç kez değişti?
+fn turns(h: &History, region: Region) -> usize {
+    let directions: Vec<bool> = (SETTLED..=h.reports().len())
+        .map(|m| &shared(h, m, region).materials)
+        .filter(|m| m.imported != m.exported)
+        .map(|m| m.imported > m.exported)
+        .collect();
+    directions.windows(2).filter(|w| w[0] != w[1]).count()
+}
+
+/// 36. sınır.
+#[test]
+fn different_land_creates_calm_trade() {
+    for name in ["baseline", "together"] {
+        let h = play(&scenario(name), &uneven(), STEPS);
+        check_books(&h);
+        check_stock(name, &h, SETTLED);
+        check_no_takeover(name, &h);
+        let last = STEPS as usize;
+        assert!(total_trade(&h, last) > 0, "{name}");
+        for region in Region::ALL {
+            let at = format!("{name} {}", region.name());
+            let turns = turns(&h, region);
+            assert!(turns <= 8, "{at}: {turns} dönüş");
+            let shares: Vec<u64> = (last - 119..=last)
+                .map(|m| {
+                    let ordered = shared(&h, m, region).materials.ordered;
+                    imported(&h, m, region) * 10_000 / ordered.max(1)
+                })
+                .collect();
+            let range = shares.iter().max().unwrap() - shares.iter().min().unwrap();
+            assert!(range <= 1_000, "{at}: {range}");
+        }
+    }
+}
+
+/// 37. sınır.
+#[test]
+fn trade_eases_a_regional_crisis_and_then_fades() {
+    let s = no_harvest(Some(Region::Ege));
+    let (with, without) = (play(&s, &rules(), STEPS), play(&s, &closed(), STEPS));
+    check_books(&with);
+    let missing = |h| unmet(h, &[Region::Ege]).0;
+    let (a, b) = (missing(&with), missing(&without));
+    assert!(b > 0 && a * 100 <= b * 80, "{a} {b}");
+    for month in SETTLED..=STEPS as usize {
+        for region in Region::ALL {
+            let r = food(&with, month, region);
+            let at = format!("ay {month} {}", region.name());
+            assert!(region == Region::Ege || coverage(r) >= 9_500, "{at}");
+            if month >= LATE {
+                let (price, cost) = (r.price * 10_000, r.unit_cost);
+                assert!(price >= cost * 10_250 && price <= cost * 11_500, "{at}");
+                assert_eq!(r.injection + raw(&with, month, region).injection, 0, "{at}");
+            }
+        }
+        let made: u64 = (Region::ALL.iter())
+            .map(|r| raw(&with, month, *r).produced)
+            .sum();
+        let traded = total_trade(&with, month);
+        assert!(
+            month < LATE || traded * 100 <= made * 2,
+            "ay {month}: {traded} {made}"
+        );
+    }
+    check_stock("kriz", &with, LATE);
+}
+
+/// Yeni sahip kriz fiyatını sürdürmez; fiyat devralmadan sonraki ay düşer.
+#[test]
+fn a_new_owner_drops_the_crisis_price_next_month() {
+    let h = play(&no_harvest(Some(Region::Ege)), &rules(), STEPS);
+    let start = raw(&h, START as usize, Region::Ege).price;
+    let month = (1..STEPS as usize)
+        .find(|m| raw(&h, *m, Region::Ege).injection > 0)
+        .expect("ham madde şirketi krizde el değiştirmeli");
+    let price = |m| raw(&h, m, Region::Ege).price;
+    assert!(price(month) > start * 2, "{start} {}", price(month));
+    assert!(price(month + 1) * 10 <= start * 12, "{}", price(month + 1));
+}
+
+/// 43. sınır: hangi bölgede ve ne kadar sürerse sürsün, ticaret krizi ağırlaştırmaz.
+#[test]
+fn trade_does_not_worsen_a_crisis_in_any_region() {
+    let (mut open_total, mut closed_total) = (0, 0);
+    let mut worse = Vec::new();
+    for name in ["baseline", "together"] {
+        for region in Region::ALL {
+            for months in [6, 12, 24] {
+                let end = START + months - 1;
+                let mut event = Event::new("hasat yok", Some(region), START, end);
+                event.supplies_bps[Supply::Food as usize] = 0;
+                let mut s = scenario(name);
+                s.events.push(event);
+                let h = play(&s, &rules(), STEPS);
+                let open = unmet(&h, &Region::ALL).0;
+                let closed = unmet(&play(&s, &closed(), STEPS), &Region::ALL).0;
+                let need = food(&h, START as usize, region).needed;
+                if open > closed + need / 2 {
+                    worse.push((name, region.name(), months, closed, open));
+                }
+                let late = (end as usize + 36..=STEPS as usize)
+                    .flat_map(|m| Region::ALL.map(|r| (m, r)))
+                    .any(|(m, r)| food(&h, m, r).injection + raw(&h, m, r).injection > 0);
+                assert!(!late, "{name} {} {months}: geç devir", region.name());
+                (open_total, closed_total) = (open_total + open, closed_total + closed);
+            }
+        }
+    }
+    assert!(worse.is_empty(), "{worse:#?}");
+    assert!(open_total < closed_total, "{open_total} {closed_total}");
+}
+
+/// Çalışamayacak şirket el değiştirmez: uzun krizde yeni sahiplerin parası
+/// boşa gitmez, her şirket en çok bir kez el değiştirir.
+#[test]
+fn a_long_crisis_does_not_waste_new_owners() {
+    let mut event = Event::new("hasat yok", None, START, START + 35);
+    event.supplies_bps[Supply::Food as usize] = 0;
+    let s = Scenario {
+        events: vec![event],
+        ..scenario("baseline")
+    };
+    let h = play(&s, &closed(), STEPS);
+    for region in Region::ALL {
+        let reports = || {
+            h.reports()
+                .iter()
+                .map(|r| (&r.food[region.index()], &r.raw[region.index()]))
+        };
+        let foods = reports().filter(|(food, _)| food.injection > 0).count();
+        let raws = reports().filter(|(_, raw)| raw.injection > 0).count();
+        assert!(foods <= 1 && raws <= 1, "{}: {foods} {raws}", region.name());
+    }
+}
+
+/// 38. sınır.
+#[test]
+fn trade_does_not_worsen_a_crisis_everywhere() {
+    let s = no_harvest(None);
+    let [a, b] = [rules(), closed()].map(|rules| {
+        let (missing, demand) = unmet(&play(&s, &rules, STEPS), &Region::ALL);
+        missing * 10_000 / demand
+    });
+    assert!(b > 0 && a <= b + 100, "{a} {b}");
+}
+
+/// 39. sınır.
+#[test]
+fn a_crisis_at_the_main_seller_heals() {
+    let calm = play(&scenario("baseline"), &uneven(), STEPS);
+    let seller = (Region::ALL.into_iter())
+        .max_by_key(|region| exports(&calm, *region))
+        .unwrap();
+    let h = play(&no_harvest(Some(seller)), &uneven(), STEPS);
+    check_books(&h);
+    check_stock("satıcı krizi", &h, LATE);
+    for month in LATE..=STEPS as usize {
+        for region in Region::ALL {
+            let money = food(&h, month, region).injection + raw(&h, month, region).injection;
+            assert_eq!(money, 0, "ay {month} {}", region.name());
+        }
+    }
+}
+
+fn swap(region: Region) -> Region {
+    match region {
+        Region::Marmara => Region::DoguAnadolu,
+        Region::DoguAnadolu => Region::Marmara,
+        other => other,
+    }
+}
+
+/// 40. sınır: bölgelerin verisi, toprağı ve komşuları birlikte değişir.
+#[test]
+fn region_order_does_not_change_trade() {
+    let (s, rules) = (scenario("together"), uneven());
+    let mut swapped = s.clone();
+    swapped.regions.swap(0, 5);
+    let mut land = rules.land_bps;
+    land.swap(0, 5);
+    let trade = trade_of(&rules);
+    let neighbors = (trade.neighbors.iter().rev())
+        .map(|(a, b)| (swap(*b), swap(*a)))
+        .collect();
+    let other = FoodRules {
+        land_bps: land,
+        trade: Some(TradeRules { neighbors, ..trade }),
+        ..rules.clone()
+    };
+    let (first, second) = (play(&s, &rules, 240), play(&swapped, &other, 240));
+    let mut count = 0;
+    for (a, b) in first.worlds().iter().zip(second.worlds()) {
+        for region in Region::ALL {
+            let same = swap(region);
+            assert_eq!(a.company(region), b.company(same));
+            assert_eq!(a.raw_company(region), b.raw_company(same));
+            assert_eq!(a.materials(region), b.materials(same));
+        }
+    }
+    for (a, b) in first.reports().iter().zip(second.reports()) {
+        count += a.routes.len();
+        assert_eq!(a.routes.len(), b.routes.len());
+        for region in Region::ALL {
+            let (x, y) = (&a.regions[region.index()], &b.regions[swap(region).index()]);
+            assert_eq!(x.materials, y.materials);
+        }
+    }
+    assert!(count > 0);
+}
+
+/// 42. sınır: her ayar tek başına yarıya iner ve iki katına çıkar.
+#[test]
+fn trade_does_not_depend_on_exact_numbers() {
+    type Change = fn(&mut FoodRules, u32, u32);
+    let changes: [(&str, Change); 4] = [
+        ("taşıma", |r, times, parts| {
+            let trade = r.trade.as_mut().unwrap();
+            trade.freight = trade.freight * u64::from(times) / u64::from(parts);
+        }),
+        ("yedek", |r, times, parts| {
+            let trade = r.trade.as_mut().unwrap();
+            trade.reserve_bps = trade.reserve_bps * times / parts;
+        }),
+        ("ucuz alım", |r, times, parts| {
+            let trade = r.trade.as_mut().unwrap();
+            trade.gap_use_bps = trade.gap_use_bps * times / parts;
+            trade.max_cheap_bps = trade.max_cheap_bps * times / parts;
+        }),
+        ("ham madde yedeği", |r, times, parts| {
+            r.raw.spare_bps = r.raw.spare_bps * times / parts;
+        }),
+    ];
+    for (label, change) in changes {
+        for (times, parts) in [(1, 2), (2, 1)] {
+            let mut rules = uneven();
+            change(&mut rules, times, parts);
+            let h = play(&scenario("together"), &rules, STEPS);
+            let label = format!("{label} {times}/{parts}");
+            check_stock(&label, &h, SETTLED);
+            check_no_takeover(&label, &h);
+            check_routes(&h, &rules);
+        }
+    }
+}

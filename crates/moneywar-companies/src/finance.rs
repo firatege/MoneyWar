@@ -5,14 +5,15 @@ use crate::{
     math::{mul, share, step_size},
 };
 
-/// Satış − maaş − girdi + stok değişimi. Kasadaki değişimle aynı değildir.
+/// Gelir − giderler + stok değişimleri (önce, sonra, birim değeri). Kasadaki değişimle aynı değildir.
 pub(crate) fn profit(
     income: u64,
     costs: u64,
-    stocks: (u64, u64),
-    stock_value: u64,
+    stocks: &[(u64, u64, u64)],
 ) -> Result<i64, CompanyError> {
-    let change = (i128::from(stocks.1) - i128::from(stocks.0)) * i128::from(stock_value);
+    let change: i128 = (stocks.iter())
+        .map(|(old, new, value)| (i128::from(*new) - i128::from(*old)) * i128::from(*value))
+        .sum();
     i64::try_from(i128::from(income) - i128::from(costs) + change)
         .map_err(|_| CompanyError::Overflow)
 }
@@ -98,8 +99,9 @@ mod tests {
 
     #[test]
     fn profit_counts_stock_changes() {
-        assert_eq!(profit(100, 60, (10, 5), 4).unwrap(), 20);
-        assert_eq!(profit(100, 160, (10, 5), 4).unwrap(), -80);
+        assert_eq!(profit(100, 60, &[(10, 5, 4)]).unwrap(), 20);
+        assert_eq!(profit(100, 160, &[(10, 5, 4)]).unwrap(), -80);
+        assert_eq!(profit(100, 60, &[(10, 5, 4), (2, 9, 3)]).unwrap(), 41);
     }
 
     /// Büyümeye hazır bir şirket; iş yeri 100, bedeli 10.
@@ -121,7 +123,6 @@ mod tests {
             },
             profits: [1; PROFIT_MONTHS],
             premium_bps: 0,
-            pay_balance: 0,
             move_carry: 0,
             last_takeover: None,
         }

@@ -1,4 +1,4 @@
-//! Bir gıda şirketinin durumu.
+//! Şirketlerin ve bölgedeki ham maddenin durumu.
 
 use serde::Serialize;
 
@@ -34,7 +34,7 @@ pub(crate) struct Streaks {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Company {
     pub cash: u64,
-    /// Gelecek ay satılabilecek gıda.
+    /// Gelecek ay satılabilecek mal.
     pub stock: u64,
     /// Açtığı işler; hepsi dolu olmayabilir.
     pub jobs: u64,
@@ -43,7 +43,7 @@ pub struct Company {
     pub capacity: u64,
     pub project: Option<Project>,
     pub price: u64,
-    /// Aylık satın alınabilecek gıda tahmini.
+    /// Beklenen aylık talep.
     pub expected_demand: u64,
     /// Beklenen verim, normale göre.
     pub expected_yield_bps: u64,
@@ -52,14 +52,31 @@ pub struct Company {
     pub expected_fill_bps: u64,
     /// Diğer genel işlerin maaşından ne kadar fazla ödüyor?
     pub premium_bps: u32,
-    /// Maaş hesabı: hanelere ödenen − işverenlerin borcu.
-    pub pay_balance: i64,
     /// İşten işe geçişin bir sonraki aya kalan kesri.
     pub(crate) move_carry: u64,
     pub(crate) streaks: Streaks,
     /// Son ayların kârı; en yeni ay başta.
     pub(crate) profits: [i64; PROFIT_MONTHS],
     pub(crate) last_takeover: Option<u32>,
+}
+
+/// Gıda şirketinin elindeki ham madde.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Materials {
+    /// Gelecek ay kullanılabilecek miktar.
+    pub stock: u64,
+    /// En son alımın birim maliyeti.
+    pub cost: u64,
+}
+
+/// Bir bölgenin şirketleri ve ortak hesapları.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Local {
+    pub food: Company,
+    pub raw: Company,
+    pub materials: Materials,
+    /// Maaş hesabı: hanelere ödenen − bütün işverenlerin borcu.
+    pub pay_balance: i64,
 }
 
 impl Company {
@@ -88,7 +105,7 @@ impl Company {
     }
 }
 
-/// Kadro tam çalışırken bir birim gıdanın maliyeti. Satış düşünce artmaz;
+/// Kadro tam çalışırken bir birim malın maliyeti. Satış düşünce artmaz;
 /// böylece satış düştü diye fiyat yükselmez.
 pub(crate) fn unit_cost(
     wage: u64,
@@ -102,6 +119,11 @@ pub(crate) fn unit_cost(
         return Err(CompanyError::Inconsistent("beklenen verim sıfır"));
     }
     add(labor.div_ceil(output), input_cost)
+}
+
+/// Maliyet ve normal kâr payı.
+pub(crate) fn normal_price(cost: u64, rules: &FoodRules) -> Result<u64, CompanyError> {
+    add(cost, share(cost, rules.normal_margin_bps)?)
 }
 
 /// Dolu işlerin payı; kurallardaki alt sınırın altında sayılmaz.

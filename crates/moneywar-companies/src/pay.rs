@@ -13,6 +13,7 @@ use crate::{
     plan::count,
     rules::MAX_VALUE,
     setup::Conditions,
+    staff::SIDES,
 };
 
 /// Maaş artınca kasa en az bu kadar aylık maaşa yetmeli.
@@ -164,40 +165,47 @@ fn raise(
     })
 }
 
-/// Bu ayın maaşlarını belirler. `others`, geçen ayın diğer genel işçileridir.
-pub(crate) fn set_wages(
-    now: Conditions,
-    company: &Company,
-    others: u64,
-) -> Result<Conditions, CompanyError> {
-    let other_wage = now.other_wage;
-    let wage = company_wage(other_wage, company.premium_bps)?;
-    let workers = i128::from(add(company.staff, others)?);
-    let due = i128::from(mul(company.staff, wage)?) + i128::from(mul(others, other_wage)?)
-        - i128::from(company.pay_balance);
-    let average = match workers {
-        0 => i128::from(other_wage),
-        _ => (due + workers / 2).div_euclid(workers),
+/// Bir işverenin işçileri ve ödediği maaş.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Side {
+    pub workers: u64,
+    pub wage: u64,
+}
+
+/// Toplumun göreceği ortalama maaş. `sides`, geçen ayın kadrolarıdır; sonuncusu
+/// en düşük maaşı ödeyen diğer işlerdir.
+pub(crate) fn average_wage(sides: &[Side; SIDES], balance: i64) -> Result<u64, CompanyError> {
+    let (workers, due) = totals(sides)?;
+    let other = i128::from(sides[SIDES - 1].wage);
+    let highest = sides.iter().map(|s| i128::from(s.wage)).max();
+    let average = match i128::from(workers) {
+        0 => other,
+        all => (i128::from(due) - i128::from(balance) + all / 2).div_euclid(all),
     };
-    let average = average.clamp(i128::from(other_wage), i128::from(wage));
-    Ok(Conditions {
-        wage,
-        average_wage: u64::try_from(average).map_err(|_| CompanyError::Overflow)?,
-        ..now
-    })
+    u64::try_from(average.clamp(other, highest.unwrap_or(other)))
+        .map_err(|_| CompanyError::Overflow)
 }
 
 /// Maaş hesabının ay sonu: hanelere ödenen − işverenlerin borcu eklenir.
 pub(crate) fn close_balance(
     balance: i64,
-    now: &Conditions,
-    staff: u64,
-    others: u64,
+    average: u64,
+    sides: &[Side; SIDES],
 ) -> Result<i64, CompanyError> {
-    let paid = mul(add(staff, others)?, now.average_wage)?;
-    let due = add(mul(staff, now.wage)?, mul(others, now.other_wage)?)?;
+    let (workers, due) = totals(sides)?;
+    let paid = mul(workers, average)?;
     i64::try_from(i128::from(balance) + i128::from(paid) - i128::from(due))
         .map_err(|_| CompanyError::Overflow)
+}
+
+/// Bütün işçiler ve onlara borçlanılan maaş.
+fn totals(sides: &[Side; SIDES]) -> Result<(u64, u64), CompanyError> {
+    sides.iter().try_fold((0, 0), |(workers, due), side| {
+        Ok((
+            add(workers, side.workers)?,
+            add(due, mul(side.workers, side.wage)?)?,
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -234,12 +242,12 @@ mod tests {
         Conditions {
             wage: 9_500,
             other_wage: 9_500,
-            average_wage: 9_500,
             input_cost: 730,
-            other_posts: 900,
+            outside_cost: 328,
             harvest_bps: 10_000,
-            basket: 4_000,
-            essentials: 2_000,
+            has_materials: true,
+            material_price: 402,
+            can_restart: true,
         }
     }
 
@@ -371,34 +379,37 @@ mod tests {
         assert_eq!((paid(1), paid(0)), (0, 0));
     }
 
+    fn sides(food: (u64, u64), raw: (u64, u64), other: (u64, u64)) -> [Side; SIDES] {
+        [food, raw, other].map(|(workers, wage)| Side { workers, wage })
+    }
+
     /// Kadro değişince oluşan fark sonraki ay geri alınır.
     #[test]
     fn the_pay_difference_is_returned_next_month() {
-        let old = company(100, 5_000, Streaks::default());
-        let now = set_wages(conditions(), &old, 300).unwrap();
-        // (100 × 14.250 + 300 × 9.500) / 400
-        assert_eq!((now.wage, now.average_wage), (14_250, 10_688));
-        let balance = close_balance(0, &now, 120, 280).unwrap();
-        assert_eq!(balance, 400 * 10_688 - 120 * 14_250 - 280 * 9_500);
-        let next = Company {
-            staff: 120,
-            pay_balance: balance,
-            ..old
-        };
-        let now = set_wages(conditions(), &next, 280).unwrap();
-        let rest = close_balance(balance, &now, 120, 280).unwrap();
+        let before = sides((60, 14_250), (40, 11_400), (300, 9_500));
+        let average = average_wage(&before, 0).unwrap();
+        // (60 × 14.250 + 40 × 11.400 + 300 × 9.500) / 400
+        assert_eq!(average, 10_403);
+        let after = sides((70, 14_250), (50, 11_400), (280, 9_500));
+        let balance = close_balance(0, average, &after).unwrap();
+        assert_eq!(
+            balance,
+            400 * 10_403 - 70 * 14_250 - 50 * 11_400 - 280 * 9_500
+        );
+        let next = average_wage(&after, balance).unwrap();
+        let rest = close_balance(balance, next, &after).unwrap();
         assert!(rest.abs() <= 200, "{balance} → {rest}");
     }
 
     #[test]
     fn without_a_premium_or_workers_the_average_is_the_other_wage() {
-        for (staff, premium, others) in [(100, 0, 300), (0, 5_000, 0), (0, 5_000, 300)] {
-            let old = Company {
-                pay_balance: 77,
-                ..company(staff, premium, Streaks::default())
-            };
-            let now = set_wages(conditions(), &old, others).unwrap();
-            assert_eq!(now.average_wage, 9_500);
+        let cases = [
+            sides((100, 9_500), (50, 9_500), (300, 9_500)),
+            sides((0, 14_250), (0, 11_400), (0, 9_500)),
+            sides((0, 14_250), (0, 11_400), (300, 9_500)),
+        ];
+        for case in cases {
+            assert_eq!(average_wage(&case, 77).unwrap(), 9_500);
         }
     }
 }

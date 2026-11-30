@@ -1,6 +1,33 @@
 {
   "output_per_worker": 28,
-  "input_cost": 730,
+  "input_cost": 328,
+  "raw": {
+    "output_per_worker": 56,
+    "input_cost": 200,
+    "spare_bps": 5000,
+    "speed_bps": 2500
+  },
+  "land_bps": [10000, 10000, 10000, 10000, 10000, 10000, 10000],
+  "trade": {
+    "neighbors": [
+      ["marmara", "ege"],
+      ["marmara", "ic_anadolu"],
+      ["marmara", "karadeniz"],
+      ["ege", "akdeniz"],
+      ["ege", "ic_anadolu"],
+      ["akdeniz", "ic_anadolu"],
+      ["akdeniz", "dogu_anadolu"],
+      ["akdeniz", "guneydogu_anadolu"],
+      ["ic_anadolu", "karadeniz"],
+      ["ic_anadolu", "dogu_anadolu"],
+      ["karadeniz", "dogu_anadolu"],
+      ["dogu_anadolu", "guneydogu_anadolu"]
+    ],
+    "freight": 15,
+    "gap_use_bps": 20000,
+    "max_cheap_bps": 2500,
+    "reserve_bps": 3000
+  },
   "normal_margin_bps": 875,
   "min_margin_bps": 250,
   "max_margin_bps": 1500,

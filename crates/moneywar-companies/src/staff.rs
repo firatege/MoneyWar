@@ -1,26 +1,31 @@
-//! Genel işçileri şirket ile diğer genel işler arasında paylaştırır.
+//! Genel işçileri gıda şirketi, ham madde şirketi ve diğer işler arasında
+//! paylaştırır.
 //!
 //! Toplum kodu işçiyi işverene göre saymaz; bu yüzden paylaşım yaklaşıktır.
-//! Önce kalan işçiler eski paylarına göre, sonra yeni girenler boş işlere göre
-//! ve maaşa bölünür. Daha çok ödeyen şirkete diğer işlerden de geçilir. İşi kapanan işçi, aynı ay diğer taraftaki boş işe geçebilir.
+//! Önce kalan işçiler eski paylarına göre, sonra yeni girenler boş işlere ve
+//! maaşa göre bölünür. Daha çok ödeyen şirkete diğer işlerden de geçilir. İşi
+//! kapanan işçi, aynı ay başka bir taraftaki boş işe geçebilir.
 
 use crate::{
     CompanyError,
-    math::{BPS, add, first_share, mul},
+    math::{BPS, add, mul, split},
 };
 
-/// Şirkette çalışmayan genel işçiler.
-pub(crate) fn other_workers(total: u64, staff: u64) -> Result<u64, CompanyError> {
-    (total.checked_sub(staff)).ok_or(CompanyError::Inconsistent(
-        "şirketin işçileri toplamdan fazla",
+/// Gıda, ham madde ve diğer işler; bu sırayla.
+pub(crate) const SIDES: usize = 3;
+const FULL: u64 = BPS as u64;
+
+/// Şirketlerde çalışmayan genel işçiler.
+pub(crate) fn other_workers(total: u64, companies: [u64; 2]) -> Result<u64, CompanyError> {
+    (total.checked_sub(add(companies[0], companies[1])?)).ok_or(CompanyError::Inconsistent(
+        "şirketlerin işçileri toplamdan fazla",
     ))
 }
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Workers {
-    /// Geçen ayın işçileri: şirket ve bütün genel işler.
-    pub staff_before: u64,
-    pub total_before: u64,
+    /// Geçen ayın işçileri, taraflara göre.
+    pub before: [u64; SIDES],
     pub total: u64,
     /// Bu ay işe girenler.
     pub hired: u64,
@@ -30,30 +35,25 @@ impl Workers {
     /// Çiftler önceki ve bu aydır. Başka bölgeden gelenlerin işe girişi ayrı
     /// kayıtlı değildir; yalnız net artışları yeni işçi sayılır.
     pub(crate) fn new(
-        staff_before: u64,
+        companies: [u64; 2],
         locals: (u64, u64),
         guests: (u64, u64),
         local_hires: u64,
     ) -> Result<Self, CompanyError> {
+        let others = other_workers(add(locals.0, guests.0)?, companies)?;
         Ok(Self {
-            staff_before,
-            total_before: add(locals.0, guests.0)?,
+            before: [companies[0], companies[1], others],
             total: add(locals.1, guests.1)?,
             hired: add(local_hires, guests.1.saturating_sub(guests.0))?,
         })
     }
-
-    /// Geçen ayın diğer genel işçileri.
-    pub(crate) fn others_before(&self) -> Result<u64, CompanyError> {
-        other_workers(self.total_before, self.staff_before)
-    }
 }
 
-/// Maaş farkı ve işten işe geçişin hızı.
+/// Bir şirketin bu ayki işleri ve işçi çekme gücü.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Pull {
+pub(crate) struct Team {
+    pub jobs: u64,
     pub premium_bps: u64,
-    pub move_bps: u32,
     /// Geçen aydan kalan geçiş kesri.
     pub carry: u64,
 }
@@ -67,59 +67,88 @@ pub(crate) struct Staffing {
 }
 
 /// Önce kalanlar, sonra işten işe geçenler, en son yeni işçiler paylaştırılır.
+/// `teams`, gıda ve ham madde şirketidir.
 pub(crate) fn assign(
     workers: &Workers,
-    jobs: u64,
+    teams: &[Team; 2],
     other_posts: u64,
-    pull: &Pull,
+    move_bps: u32,
     month: u32,
-) -> Result<Staffing, CompanyError> {
-    let kept = workers
-        .total
-        .checked_sub(workers.hired)
+) -> Result<[Staffing; 2], CompanyError> {
+    let posts = [teams[0].jobs, teams[1].jobs, other_posts];
+    let kept = keep(workers, posts, month)?;
+    let moves = [
+        movers(kept[2], posts[0] - kept[0], &teams[0], move_bps)?,
+        movers(kept[2], posts[1] - kept[1], &teams[1], move_bps)?,
+    ];
+    let mut moved = [moves[0].0, moves[1].0];
+    // İkisinin istediği toplam, diğer işlerdeki herkesi aşamaz.
+    if add(moved[0], moved[1])? > kept[2] {
+        moved = split(kept[2], moved, month)?;
+    }
+    let seated = [
+        kept[0] + moved[0],
+        kept[1] + moved[1],
+        kept[2] - moved[0] - moved[1],
+    ];
+    let pay = [teams[0].premium_bps, teams[1].premium_bps, 0].map(|premium| FULL + premium);
+    let hired = fill(workers.hired, free(posts, seated), pay, month)?;
+    Ok([0, 1].map(|i| Staffing {
+        staff: seated[i] + hired[i],
+        moved: moved[i],
+        carry: moves[i].1,
+    }))
+}
+
+/// Kalanlar eski paylarına göre bölünür; sığmayanlar diğer taraflardaki boş
+/// işlere, maaşa bakılmadan dağılır.
+fn keep(workers: &Workers, posts: [u64; SIDES], month: u32) -> Result<[u64; SIDES], CompanyError> {
+    let kept = (workers.total.checked_sub(workers.hired))
         .ok_or(CompanyError::Inconsistent("yeni işçiler toplamdan fazla"))?;
-    let share = first_share(kept, workers.staff_before, workers.others_before()?, month);
-    // Diğer işlere sığmayanlar şirkette, şirkete sığmayanlar diğer işlerde.
-    let staff = share.max(kept.saturating_sub(other_posts)).min(jobs);
-    let others = kept - staff;
-    let (moved, carry) = movers(others, jobs - staff, pull)?;
-    let free = jobs - staff - moved;
-    let other_free = other_posts
-        .checked_sub(others - moved)
-        .ok_or(CompanyError::Inconsistent("işçiler işlerden fazla"))?;
-    let hired = split_hires(workers.hired, free, other_free, pull.premium_bps, month)?;
-    Ok(Staffing {
-        staff: staff + moved + hired,
-        moved,
-        carry,
-    })
+    let shares = split(kept, workers.before, month)?;
+    let seated: [u64; SIDES] = std::array::from_fn(|i| shares[i].min(posts[i]));
+    let rest = kept - seated.iter().sum::<u64>();
+    let extra = fill(rest, free(posts, seated), [FULL; SIDES], month)?;
+    Ok(std::array::from_fn(|i| seated[i] + extra[i]))
+}
+
+fn free(posts: [u64; SIDES], seated: [u64; SIDES]) -> [u64; SIDES] {
+    std::array::from_fn(|i| posts[i] - seated[i])
 }
 
 /// Geçenler ve sonraki aya kalan kesir. Boş işe sığmayan tam kişiler
 /// sonraki aya kalmaz; yalnız kesir kalır.
-fn movers(others: u64, free: u64, pull: &Pull) -> Result<(u64, u64), CompanyError> {
-    let whole = u64::from(BPS) * u64::from(BPS);
-    let rate = mul(pull.premium_bps, pull.move_bps.into())?;
-    let parts = add(mul(others, rate)?, pull.carry)?;
+fn movers(others: u64, free: u64, team: &Team, move_bps: u32) -> Result<(u64, u64), CompanyError> {
+    let whole = FULL * FULL;
+    let rate = mul(team.premium_bps, move_bps.into())?;
+    let parts = add(mul(others, rate)?, team.carry)?;
     Ok(((parts / whole).min(free).min(others), parts % whole))
 }
 
-/// Yeni işçileri boş iş × maaş² ağırlığıyla böler; şirketin payını verir.
-fn split_hires(
-    hired: u64,
-    free: u64,
-    other_free: u64,
-    premium_bps: u64,
+/// İşçileri boş iş × maaş² ağırlığıyla böler. Dolan tarafın fazlası kalanlara
+/// aynı kuralla bölünür. Her turda ya herkes yerleşir ya da en az bir taraf
+/// dolar; bu yüzden taraf sayısı kadar tur yeter.
+fn fill(
+    count: u64,
+    free: [u64; SIDES],
+    pay: [u64; SIDES],
     month: u32,
-) -> Result<u64, CompanyError> {
-    if premium_bps == 0 {
-        return Ok(first_share(hired, free, other_free, month));
+) -> Result<[u64; SIDES], CompanyError> {
+    let mut seats = [0; SIDES];
+    let mut rest = count;
+    for _ in 0..SIDES {
+        let mut weights = [0; SIDES];
+        for (i, weight) in weights.iter_mut().enumerate() {
+            *weight = mul(free[i] - seats[i], pay[i] * pay[i] / FULL)?;
+        }
+        let parts = split(rest, weights, month)?;
+        seats = std::array::from_fn(|i| (seats[i] + parts[i]).min(free[i]));
+        rest = count - seats.iter().sum::<u64>();
     }
-    let full = u64::from(BPS);
-    let pay = full + premium_bps;
-    let first = mul(free, pay * pay / full)?;
-    // Şirketin ağırlığı en az diğerininki kadar; taşabilecek tek taraf şirkettir.
-    Ok(first_share(hired, first, mul(other_free, full)?, month).min(free))
+    match rest {
+        0 => Ok(seats),
+        _ => Err(CompanyError::Inconsistent("işçiler işlerden fazla")),
+    }
 }
 
 #[cfg(test)]
@@ -128,10 +157,10 @@ mod tests {
 
     use super::*;
 
-    const fn pull(premium_bps: u64, carry: u64) -> Pull {
-        Pull {
+    const fn team(jobs: u64, premium_bps: u64, carry: u64) -> Team {
+        Team {
+            jobs,
             premium_bps,
-            move_bps: 100,
             carry,
         }
     }
@@ -139,15 +168,18 @@ mod tests {
     /// 1.000 kişi × %50 prim × %1 = ayda 5 geçiş; küçük bölgede kesir birikir.
     #[test]
     fn higher_pay_moves_a_few_workers_and_keeps_fractions() {
-        assert_eq!(movers(1_000, 90, &pull(5_000, 0)).unwrap(), (5, 0));
-        assert_eq!(movers(1_000, 3, &pull(5_000, 0)).unwrap(), (3, 0));
-        assert_eq!(movers(1_000, 90, &pull(0, 0)).unwrap(), (0, 0));
+        let movers = |others, free, premium, carry| {
+            movers(others, free, &team(0, premium, carry), 100).unwrap()
+        };
+        assert_eq!(movers(1_000, 90, 5_000, 0), (5, 0));
+        assert_eq!(movers(1_000, 3, 5_000, 0), (3, 0));
+        assert_eq!(movers(1_000, 90, 0, 0), (0, 0));
         // Boş iş yokken de en çok bir kişiden azı birikir.
-        assert_eq!(movers(1_030, 0, &pull(5_000, 0)).unwrap(), (0, 15_000_000));
+        assert_eq!(movers(1_030, 0, 5_000, 0), (0, 15_000_000));
         let mut carry = 0;
         let moved: u64 = (0..10)
             .map(|_| {
-                let (moved, rest) = movers(20, 90, &pull(5_000, carry)).unwrap();
+                let (moved, rest) = movers(20, 90, 5_000, carry);
                 carry = rest;
                 moved
             })
@@ -156,43 +188,49 @@ mod tests {
     }
 
     #[test]
-    fn higher_pay_attracts_more_hires_but_both_sides_keep_their_limits() {
-        let hires =
-            |hired, free, other, premium| split_hires(hired, free, other, premium, 7).unwrap();
-        assert_eq!(hires(20, 100, 100, 0), 10);
-        // Ağırlıklar 2,25 ve 1: 13 × 2,25 / 3,25 = 9.
-        assert_eq!(hires(13, 100, 100, 5_000), 9);
-        assert_eq!(hires(110, 10, 100, 5_000), 10);
-        assert_eq!(hires(110, 100, 10, 5_000), 100);
+    fn higher_pay_attracts_more_hires_but_all_sides_keep_their_limits() {
+        let hires = |hired, free, premiums: [u64; 2]| {
+            let pay = [FULL + premiums[0], FULL + premiums[1], FULL];
+            fill(hired, free, pay, 7).unwrap()
+        };
+        assert_eq!(hires(30, [100; 3], [0, 0]), [10, 10, 10]);
+        // Ağırlıklar 2,25, 1 ve 1.
+        assert_eq!(hires(17, [100; 3], [5_000, 0]), [9, 4, 4]);
+        assert_eq!(hires(17, [100; 3], [0, 5_000]), [4, 9, 4]);
+        // Gıda dolar; fazlası kalan boş işlere bölünür.
+        assert_eq!(hires(60, [10, 100, 100], [10_000, 0]), [10, 25, 25]);
+        assert_eq!(hires(120, [10, 100, 10], [0, 10_000]), [10, 100, 10]);
     }
 
-    fn assigned(before: (u64, u64), total: u64, hired: u64, posts: (u64, u64)) -> u64 {
+    fn assigned(before: [u64; 3], total: u64, hired: u64, posts: [u64; 3]) -> [u64; 2] {
         let workers = Workers {
-            staff_before: before.0,
-            total_before: before.0 + before.1,
+            before,
             total,
             hired,
         };
-        assign(&workers, posts.0, posts.1, &pull(0, 0), 7)
-            .unwrap()
-            .staff
+        let teams = [team(posts[0], 0, 0), team(posts[1], 0, 0)];
+        let result = assign(&workers, &teams, posts[2], 100, 7).unwrap();
+        result.map(|s| s.staff)
     }
 
     #[test]
     fn new_workers_follow_open_jobs() {
-        assert_eq!(assigned((100, 900), 1_010, 10, (110, 900)), 110);
-        assert_eq!(assigned((100, 900), 1_010, 10, (100, 910)), 100);
+        let before = [100, 50, 850];
+        assert_eq!(assigned(before, 1_010, 10, [110, 50, 850]), [110, 50]);
+        assert_eq!(assigned(before, 1_010, 10, [100, 60, 850]), [100, 60]);
+        assert_eq!(assigned(before, 1_010, 10, [100, 50, 860]), [100, 50]);
     }
 
     #[test]
     fn closed_jobs_lose_their_workers() {
-        assert_eq!(assigned((100, 900), 995, 0, (95, 900)), 95);
-        assert_eq!(assigned((100, 900), 900, 0, (100, 800)), 100);
+        let before = [100, 50, 850];
+        assert_eq!(assigned(before, 995, 0, [95, 50, 850]), [95, 50]);
+        assert_eq!(assigned(before, 900, 0, [100, 50, 750]), [100, 50]);
     }
 
     #[test]
     fn only_the_increase_in_guests_counts_as_hiring() {
-        let hired = |guests| Workers::new(0, (10, 10), guests, 3).unwrap().hired;
+        let hired = |guests| Workers::new([0, 0], (10, 10), guests, 3).unwrap().hired;
         assert_eq!((hired((4, 9)), hired((9, 4))), (8, 3));
     }
 
@@ -201,56 +239,94 @@ mod tests {
     #[test]
     fn jobs_left_by_movers_are_open_to_new_hires() {
         let workers = Workers {
-            staff_before: 0,
-            total_before: 1_000,
+            before: [0, 0, 1_000],
             total: 1_200,
             hired: 200,
         };
-        let pull = Pull {
-            move_bps: 10_000,
-            ..pull(5_000, 0)
+        let teams = [team(600, 5_000, 0), team(0, 0, 0)];
+        let result = assign(&workers, &teams, 1_000, 10_000, 7).unwrap();
+        assert_eq!(result[0].moved, 500);
+        assert!((562..=563).contains(&result[0].staff), "{result:?}");
+    }
+
+    /// İki şirket birlikte, diğer işlerdekilerden fazlasını çekemez.
+    #[test]
+    fn companies_share_the_movers_when_both_want_everyone() {
+        let workers = Workers {
+            before: [0, 0, 100],
+            total: 100,
+            hired: 0,
         };
-        let result = assign(&workers, 600, 1_000, &pull, 7).unwrap();
-        assert_eq!(result.moved, 500);
-        assert!((562..=563).contains(&result.staff), "{}", result.staff);
+        let teams = [team(200, 10_000, 0), team(200, 10_000, 0)];
+        let result = assign(&workers, &teams, 100, 10_000, 7).unwrap();
+        assert_eq!(result.map(|s| s.moved), [50, 50]);
+    }
+
+    /// Her şirketin kendi primi işe yarar.
+    #[test]
+    fn each_company_attracts_workers_with_its_own_pay() {
+        let staffing = |hired, food, raw| {
+            let workers = Workers {
+                before: [0, 0, 1_000],
+                total: 1_000 + hired,
+                hired,
+            };
+            let teams = [team(100, food, 0), team(100, raw, 0)];
+            assign(&workers, &teams, 1_100, 100, 7).unwrap()
+        };
+        assert_eq!(staffing(0, 0, 5_000).map(|s| s.moved), [0, 5]);
+        assert_eq!(staffing(0, 5_000, 0).map(|s| s.moved), [5, 0]);
+        let hires = staffing(100, 0, 5_000).map(|s| s.staff - s.moved);
+        assert!(hires[1] > hires[0] * 2, "{hires:?}");
+    }
+
+    /// Açıkta kalan eski işçiler boş işlere, maaşa bakılmadan dağılır.
+    #[test]
+    fn displaced_workers_follow_open_jobs() {
+        let workers = Workers {
+            before: [0, 0, 100],
+            total: 100,
+            hired: 0,
+        };
+        assert_eq!(keep(&workers, [100, 100, 40], 7).unwrap(), [30, 30, 40]);
     }
 
     proptest! {
         /// Hiçbir taraf işlerini aşmaz, işçi kaybolmaz ya da çoğalmaz.
         #[test]
-        fn higher_pay_respects_both_sides(
-            before in (0u64..2_000, 0u64..2_000),
-            jobs in 0u64..2_000,
-            other_posts in 0u64..2_000,
+        fn higher_pay_respects_all_sides(
+            before in prop::array::uniform3(0u64..2_000),
+            posts in prop::array::uniform3(0u64..2_000),
             fill in 0u64..=10_000,
             new in 0u64..=10_000,
-            premium in 0u64..=10_000,
+            premiums in prop::array::uniform2(0u64..=10_000),
             move_bps in 0u32..=10_000,
             month in 1u32..500,
         ) {
-            let total = (jobs + other_posts) * fill / 10_000;
-            let workers = Workers {
-                staff_before: before.0,
-                total_before: before.0 + before.1,
-                total,
-                hired: total * new / 10_000,
-            };
-            let pull = Pull { premium_bps: premium, move_bps, carry: 0 };
-            let result = assign(&workers, jobs, other_posts, &pull, month).unwrap();
-            prop_assert!(result.staff <= jobs && result.staff <= total);
-            prop_assert!(total - result.staff <= other_posts);
-            prop_assert!(result.moved <= result.staff);
+            let total = posts.iter().sum::<u64>() * fill / 10_000;
+            let workers = Workers { before, total, hired: total * new / 10_000 };
+            let teams = [team(posts[0], premiums[0], 0), team(posts[1], premiums[1], 0)];
+            let result = assign(&workers, &teams, posts[2], move_bps, month).unwrap();
+            let staff = result.map(|s| s.staff);
+            prop_assert!(staff[0] <= posts[0] && staff[1] <= posts[1]);
+            prop_assert!(other_workers(total, staff).unwrap() <= posts[2]);
+            prop_assert!(result.iter().all(|s| s.moved <= s.staff));
         }
     }
 
     #[test]
     fn impossible_counts_are_errors() {
-        let workers = Workers {
-            staff_before: 5,
-            total_before: 4,
-            total: 4,
-            hired: 0,
+        assert!(Workers::new([3, 2], (4, 4), (0, 0), 0).is_err());
+        let workers = |total, hired| Workers {
+            before: [1, 1, 1],
+            total,
+            hired,
         };
-        assert!(assign(&workers, 5, 5, &pull(0, 0), 1).is_err());
+        let teams = [team(5, 0, 0), team(5, 0, 0)];
+        let assign = |workers| assign(&workers, &teams, 5, 100, 1);
+        assert!(assign(workers(15, 0)).is_ok());
+        assert!(assign(workers(16, 0)).is_err());
+        assert!(assign(workers(16, 16)).is_err());
+        assert!(assign(workers(3, 4)).is_err());
     }
 }

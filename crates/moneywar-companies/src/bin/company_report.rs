@@ -29,7 +29,15 @@ fn main() -> ExitCode {
 }
 
 fn generate(dir: &Path) -> Result<(), Box<dyn Error>> {
-    let sections = [together()?, worker_shortage()?, bad_harvest()?, aging()?];
+    let sections = [
+        together()?,
+        different_land()?,
+        no_harvest(false)?,
+        no_harvest(true)?,
+        worker_shortage()?,
+        bad_harvest()?,
+        aging()?,
+    ];
     fs::create_dir_all(dir)?;
     let path = dir.join("report.html");
     fs::write(&path, render_html(&sections))?;
@@ -41,10 +49,10 @@ fn section(
     title: &'static str,
     text: &'static str,
     regions: &[Region],
-    scenario: &Scenario,
+    (scenario, rules): (&Scenario, &FoodRules),
     months: u32,
 ) -> Result<Section, Box<dyn Error>> {
-    let simulation = Simulation::new(scenario, &FoodRules::from_json(RULES)?)?;
+    let simulation = Simulation::new(scenario, rules)?;
     Ok(Section {
         title,
         text,
@@ -57,11 +65,55 @@ fn section(
 fn together() -> Result<Section, Box<dyn Error>> {
     section(
         "Bütün sistemler birlikte, krizsiz",
-        "Göç, başka bölgede çalışma, eğitim ve zanaat açık. Yedi bölgenin de kendi şirketi var.",
+        "Göç, başka bölgede çalışma, eğitim ve zanaat açık. Yedi bölgenin de kendi şirketleri var, toprak her yerde eşit.",
         &Region::ALL,
-        &Scenario::from_json(TOGETHER)?,
+        (&Scenario::from_json(TOGETHER)?, &rules()?),
         SEASON,
     )
+}
+
+/// Plandaki deneme toprağı; gerçek verim değildir.
+const LAND: [u32; Region::COUNT] = [9_000, 11_000, 12_000, 10_000, 10_500, 8_000, 11_500];
+
+fn rules() -> Result<FoodRules, Box<dyn Error>> {
+    Ok(FoodRules::from_json(RULES)?)
+}
+
+fn different_land() -> Result<Section, Box<dyn Error>> {
+    let rules = FoodRules {
+        land_bps: LAND,
+        ..rules()?
+    };
+    section(
+        "Toprak bölgeye göre farklı",
+        "Aynı oyun, deneme amaçlı farklı toprakla: Akdeniz'de verim %120, Doğu Anadolu'da %80. Ham madde verimli bölgelerden diğerlerine gidiyor.",
+        &[Region::Akdeniz, Region::DoguAnadolu],
+        (&Scenario::from_json(TOGETHER)?, &rules),
+        SEASON,
+    )
+}
+
+fn no_harvest(has_trade: bool) -> Result<Section, Box<dyn Error>> {
+    let mut event = Event::new("Hasat yok", Some(Region::Ege), 61, 72);
+    event.supplies_bps[Supply::Food as usize] = 0;
+    let scenario = Scenario {
+        events: vec![event],
+        ..Scenario::from_json(BASELINE)?
+    };
+    let open = rules()?;
+    let (title, text, rules) = if has_trade {
+        let text = "Aynı kriz. Ege ham maddeyi diğer bölgelerden alıyor; taşınan mal açığın bir kısmını kapatıyor.";
+        ("Ege'de 12 ay hiç hasat yok: ticaret açık", text, open)
+    } else {
+        let text = "61–72. aylarda Ege'de hiç ham madde üretilmiyor ve başka bölgeden alınamıyor. Göç, eğitim ve zanaat kapalı.";
+        let closed = FoodRules {
+            trade: None,
+            ..open
+        };
+        ("Ege'de 12 ay hiç hasat yok: ticaret kapalı", text, closed)
+    };
+    let regions = [Region::Ege, Region::Akdeniz];
+    section(title, text, &regions, (&scenario, &rules), 240)
 }
 
 fn worker_shortage() -> Result<Section, Box<dyn Error>> {
@@ -73,9 +125,9 @@ fn worker_shortage() -> Result<Section, Box<dyn Error>> {
     };
     section(
         "Ege'de 2 yıl işçi kıtlığı",
-        "61–84. aylarda diğer genel işler %30 artıyor. Şirket önce maaşı artırıyor, kıtlık bitince yavaşça geri indiriyor. Bu bölümde göç, eğitim ve zanaat kapalı.",
+        "61–84. aylarda diğer genel işler %30 artıyor. Şirketler önce maaşı artırıyor, kıtlık bitince yavaşça geri indiriyor. Bu bölümde göç, eğitim ve zanaat kapalı.",
         &[Region::Ege],
-        &scenario,
+        (&scenario, &rules()?),
         240,
     )
 }
@@ -89,9 +141,9 @@ fn bad_harvest() -> Result<Section, Box<dyn Error>> {
     };
     section(
         "Ege'de 6 ay kötü hasat",
-        "121–126. aylarda işçi başına hasat %20 azalıyor. Akdeniz karşılaştırma için gösteriliyor. Şirketsiz oyunda aynı olay gıda arzını azaltıyor.",
+        "121–126. aylarda ham maddede işçi başına hasat %20 azalıyor. Akdeniz karşılaştırma için gösteriliyor. Şirketsiz oyunda aynı olay gıda arzını azaltıyor.",
         &[Region::Ege, Region::Akdeniz],
-        &scenario,
+        (&scenario, &rules()?),
         SEASON,
     )
 }
@@ -99,9 +151,9 @@ fn bad_harvest() -> Result<Section, Box<dyn Error>> {
 fn aging() -> Result<Section, Box<dyn Error>> {
     section(
         "Yaşlanan nüfus, 100 yıl",
-        "Bölgelerin koşulları aynı, bu yüzden biri gösteriliyor. Diğer genel işlerin sayısı azalmazken işçiler azalıyor. Şirket işçi bulmak için maaşı artırıyor; maaş sabitken gıda yetmiyordu.",
+        "Bölgelerin koşulları aynı, bu yüzden biri gösteriliyor. Diğer genel işlerin sayısı azalmazken işçiler azalıyor. Şirketler işçi bulmak için maaşı artırıyor.",
         &[Region::Ege],
-        &Scenario::from_json(AGING)?,
+        (&Scenario::from_json(AGING)?, &rules()?),
         CENTURY,
     )
 }
@@ -117,8 +169,11 @@ mod tests {
         let html = fs::read_to_string(dir.join("report.html")).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         assert!(Region::ALL.iter().all(|r| html.contains(r.name())));
-        assert_eq!(html.matches("<section>").count(), 5);
-        assert_eq!(html.matches("<svg").count(), 4 * (7 + 1 + 2 + 1));
+        assert_eq!(html.matches("<section>").count(), 8);
+        assert_eq!(
+            html.matches("<svg").count(),
+            6 * (7 + 2 + 2 + 2 + 1 + 2 + 1)
+        );
         assert_eq!(html.matches("<svg").count(), html.matches("</svg>").count());
     }
 }

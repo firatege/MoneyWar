@@ -31,7 +31,7 @@ svg{display:block;width:100%;height:auto}
 .hover{fill:transparent}.hover:hover{fill:var(--ink);fill-opacity:.1}
 .scroll{overflow-x:auto}
 .scroll:focus-visible{outline:3px solid var(--a);outline-offset:3px}
-table{border-collapse:collapse;width:100%;min-width:46rem;font-variant-numeric:tabular-nums}
+table{border-collapse:collapse;width:100%;min-width:60rem;font-variant-numeric:tabular-nums}
 caption{text-align:left;color:var(--muted);padding:.5rem 0}
 th,td{text-align:right;padding:.45rem .6rem;border-bottom:1px solid var(--rule)}
-th:first-child,td:nth-child(7),th:nth-child(7),td:last-child,th:last-child{text-align:left}
+th:first-child,td:nth-child(8),th:nth-child(8),td:nth-child(10),th:nth-child(10),td:last-child,th:last-child{text-align:left}

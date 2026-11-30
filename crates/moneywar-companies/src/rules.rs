@@ -1,20 +1,61 @@
 //! Gıda şirketinin kuralları. Hepsi oyun değeridir, gerçek istatistik değildir.
 
+use moneywar_society::Region;
 use serde::Deserialize;
 
-use crate::{CompanyError, math::BPS};
+use crate::{
+    CompanyError,
+    math::{BPS, share},
+};
 
 /// Para ve verim için üst sınır; toplum simülasyonununkiyle aynıdır.
 pub(crate) const MAX_VALUE: u64 = 1_000_000;
 const MAX_MONTHS: u32 = 120;
+/// En verimli toprak normalin 10 katıdır.
+const MAX_LAND_BPS: u32 = 10 * BPS;
+
+/// Ham madde şirketinin gıda şirketinden farkı ve ham madde siparişi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawRules {
+    /// Bir işçinin normal toprakta bir ayda ürettiği ham madde.
+    pub output_per_worker: u64,
+    /// Üretilen ham madde başına dış girdi (kuruş).
+    pub input_cost: u64,
+    /// Üretimden sonra gıda şirketinde kalması istenen ham madde, aylık talebe
+    /// göre; farkın bir ayda ne kadarı sipariş edilir?
+    pub spare_bps: u32,
+    pub speed_bps: u32,
+}
+
+/// Bölgeler arası ham madde ticareti.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TradeRules {
+    /// Komşu bölgeler; her komşuluk iki yönlüdür ve bir adımdır.
+    pub neighbors: Vec<(Region, Region)>,
+    /// Bir birimin bir adım taşınma ücreti (kuruş).
+    pub freight: u64,
+    /// Siparişin ucuz alınan kısmı, fiyat farkı yüzdesinin kaç katı (20.000 = 2)
+    /// ve en çok ne kadar?
+    pub gap_use_bps: u32,
+    pub max_cheap_bps: u32,
+    /// Satıcının yerel siparişten başka ayırdığı yedek, siparişe göre.
+    pub reserve_bps: u32,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FoodRules {
     /// Bir işçinin normal bir ayda ürettiği gıda.
     pub output_per_worker: u64,
-    /// Üretilen gıda başına tohum, yakıt vb. (kuruş).
+    /// Üretilen gıda başına, ham madde dışındaki girdi (kuruş).
     pub input_cost: u64,
+    pub raw: RawRules,
+    /// Bölgelerin toprak verimi; işçi başına tam birime yuvarlanır.
+    pub land_bps: [u32; Region::COUNT],
+    /// Yoksa bölgeler arası ticaret kapalıdır.
+    pub trade: Option<TradeRules>,
     /// Kâr payları birim maliyete göredir. Fiyat `normal` ile başlar, stok
     /// normalken ona döner; hep `min` ile `max` arasına doğru gider.
     pub normal_margin_bps: u32,
@@ -133,7 +174,60 @@ impl FoodRules {
         if shares.iter().any(|s| !(1..=BPS).contains(s)) {
             return error("hızlar ve oranlar 0'dan büyük, en çok %100 olmalı");
         }
+        self.validate_raw()?;
+        self.validate_trade()?;
         self.validate_months()
+    }
+
+    /// Bölgedeki ham madde şirketinin kuralları.
+    pub(crate) fn for_raw(&self, region: Region) -> Result<Self, CompanyError> {
+        let output = share(self.raw.output_per_worker, self.land_bps[region.index()])?;
+        if output == 0 {
+            return Err(CompanyError::InvalidRules(
+                "toprak, işçi başına en az bir birim ham madde vermeli",
+            ));
+        }
+        Ok(Self {
+            output_per_worker: output,
+            input_cost: self.raw.input_cost,
+            ..self.clone()
+        })
+    }
+
+    fn validate_raw(&self) -> Result<(), CompanyError> {
+        let raw = &self.raw;
+        let is_valid = (1..=MAX_VALUE).contains(&raw.output_per_worker)
+            && raw.input_cost <= MAX_VALUE
+            && raw.spare_bps <= 12 * BPS
+            && (1..=BPS).contains(&raw.speed_bps)
+            && (self.land_bps.iter()).all(|land| (1..=MAX_LAND_BPS).contains(land));
+        for region in Region::ALL.into_iter().filter(|_| is_valid) {
+            self.for_raw(region)?;
+        }
+        if is_valid {
+            Ok(())
+        } else {
+            Err(CompanyError::InvalidRules(
+                "ham madde, sipariş ya da toprak sayıları sınırların dışında",
+            ))
+        }
+    }
+
+    fn validate_trade(&self) -> Result<(), CompanyError> {
+        let is_valid = self.trade.as_ref().is_none_or(|trade| {
+            trade.freight <= MAX_VALUE
+                && trade.gap_use_bps <= 100 * BPS
+                && trade.max_cheap_bps <= BPS
+                && trade.reserve_bps <= 12 * BPS
+                && trade.neighbors.iter().all(|(a, b)| a != b)
+        });
+        if is_valid {
+            Ok(())
+        } else {
+            Err(CompanyError::InvalidRules(
+                "ticaret sayıları sınırların dışında ya da bölge kendi komşusu",
+            ))
+        }
     }
 
     fn validate_months(&self) -> Result<(), CompanyError> {

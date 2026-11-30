@@ -1,21 +1,20 @@
 //! Toplumu ve şirketleri birlikte ilerletir: 1 adım = 1 ay.
 
 use moneywar_society::{
-    History as SocietyHistory, Job, MAX_STEPS, MonthInput, Need, Region, Scenario, SocietyError,
-    State, StepReport, run, step,
+    History as SocietyHistory, Job, MAX_STEPS, Need, Region, Scenario, SocietyError, State,
+    StepReport, run, step,
 };
 use serde::Serialize;
 
 use crate::{
-    Company, CompanyError, Decision, FoodReport, FoodRules, History, MonthReport, PayDecision,
-    Project, books,
-    company::Streaks,
-    finance, market,
-    math::{add, mul, share},
-    pay,
-    plan::{self, Plan, count},
-    setup::{Conditions, Setup, connect, in_kurus, start_company},
-    staff::{Pull, Staffing, Workers, assign, other_workers},
+    Company, CompanyError, FoodRules, History, Materials, MonthReport, Route, TradeRules, books,
+    company::Local,
+    market,
+    math::add,
+    month::{Closing, Midmonth, Office, Opening, stall},
+    setup::{Rulebook, Setup, connect, in_kurus, start_local},
+    staff::Workers,
+    trade::{self, Freights},
 };
 
 const GENERAL: usize = Job::General as usize;
@@ -24,7 +23,7 @@ const GENERAL: usize = Job::General as usize;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct World {
     society: State,
-    companies: [Company; Region::COUNT],
+    locals: [Local; Region::COUNT],
 }
 
 impl World {
@@ -32,10 +31,28 @@ impl World {
         &self.society
     }
 
+    /// Gıda şirketi.
     pub fn company(&self, region: Region) -> &Company {
-        &self.companies[region.index()]
+        &self.locals[region.index()].food
+    }
+
+    pub fn raw_company(&self, region: Region) -> &Company {
+        &self.locals[region.index()].raw
+    }
+
+    /// Gıda şirketinin elindeki ham madde.
+    pub fn materials(&self, region: Region) -> &Materials {
+        &self.locals[region.index()].materials
+    }
+
+    /// Maaş hesabı: hanelere ödenen − bütün işverenlerin borcu.
+    pub fn pay_balance(&self, region: Region) -> i64 {
+        self.locals[region.index()].pay_balance
     }
 }
+
+/// Ay sonundaki bölgeler, kayıtları ve aralarındaki gönderiler.
+type Closed = ([Local; Region::COUNT], [Closing; Region::COUNT], Vec<Route>);
 
 /// Kuralları ve senaryosu doğrulanmış simülasyon.
 #[derive(Debug, Clone)]
@@ -43,27 +60,23 @@ pub struct Simulation {
     /// Kuruş cinsinden; `calm` aynı senaryonun olaysız hâli.
     scenario: Scenario,
     calm: Scenario,
-    rules: FoodRules,
+    rules: [Rulebook; Region::COUNT],
+    trade: Option<TradeRules>,
+    freights: Freights,
     setups: [Setup; Region::COUNT],
     start: World,
-}
-
-/// Bir şirketin, toplum adımından önce belli olan ayı.
-#[derive(Debug)]
-struct Opening {
-    /// El değiştirdiyse yeni sahibin parasıyla birlikte.
-    company: Company,
-    jobs_before: u64,
-    injection: u64,
-    now: Conditions,
-    plan: Plan,
-    pay_decision: PayDecision,
 }
 
 impl Simulation {
     /// Kuralları ve senaryoyu doğrular, ilk şirketleri kurar.
     pub fn new(scenario: &Scenario, rules: &FoodRules) -> Result<Self, CompanyError> {
         rules.validate()?;
+        let trade = rules.trade.clone();
+        let freights = match &trade {
+            Some(trade) => trade::freights(trade)?,
+            None => Freights::default(),
+        };
+        let rules = try_regions(|region| Rulebook::new(rules, region))?;
         let scenario = in_kurus(scenario);
         scenario.validate()?;
         let calm = scenario.without_events();
@@ -72,19 +85,21 @@ impl Simulation {
         // kurulsalardı ilk yıllarda küçülür, işler kalıcı olarak azalırdı.
         let (_, first) = step(&society, &calm.input(1))?;
         let started = try_regions(|region| {
-            let needed = first.wellbeing[region.index()].needs[Need::Food as usize].needed;
-            let affordable = first.income[region.index()].essentials_bps;
-            let demand = market::demand(needed, affordable)?;
-            start_company(&scenario, &society, region, demand, rules)
+            let i = region.index();
+            let needed = first.wellbeing[i].needs[Need::Food as usize].needed;
+            let demand = market::demand(needed, first.income[i].essentials_bps)?;
+            start_local(&scenario, &society, region, demand, &rules[i])
         })?;
         let setups = started.each_ref().map(|(setup, _)| setup.clone());
-        let companies = started.map(|(_, company)| company);
+        let locals = started.map(|(_, local)| local);
         Ok(Self {
             calm,
             scenario,
-            rules: rules.clone(),
+            rules,
+            trade,
+            freights,
             setups,
-            start: World { society, companies },
+            start: World { society, locals },
         })
     }
 
@@ -126,246 +141,77 @@ impl Simulation {
             .checked_add(1)
             .ok_or(SocietyError::MonthOverflow)?;
         let (input, calm) = (self.scenario.input(month), self.calm.input(month));
-        let openings =
-            try_regions(|region| self.open_month(world, region, (&input, &calm), month))?;
-        let conditions = openings.each_ref().map(|o| o.now);
-        let jobs = openings.each_ref().map(|o| o.plan.jobs);
+        let openings = try_regions(|region| {
+            let i = region.index();
+            let (locals, guests) = general_workers(&world.society, region);
+            let inputs = (&input.regions[i], &calm.regions[i]);
+            let general = add(locals, guests)?;
+            self.office(region, month)
+                .open(&world.locals[i], inputs, general)
+        })?;
         // Hesaplar, şirketin kaydından değil senaryonun maaşından kontrol edilir.
         let other_wages = input.regions.each_ref().map(|r| r.economy.wages[GENERAL]);
-        let input = connect(&input, &conditions, &jobs, &world.companies)?;
+        let input = connect(&input, &openings)?;
         let (society, report) = step(&world.society, &input)?;
 
-        let results = try_regions(|region| {
+        let workers = try_regions(|region| count_workers(world, &society, &report, region))?;
+        let middles = try_regions(|region| {
             let i = region.index();
-            let workers = count_workers(world, &society, &report, region)?;
-            let old = &world.companies[i];
-            let (company, food) =
-                self.close_month(region, &openings[i], &workers, &report, month)?;
+            let office = self.office(region, month);
+            office.make_food(&openings[i], &workers[i], &report)
+        })?;
+        let (locals, closings, routes) = self.close(&openings, middles, month)?;
+        for region in Region::ALL {
+            let i = region.index();
             let payroll = books::Payroll {
-                general: workers.total,
+                general: workers[i].total,
                 other_wage: other_wages[i],
                 economy: &input.regions[i].economy,
                 labor: society.labor(region),
             };
-            books::check(region, old, &company, &food, &report, &payroll)?;
-            Ok((company, food))
-        })?;
-        let food = results.each_ref().map(|(_, food)| food.clone());
-        let companies = results.map(|(company, _)| company);
+            let pair = (&world.locals[i], &locals[i]);
+            books::check(region, pair, &closings[i], &report, &payroll)?;
+        }
+        let sellers = world.locals.each_ref().map(|local| &local.raw);
+        books::check_trade(&sellers, &closings, &routes, &self.freights, month)?;
         let report = MonthReport {
             society: report,
-            food,
+            food: closings.each_ref().map(|c| c.food.clone()),
+            raw: closings.each_ref().map(|c| c.raw.clone()),
+            regions: closings.map(|c| c.region),
+            routes,
         };
-        Ok((World { society, companies }, report))
+        Ok((World { society, locals }, report))
     }
 
-    /// Maaş → el değiştirme → kadro planı. `inputs`, bu ayın girdisi ve aynı
-    /// ayın olaysız hâlidir.
-    fn open_month(
+    /// Bütün siparişler aynı anda, ay başındaki fiyat ve stoklarla karşılanır.
+    fn close(
         &self,
-        world: &World,
-        region: Region,
-        inputs: (&MonthInput, &MonthInput),
+        openings: &[Opening; Region::COUNT],
+        middles: [Midmonth; Region::COUNT],
         month: u32,
-    ) -> Result<Opening, CompanyError> {
-        let i = region.index();
-        let (old, rules) = (&world.companies[i], &self.rules);
-        let (input, calm) = (&inputs.0.regions[i], &inputs.1.regions[i]);
-        let now = self.setups[i].conditions(input, calm, old.price, rules)?;
-        let (company, pay_decision) = pay::review(old, &now, rules, month)?;
-        let (locals, guests) = general_workers(&world.society, region);
-        let other_staff = other_workers(add(locals, guests)?, old.staff)?;
-        let now = pay::set_wages(now, &company, other_staff)?;
-        let (company, injection) = plan::take_over(&company, &now, rules, month)?;
-        let plan = plan::plan(&company, &now, rules)?;
-        Ok(Opening {
-            company,
-            jobs_before: old.jobs,
-            injection,
-            now,
-            plan,
-            pay_decision,
-        })
+    ) -> Result<Closed, CompanyError> {
+        let stalls = std::array::from_fn(|i| stall(&openings[i], &middles[i]));
+        let (deals, routes) = trade::settle(&stalls, &self.freights, self.trade.as_ref())?;
+        let mut middles = middles.into_iter();
+        let closed = try_regions(|region| {
+            let i = region.index();
+            let middle = (middles.next()).ok_or(CompanyError::Inconsistent("bölge eksik"))?;
+            let office = self.office(region, month);
+            office.close(&openings[i], middle, &deals[i])
+        })?;
+        let locals = closed.each_ref().map(|(local, _)| local.clone());
+        Ok((locals, closed.map(|(_, closing)| closing), routes))
     }
 
-    /// Satış → maaş → üretim → yatırım ve kâr payı → fiyat ve beklentiler.
-    fn close_month(
-        &self,
-        region: Region,
-        opening: &Opening,
-        workers: &Workers,
-        society: &StepReport,
-        month: u32,
-    ) -> Result<(Company, FoodReport), CompanyError> {
-        let (rules, setup) = (&self.rules, &self.setups[region.index()]);
-        let Opening {
-            company, now, plan, ..
-        } = opening;
-        let trade = trade(region, opening, workers, society, month, rules)?;
-        let costs = add(trade.wages, trade.inputs)?;
-        let stocks = (company.stock, trade.stock);
-        let profit = finance::profit(trade.sale.money, costs, stocks, setup.stock_value)?;
-
-        let updated = record(company, plan, &trade, profit, rules)?;
-        let spending = spend(&updated, &trade, profit, now, setup, month, rules)?;
-        let outlook = market::learn(&updated, now, trade.sale.demand, rules)?;
-        let left = company.stock - trade.sale.sold;
-        let price = market::next_price(company.price, &outlook, left, month, rules)?;
-        let next = Company {
-            price,
-            expected_demand: outlook.demand,
-            expected_yield_bps: outlook.yield_bps,
-            expected_fill_bps: outlook.fill_bps,
-            ..spending.company
-        };
-        let report = FoodReport {
-            construction: spending.construction,
-            payout: spending.payout,
-            closed_places: spending.closed_places,
-            next_price: price,
-            unit_cost: outlook.unit_cost,
-            closing_cash: next.cash,
-            profit,
-            decision: explain(plan.decision, trade.staffing.staff, plan.jobs, rules)?,
-            pay_balance: next.pay_balance,
-            ..describe(opening, &trade, setup, workers)
-        };
-        Ok((next, report))
-    }
-}
-
-/// Satıştan üretime kadar olan kısım.
-#[derive(Debug)]
-struct Trade {
-    needed: u64,
-    sale: market::Sale,
-    staffing: Staffing,
-    pay_balance: i64,
-    wages: u64,
-    inputs: u64,
-    produced: u64,
-    /// Üretimden sonraki stok ve kasa.
-    stock: u64,
-    cash: u64,
-}
-
-fn trade(
-    region: Region,
-    opening: &Opening,
-    workers: &Workers,
-    society: &StepReport,
-    month: u32,
-    rules: &FoodRules,
-) -> Result<Trade, CompanyError> {
-    let i = region.index();
-    let Opening {
-        company, now, plan, ..
-    } = opening;
-    let needed = society.wellbeing[i].needs[Need::Food as usize].needed;
-    let sale = market::sell(company, needed, society.income[i].essentials_bps)?;
-    let pull = Pull {
-        premium_bps: pay::paid_premium(now)?,
-        move_bps: rules.move_bps,
-        carry: company.move_carry,
-    };
-    let staffing = assign(workers, plan.jobs, now.other_posts, &pull, month)?;
-    let staff = staffing.staff;
-    let wages = mul(staff, now.wage)?;
-    let other_staff = other_workers(workers.total, staff)?;
-    let pay_balance = pay::close_balance(company.pay_balance, now, staff, other_staff)?;
-    // İş sayısı kasaya göre sınırlı olduğu için maaş her zaman ödenir.
-    let cash = add(company.cash, sale.money)?
-        .checked_sub(wages)
-        .ok_or(CompanyError::Inconsistent("kasa maaşa yetmiyor"))?;
-    let left = company.stock - sale.sold;
-    // Girdiden önce gelecek ayın maaşı ayrılır; yoksa kasa boşalınca kadro
-    // bir anda dağılır ve yeniden kurulması yıllar sürer.
-    let spare = cash.saturating_sub(mul(plan.jobs, now.wage)?);
-    let produced = market::produce(company, now, staff, left, spare, rules)?;
-    let inputs = mul(produced, now.input_cost)?;
-    Ok(Trade {
-        needed,
-        sale,
-        staffing,
-        pay_balance,
-        wages,
-        inputs,
-        produced,
-        stock: add(left, produced)?,
-        cash: cash - inputs,
-    })
-}
-
-#[derive(Debug)]
-struct Spending {
-    company: Company,
-    construction: u64,
-    payout: u64,
-    closed_places: u64,
-}
-
-/// Önce iş yerleri, sonra sahiplerin payı.
-fn spend(
-    company: &Company,
-    trade: &Trade,
-    profit: i64,
-    now: &Conditions,
-    setup: &Setup,
-    month: u32,
-    rules: &FoodRules,
-) -> Result<Spending, CompanyError> {
-    let payroll = mul(company.jobs, now.wage)?;
-    let reserve = Company::reserve(company.jobs, now.wage, rules)?;
-    let built = build(company)?;
-    let value = setup.place_value;
-    let started = finance::expansion(&built, trade.cash, reserve, value, month, rules)?;
-    let construction = started.map_or(0, |(_, cost)| cost);
-    let closed_places = finance::closing_places(&built, built.jobs, rules)?;
-    let cash = trade.cash - construction;
-    let payout = finance::payout(cash, reserve, payroll, profit, rules)?;
-    // Küçülmeden sonra yeniden beklenir; yoksa her ay iş yeri kapanırdı.
-    let streaks = Streaks {
-        idle: if closed_places > 0 {
-            0
-        } else {
-            built.streaks.idle
-        },
-        ..built.streaks
-    };
-    Ok(Spending {
-        company: Company {
-            cash: cash - payout,
-            capacity: built.capacity - closed_places,
-            project: started.map(|(project, _)| project).or(built.project),
-            streaks,
-            ..built
-        },
-        construction,
-        payout,
-        closed_places,
-    })
-}
-
-/// Yapım bir ay ilerler; bitince iş yerleri açılır.
-fn build(company: &Company) -> Result<Company, CompanyError> {
-    let Some(project) = company.project else {
-        return Ok(company.clone());
-    };
-    let (capacity, project) = match project.months_left {
-        0 | 1 => (add(company.capacity, project.places)?, None),
-        months => {
-            let rest = Project {
-                months_left: months - 1,
-                ..project
-            };
-            (company.capacity, Some(rest))
+    fn office(&self, region: Region, month: u32) -> Office<'_> {
+        Office {
+            region,
+            setup: &self.setups[region.index()],
+            rules: &self.rules[region.index()],
+            month,
         }
-    };
-    Ok(Company {
-        capacity,
-        project,
-        ..company.clone()
-    })
+    }
 }
 
 fn count_workers(
@@ -374,14 +220,14 @@ fn count_workers(
     report: &StepReport,
     region: Region,
 ) -> Result<Workers, CompanyError> {
-    let i = region.index();
+    let local = &world.locals[region.index()];
     let before = general_workers(&world.society, region);
     let after = general_workers(society, region);
     Workers::new(
-        world.companies[i].staff,
+        [local.food.staff, local.raw.staff],
         (before.0, after.0),
         (before.1, after.1),
-        report.labor[i].hires[GENERAL],
+        report.labor[region.index()].hires[GENERAL],
     )
 }
 
@@ -401,93 +247,6 @@ fn try_regions<T>(
         .map(&mut make)
         .collect::<Result<Vec<T>, _>>()?;
     (items.try_into()).map_err(|_| CompanyError::Inconsistent("bölge sayısı yanlış"))
-}
-
-/// Ayın işçileri, stoku, kârı ve sayaçları; kasa ve iş yerleri sonra değişir.
-fn record(
-    company: &Company,
-    plan: &Plan,
-    trade: &Trade,
-    profit: i64,
-    rules: &FoodRules,
-) -> Result<Company, CompanyError> {
-    let streaks = plan::capacity_streaks(company, plan.needed, &plan.streaks, rules)?;
-    let profits = std::array::from_fn(|i| match i {
-        0 => profit,
-        _ => company.profits[i - 1],
-    });
-    Ok(Company {
-        jobs: plan.jobs,
-        staff: trade.staffing.staff,
-        pay_balance: trade.pay_balance,
-        move_carry: trade.staffing.carry,
-        stock: trade.stock,
-        profits,
-        streaks: Streaks {
-            loss: count(profit < 0, streaks.loss),
-            ..streaks
-        },
-        ..company.clone()
-    })
-}
-
-/// Karar işe alımdan önce verilir; işler dolmadıysa nedeni sonradan anlaşılır.
-fn explain(
-    decision: Decision,
-    staff: u64,
-    jobs: u64,
-    rules: &FoodRules,
-) -> Result<Decision, CompanyError> {
-    let is_short = staff < share(jobs, rules.min_fill_bps)?;
-    Ok(match decision {
-        Decision::Steady if is_short => Decision::NoWorkers,
-        _ => decision,
-    })
-}
-
-/// Ayın satış ve üretim kaydı; ödemeler ve yeni fiyat sonradan eklenir.
-fn describe(opening: &Opening, trade: &Trade, setup: &Setup, workers: &Workers) -> FoodReport {
-    let Opening {
-        company, now, plan, ..
-    } = opening;
-    FoodReport {
-        decision: plan.decision,
-        jobs_before: opening.jobs_before,
-        jobs: plan.jobs,
-        staff: trade.staffing.staff,
-        needed_jobs: plan.needed,
-        other_posts: now.other_posts,
-        other_staff: workers.total - trade.staffing.staff,
-        moved: trade.staffing.moved,
-        needed: trade.needed,
-        demand: trade.sale.demand,
-        sold: trade.sale.sold,
-        opening_stock: company.stock,
-        produced: trade.produced,
-        harvest_bps: now.harvest_bps,
-        wage: now.wage,
-        other_wage: now.other_wage,
-        average_wage: now.average_wage,
-        premium_bps: company.premium_bps,
-        pay_decision: opening.pay_decision,
-        pay_balance: trade.pay_balance,
-        price: company.price,
-        next_price: company.price,
-        unit_cost: 0,
-        basket: now.basket,
-        essentials: now.essentials,
-        sales: trade.sale.money,
-        injection: opening.injection,
-        wages: trade.wages,
-        inputs: trade.inputs,
-        construction: 0,
-        payout: 0,
-        closing_cash: trade.cash,
-        profit: 0,
-        stock_value: setup.stock_value,
-        place_value: setup.place_value,
-        closed_places: 0,
-    }
 }
 
 #[cfg(test)]

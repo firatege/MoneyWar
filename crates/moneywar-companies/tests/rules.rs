@@ -2,8 +2,10 @@
 
 mod common;
 
-use common::{check_books, food, play, rules, scenario};
-use moneywar_companies::{CompanyError, Decision, FoodReport, FoodRules, Simulation, in_kurus};
+use common::{check_books, closed, food, play, raw, rules, scenario, shared};
+use moneywar_companies::{
+    CompanyError, CompanyReport, Decision, FoodRules, RawRules, Simulation, TradeRules, in_kurus,
+};
 use moneywar_society::{Event, Job, Region, Scenario, Supply, run};
 use proptest::prelude::*;
 
@@ -20,9 +22,13 @@ fn company_jobs_replace_general_jobs_and_prices_start_unchanged() {
             assert!(c.jobs > 0 && c.staff <= c.jobs, "{name}");
             // İlk kadro kararı beklediği için iş sayısı ilk ay değişmez.
             assert_eq!(r.jobs, c.jobs, "{name}");
-            assert!((r.jobs + r.other_posts).abs_diff(total) <= 1, "{name}");
-            assert_eq!(r.essentials, economy.essentials_cost * 100, "{name}");
-            assert_eq!(r.basket, economy.basket * 100, "{name}");
+            let (other, all) = (raw(&h, 1, region), shared(&h, 1, region));
+            assert!(other.jobs > 0 && other.staff <= other.jobs, "{name}");
+            assert_eq!(other.jobs, world.raw_company(region).jobs, "{name}");
+            let jobs = r.jobs + other.jobs + all.other_posts;
+            assert!(jobs.abs_diff(total) <= 2, "{name}");
+            assert_eq!(all.essentials, economy.essentials_cost * 100, "{name}");
+            assert_eq!(all.basket, economy.basket * 100, "{name}");
             assert_eq!(r.opening_stock, c.stock, "{name}");
         }
     }
@@ -38,14 +44,15 @@ fn kurus_does_not_change_society() {
     }
 }
 
+/// Ticaretli hâli `trade.rs`'dedir; orada komşular da yer değiştirir.
 #[test]
 fn same_input_gives_the_same_result_and_names_do_not_matter() {
     let s = scenario("together");
     let mut swapped = s.clone();
     swapped.regions.swap(0, 5);
-    let first = play(&s, &rules(), 240);
-    let again = play(&s, &rules(), 240);
-    let other = play(&swapped, &rules(), 240);
+    let first = play(&s, &closed(), 240);
+    let again = play(&s, &closed(), 240);
+    let other = play(&swapped, &closed(), 240);
     assert_eq!(first, again);
     for (a, b) in first.worlds().iter().zip(other.worlds()) {
         for (i, region) in Region::ALL.into_iter().enumerate() {
@@ -54,7 +61,10 @@ fn same_input_gives_the_same_result_and_names_do_not_matter() {
                 5 => 0,
                 _ => i,
             };
-            assert_eq!(a.company(region), b.company(Region::ALL[j]));
+            let other = Region::ALL[j];
+            assert_eq!(a.company(region), b.company(other));
+            assert_eq!(a.raw_company(region), b.raw_company(other));
+            assert_eq!(a.materials(region), b.materials(other));
         }
     }
 }
@@ -68,10 +78,12 @@ fn an_empty_region_does_not_break_the_company() {
     let h = play(&s, &rules(), 60);
     check_books(&h);
     assert_eq!(h.last().company(Region::Marmara).jobs, 0);
+    assert_eq!(h.last().raw_company(Region::Marmara).jobs, 0);
     assert!((1..=60).all(|m| food(&h, m, Region::Marmara).injection == 0));
 }
 
-/// Uzun süre hiç hasat olmazsa şirket el değiştirir; para kaydı yine tutar.
+/// Ticaret yokken uzun süre hiç hasat olmazsa şirket, hasat dönünce el
+/// değiştirir; para kaydı yine tutar.
 #[test]
 fn a_company_without_harvest_gets_a_recorded_new_owner() {
     let mut event = Event::new("hasat yok", Some(Region::Ege), 13, 72);
@@ -80,7 +92,7 @@ fn a_company_without_harvest_gets_a_recorded_new_owner() {
         events: vec![event],
         ..scenario("baseline")
     };
-    let h = play(&s, &rules(), 240);
+    let h = play(&s, &closed(), 240);
     check_books(&h);
     let months: Vec<usize> = (1..=240)
         .filter(|m| food(&h, *m, Region::Ege).injection > 0)
@@ -145,18 +157,32 @@ fn price_events_raise_input_costs() {
         ..scenario("baseline")
     };
     let h = play(&s, &rules(), 24);
-    let cost = |region| {
-        let r = food(&h, 24, region);
-        (r.inputs / r.produced, r.unit_cost)
+    let inputs = |region| {
+        let (a, b) = (food(&h, 24, region), raw(&h, 24, region));
+        (a.inputs / a.produced, b.inputs / b.produced, b.unit_cost)
     };
-    assert_eq!(cost(Region::Akdeniz), (730, 1_070));
-    assert_eq!(cost(Region::Ege), (876, 1_216));
+    assert_eq!(inputs(Region::Akdeniz), (328, 200, 370));
+    assert_eq!(inputs(Region::Ege), (393, 240, 410));
+}
+
+fn trade(rules: &mut FoodRules) -> &mut TradeRules {
+    rules.trade.as_mut().unwrap()
 }
 
 #[test]
 fn bad_rules_are_rejected() {
     type Change = fn(&mut FoodRules);
-    let changes: [Change; 14] = [
+    let changes: [Change; 24] = [
+        |r| trade(r).neighbors.push((Region::Ege, Region::Ege)),
+        |r| trade(r).freight = u64::MAX,
+        |r| trade(r).gap_use_bps = u32::MAX,
+        |r| trade(r).max_cheap_bps = 10_001,
+        |r| trade(r).reserve_bps = u32::MAX,
+        |r| r.raw.output_per_worker = 0,
+        |r| r.raw.input_cost = u64::MAX,
+        |r| r.raw.spare_bps = u32::MAX,
+        |r| r.raw.speed_bps = 0,
+        |r| r.land_bps[3] = 0,
         |r| r.output_per_worker = 0,
         |r| r.min_margin_bps = 2_000,
         |r| r.learning_bps = 10_001,
@@ -185,6 +211,13 @@ fn bad_rules_are_rejected() {
         );
     }
     assert!(FoodRules::from_json("{}").is_err());
+    // Toprakla birlikte işçi başına üretim sıfıra yuvarlanıyor; dosya okunurken
+    // reddedilir.
+    let json = include_str!("../scenarios/food.json");
+    let poor = json.replacen("\"output_per_worker\": 56", "\"output_per_worker\": 1", 1);
+    let poor = poor.replacen("[10000,", "[9999,", 1);
+    assert!(poor.contains("\"output_per_worker\": 1,") && poor.contains("[9999,"));
+    assert!(FoodRules::from_json(&poor).is_err());
 }
 
 #[test]
@@ -217,7 +250,7 @@ fn the_reserve_covers_the_higher_pay() {
         ..rules()
     };
     let h = play(&scenario("aging"), &rules, 500);
-    let paid = |r: &FoodReport| r.premium_bps > 1_000 && r.payout > 0;
+    let paid = |r: &CompanyReport| r.premium_bps > 1_000 && r.payout > 0;
     let months: Vec<_> = (1..=500)
         .map(|m| food(&h, m, Region::Ege))
         .filter(|r| paid(r))
@@ -259,7 +292,10 @@ prop_compose! {
 prop_compose! {
     fn any_rules()(
         output in 15u64..60,
-        input in 0u64..900,
+        raw in (30u64..90, 0u64..300, 0u32..=20_000, 1u32..=10_000),
+        land in prop::array::uniform7(6_000u32..=15_000),
+        trade in prop::option::of((0u64..100, 0u32..60_000, 0u32..=10_000, 0u32..20_000)),
+        input in 0u64..500,
         speeds in prop::array::uniform4(1u32..=10_000),
         payout in 0u32..=10_000,
         months in prop::array::uniform5(1u32..14),
@@ -274,6 +310,20 @@ prop_compose! {
         FoodRules {
             output_per_worker: output,
             input_cost: input,
+            raw: RawRules {
+                output_per_worker: raw.0,
+                input_cost: raw.1,
+                spare_bps: raw.2,
+                speed_bps: raw.3,
+            },
+            land_bps: land,
+            trade: trade.map(|(freight, gap_use_bps, max_cheap_bps, reserve_bps)| TradeRules {
+                freight,
+                gap_use_bps,
+                max_cheap_bps,
+                reserve_bps,
+                ..rules().trade.unwrap()
+            }),
             learning_bps: speeds[0],
             stock_speed_bps: speeds[1],
             staff_step_bps: speeds[2],

@@ -39,7 +39,8 @@ gelecek ayın beklentisi. Üretim **bu ayın** işçisiyle yapılır.
 2. **Stok hedefi:** ay başında 1,5 aylık talep (satılacak ay + yarım ay yedek).
 3. **Üretim hedefi:** beklenen talep + stok farkının ¼'ü; işçi başına sabit üretim.
 4. **Kadro:** fark iş sayısının %2'sinden (en az 1) büyükse ve 2 ay sürerse iş
-   açar, 3 ay sürerse azaltır. Yalnız gerektiği kadar, ayda en çok %5 (en az 1).
+   açar, 3 ay sürerse azaltır. Yalnız gerektiği kadar, ayda en çok %5 (en az 1). (Sonradan:
+   açarken %5, iş yerlerine göre hesaplanır; "B'de ölçümden sonra değişenler".)
    Boş kalan işler öğrenilir (en az %70 doluluk varsayılır) ve hesaba katılır.
    - Birim maliyet fiyattan düşük değilse ya da zarardayken kasa yedeğin
      yarısından azsa işçi almaz.
@@ -370,3 +371,298 @@ El değiştirme bütün bu oyunlarda 0.
 - El değiştirince doluluk sayaçları sıfırlanır, prim kalır. Açık iş yoksa prim
   değişmez. Zarar yüzünden düşüş takvime göre 3 ayda birdir.
 - `pay_low_fill_bps` normal doluluktan yüksek seçilirse kıtlık olmadan da maaş artar.
+
+# Ham madde ve ticaret (plan, 2026-11-30)
+
+Onay: "olur". Amaç: gıdanın ham maddesi bölgelerde üretilsin, gerektiğinde
+bölgeler arasında taşınsın. Kaynaklar `company-research.md` içindedir. **Aşağıdaki
+kurallar ve sınırlar kod ve ölçümden önce yazıldı; sınırlar gevşetilmez.** Toplum
+kodu değişmez. Rakip şirketler, oyuncunun şirketi, harita ve gıda ticareti yoktur.
+
+## İki adım
+
+- **A, yerel üretim:** her bölgede bir ham madde şirketi; ticaret kapalı.
+- **B, ticaret:** ancak A'nın sınırları tuttuktan sonra açılır.
+
+## Kurallar (sayılar oyun değeri)
+
+1. **Üretici:** her bölgede bir tane. Kadro, maaş, fiyat, büyüme, kâr payı ve batma
+   kuralları gıda şirketiyle aynıdır. İşçi başına 56 birim; birim başına 200 kuruş
+   dış girdi. İşleri diğer genel işlerden ayrılır; başlangıçta toplam iş değişmez.
+2. **Gıda:** 1 ham madde → 1 gıda. Dış girdi 730'dan 328 kuruşa iner; kalanı ham
+   maddedir. `baseline`'ın başlangıç gıda fiyatı değişmez (±1 kuruş).
+   `üretim = min(hedef, işçi, ham madde, para)`. Para sınırı, kullanılan ham
+   maddenin yerine yenisini almaya da yetmelidir. Kısmi üretim olur.
+3. **Hasat** yalnız ham maddeyi etkiler; iki kez sayılmaz. Bölgelerin toprak verimi
+   `land_bps` ile verilir; **formüllerde bölge adı yoktur**.
+4. **Sipariş:** beklenen gıda talebi + ¼ × (yarım aylık yedek − kalan ham madde).
+   Gıda talebinden hesaplanır, gerçek kullanımdan değil. Yoksa kıtlıkta az kullanım
+   → az sipariş → daha az üretim döngüsü oluşur.
+5. **Ham madde kıtlığı düşük işçi verimi sayılmaz.** Ham madde bir aylık talepten
+   azsa gıda şirketi yeni iş açmaz (neden: "ham madde yetmiyor").
+6. **Zaman:** üretici ay başı stokundan satar. Alınan mal ay sonunda alıcının
+   stokundadır, gelecek ay kullanılır. Yoldaki mal ayrıca tutulmaz; yeni sipariş
+   onu stok olarak sayar.
+7. **Ticaret (B):** bütün kararlar aynı anda, aynı fiyat ve stoklarla verilir.
+   `varış fiyatı = satıcı fiyatı + adım × taşıma` (15 kuruş). Adım, komşuluk
+   listesindeki en kısa yoldur.
+   - **Ucuz alım:** varış fiyatı yerel fiyattan düşükse siparişin bir kısmı:
+     fiyat farkı yüzdesinin 2 katı, en çok %25. Fark küçülünce ticaret de azalır;
+     birden açılıp kapanmaz.
+   - **Kıtlık alımı:** yerel üreticinin karşılayamadığı kısım. Varış fiyatı
+     `gıda fiyatı − diğer dış girdi`yi aşamaz.
+   - **Satıcı:** önce bu ayki yerel siparişi ve onun %30'u kadar yedeği ayırır,
+     kalanı satabilir. Her ay yeniden hesaplanır; yasak yoktur.
+   - **Paylaşım:** istek, satıcılara `satılabilir stok × (sınır − varış fiyatı + 1)`
+     ağırlığıyla bölünür. İstekler stoğu aşarsa orantılı azaltılır. Sıra ya da
+     kimlik kullanılmaz; yuvarlamadan artan birimler satılmaz.
+   - Yalnız üretici satar; gıda şirketi ham maddeyi yeniden satamaz.
+8. **Üreticinin talebi:** yerel sipariş − ucuz alım + gerçekleşen dış satış. Kıtlık
+   alımı yerel talepte kalır; böylece yerel üretici toparlanabilir. Karşılanmayan dış
+   istek öğrenilmez. Yerel siparişte paranın yetmediği kısım da talep sayılır.
+9. **Gıdanın ham madde maliyeti:** en son alımın taşıma dahil ortalaması.
+10. **İşçiler:** üç taraf (gıda, ham madde, diğer) vardır. Kalanlar eski paylarına,
+    yeni alımlar `boş iş × maaş²` ağırlığına göre bölünür. İşten işe geçiş yalnız
+    diğer işlerden şirketleredir. Hiçbir taraf işlerini aşamaz.
+11. **Maaş hesabı** artık bölgenin hesabıdır; ortalama üç tarafın maaşındandır.
+12. Her kararın nedeni kaydedilir: ucuz alım, kıtlık, yerel, fark taşımaya yetmiyor,
+    satılabilir stok yok, para yetmiyor.
+
+## Para ve mal hesapları (her ay tam)
+
+- **Üretici stoku:** önceki + üretim = yerel satış + dış satış + yeni.
+- **Gıdacının ham maddesi:** önceki + yerel alım + dış alım = kullanım + yeni;
+  kullanım = gıda üretimi.
+- **Bütün bölgeler:** dış satışların toplamı = dış alımların toplamı. Toplam ham
+  madde stokundaki değişim = üretim − kullanım.
+- **Para:** alıcının mal ödemesi = satıcının geliri. Taşıma ücreti, kayıtlı dış
+  taşımacıya gider. Kredi yoktur; alımdan önce gelecek ayın maaşı ayrılır.
+- **Kâr ve net değer:** gıda şirketinin ham madde stoku, kendi bölgesinin sabit
+  değeriyle sayılır. Her yol ayrı kaydedilir; hesaplar yol kayıtlarından ve toplumun
+  raporundan yeniden kurulur.
+
+## Sınırlar (ölçümden önce)
+
+Stok sınırları 24. aydan sonradır. "Eski" = `ec59b37`.
+
+**A (ticaret kapalı, bütün toprak %100):**
+
+27. On senaryoda 1.200 ay bütün hesaplar tam tutar. Rastgele testler geçer.
+28. 1–26. sınırlar tutar; hasat denemeleri artık ham maddeye uygulanır. 17.
+    sınırdaki bakiye bölgenindir. 20–22. sınırlar iki şirkete de uygulanır;
+    22'deki "sabit maaş" iki şirkette de prim tavanı 0 demektir.
+29. `baseline` ve `together`, 500 ay: gıda stoku ≥%95; ham madde yüzünden eksik
+    gıda üretimi 0 (üretimi yalnız ham maddenin sınırladığı ay yok); el değiştirme 0.
+30. Dalga sınırı (8) ham madde stoğuna da uygulanır. Ham madde şirketinde de iş
+    açma/kapama dönüşü bölge başına ≤20.
+31. `baseline`, 500. ay, eskiye göre: nüfus farkı ≤%1, işsizlik farkı ≤1 puan,
+    gıda fiyatı farkı ≤%3.
+
+**B (ticaret açık):**
+
+32. 27–31 ticaret açıkken de tutar (31 eşit toprakta).
+33. Her gönderi fiyat, satılabilir stok ve para sınırına uyar; satıcının ayırdığı
+    yerel sipariş ve yedek azalmaz. Aynı bölge aynı ay hem alıp hem satmaz.
+34. **Eşit bölgeler:** `baseline`, eşit toprak, 500 ay: ticaret **0**.
+35. **Çok pahalı taşıma** (bütün alıcılar için sınırın üstünde) ticaretsiz oyunla
+    **birebir aynı** sonucu verir.
+36. **Farklı toprak** (`baseline` ve `together`, 500 ay): ticaret vardır. Her bölgede
+    gıda stoku ≥%95, el değiştirme 0. Net ticaret yönü bölge başına ≤8 kez değişir.
+    Son 120 ayda aylık dış alımın en büyük−en küçük farkı, siparişin ≤%10'u.
+37. **Kriz (Ege'de 12 ay sıfır hasat, eşit toprak, `baseline`):** karşılanmayan gıda,
+    ticaretsiz oyunun ≤%80'i. Diğer bölgelerin stoğu ≥%95. Bitişten 36 ay sonra 16.
+    sınır tutar ve o aydan sonra ticaret üretimin ≤%2'si.
+38. **Aynı kriz bütün bölgelerde:** karşılanmayan gıda ticaretsiz oyundan en çok 1
+    puan (ihtiyaca göre) fazla.
+39. **Satıcı krizi:** farklı toprakta en çok satan bölgede 12 ay sıfır hasat: bitişten
+    36 ay sonra bütün bölgelerde stok ≥%95. Geç el değiştirme (son 36 ayda) 0.
+40. İki bölgenin verisi, toprağı ve komşuları birlikte yer değiştirince sonuçlar da
+    tam yer değiştirir.
+41. **Ters kontrol, her biri kendi sınırını bozmalı:** ticaret kapalı → 37. Yedek ve
+    yerel öncelik kapalı → 33. Fiyat kontrolü kapalı → 33. Taşıma kaydı kapalı → kasa
+    hesabı. Ham madde sınırı kapalı → ham madde hesabı. Öğrenilen dış satış kapalı →
+    37'deki karşılanmayan gıda artmalı, artmazsa o parça çıkarılır. Sipariş gerçek
+    kullanıma bağlanınca toparlanma kötüleşmeli, kötüleşmezse rapora yazılır.
+42. **Hassasiyet** (`together`, farklı toprak, 500 ay): taşıma ücreti, yedek, ucuz
+    alım payı ve ham madde yedeği ayrı ayrı yarıya/iki katına: stok ≥%95, el
+    değiştirme 0. 200 yıllık sonuçlar ayrıca raporlanır, sınır değildir.
+
+**Sonradan eklenen sınır (43).** 37 yalnız `baseline`'a bakıyordu. `together`'da
+Ege'nin 12 aylık sıfır hasadında ticaretin karşılanmayan gıdayı artırdığı görülünce
+(kapalı 119.967, açık 209.687) yazıldı; düzeltmeden ve aşağıdaki diğer denemeler
+ölçülmeden **önce**:
+
+43. `baseline` ve `together`'da, yedi bölgenin her birinde ayrı ayrı 6, 12 ve 24 ay
+    sıfır hasat (eşit toprak, 500 ay; 42 oyun): yedi bölgenin toplam karşılanmayan
+    gıdası, ticaretsiz oyundan en çok krizdeki bölgenin **yarım aylık ihtiyacı**
+    kadar fazla. 42 oyunun toplamı ticaretsiz toplamdan az. Krizin bitişinden 36 ay
+    sonra el değiştirme 0.
+
+## Önceden bilinen riskler
+
+- Tam rekabet yoktur; bölge fiyatları kendiliğinden eşitlenmez, uzmanlaşma sınırlıdır.
+- Toplam kapasite yetmezse ticaret açığı kapatamaz.
+- Yedek, satıcıyı korur ama başka bölgedeki kıtlığı uzatabilir.
+- Kriz sonrasında öğrenilmiş dış satış bir süre fazla üretim yapabilir.
+- Üçüncü işveren, `aging` ve `together`'daki işçi kıtlığını büyütebilir.
+
+## A adımının ara sonucu ve B'ye geçiş (B ölçülmeden önce yazıldı)
+
+**Düzeltilen hata:** 12 ay sıfır hasatta iki şirket sırayla batıyordu; 108. ayda
+stok hâlâ sıfırdı (daha sonrası ölçülmedi). Yeni sahip, hasat yokken ham madde şirketini alıyor; parası
+bitince 12 ay kimse alamıyordu. Gıdanın yeni sahibi de önce ham madde alıp bir ay
+sonra üretmek zorundaydı ama parası buna yetmiyordu. Yeni kurallar:
+
+- Şirket ancak çalışabilecekse el değiştirir. Ham maddede hasat, gıdada bölgede en
+  az yarım aylık ham madde gerekir.
+- Elde bir aylık ham madde yoksa gıdanın yeni sahibi, bir maaş ve güncel fiyattan
+  bir aylık ham madde parası daha koyar.
+
+**Tutmayan sınır (4. sınır, nüfus ≤%2):** `together`, 500. ay: Doğu Anadolu −%2,2
+(eski −%1,2), Güneydoğu −%2,4 (eski −%1,6). Neden bulundu: nüfus azalınca gıda
+satışı, sonra iki şirketin işleri azalıyor (Doğu'da 30 iş; eskiden 20; şirketsiz
+oyunda 0) ve bu yeni göçe yol açıyor. Sınır gevşetilmedi, sayı da ayarlanmadı.
+
+**Plandan sapma:** B, bu sınır tutmadan ölçülüyor. Dışarıya satış, işleri yerel
+nüfusa daha az bağlayabilir; bu bir tahmindir, ölçülecek. Sonuç ne olursa olsun
+A'nın kendi sonucu "tutmadı" olarak kalır.
+
+**B'nin netleştirilen kuralları:**
+
+- **Komşular:** Marmara–Ege, Marmara–İç Anadolu, Marmara–Karadeniz, Ege–Akdeniz,
+  Ege–İç Anadolu, Akdeniz–İç Anadolu, Akdeniz–Doğu, Akdeniz–Güneydoğu,
+  İç Anadolu–Karadeniz, İç Anadolu–Doğu, Karadeniz–Doğu, Doğu–Güneydoğu. Liste kural
+  dosyasındadır, kodda bölge adı yoktur. Yolu olmayan bölgeler ticaret yapmaz.
+- **Aynı ay hem alış hem satış yok:** dışarıdan almak isteyen (uygun satıcısı olan)
+  bölge o ay satmaz. En ucuz satıcı ucuz alım yapamayacağı için hep kalır.
+- **Ucuz alımdaki fark,** en ucuz uygun satıcının varış fiyatıyla hesaplanır. Para
+  önce ucuz alıma, sonra yerel alıma, en son kıtlık alımına ayrılır. İstek, uygun
+  satıcıların en pahalısına göre sınırlanır. Ucuz alım gelmezse yerel mal alınır.
+- Taşıma ücreti sabittir; fiyat olayları onu değiştirmez.
+- **Farklı toprak (36, 39, 42):** Marmara %90, Ege %110, Akdeniz %120, İç Anadolu
+  %100, Karadeniz %105, Doğu %80, Güneydoğu %115. Oyun değeridir, gerçek verim
+  değildir. Hazır kurallarda toprak eşittir.
+
+## B'de ölçümden sonra değişenler
+
+| Görülen sorun | Neden | Değişiklik |
+|---|---|---|
+| Ege krizinde ticaret açığı artırdı: 18,3 ay (kapalı: 11,1) | Krizde 3 katına çıkan ham madde fiyatı yeni sahibe kalıyordu. Gıda şirketi pahalı maldan zarar etti, sonra ucuz malı dışarıdan aldı; yerel mal satılmadı, iki şirket yeniden battı | Yeni sahip normal verim beklentisiyle başlar. Fiyat **gelecek ay** en çok "maliyet + normal kâr" olur; bu kural fiyatı artırmaz |
+| Parası olmayan ya da bir birimden az isteyen bölgenin üreticisi satamıyordu (inceleme buldu) | Uygun satıcı olması "almak istiyor" saymaya yetiyordu | Yalnız en az bir birim isteyebilen bölge alıcıdır ve yalnız alıcılar alabilir. Ölçülen 10 senaryonun sonucu değişmedi |
+| Kayıt kontrolü yalnız toplamlara bakıyordu (inceleme buldu) | Birbirini götüren yanlış fiyatlar görülmezdi | Her gönderinin fiyatı, taşıması ve "ucuz" nedeni, satıcının ayırdığı yerel sipariş ayrı ayrı denetlenir |
+| Yanlış ticaret nedeni yazılabiliyordu (inceleme buldu) | Küçük miktar ve yol olmaması ayrı değildi | "Miktar çok küçük" ve "başka bölgeyle ticaret yok" eklendi |
+
+Bu tablodan sonra 43. sınır yazıldı ve iki kural değişti:
+
+| Görülen sorun | Neden | Değişiklik |
+|---|---|---|
+| `together`'da krizden sonra şirket çok yavaş büyüdü | Adım o anki iş sayısının %5'iydi; işi kalmayan şirket ayda 1 iş açıyordu | Adım **iş yerlerinin** %5'i; gereken işi ve iş yerini aşmaz |
+| Gıda şirketi elinde ham madde varken duruyordu | Az ham maddeyle tam kadronun maaşı kasayı eritiyor, kalan para sonraki maaşa ayrılıyordu | Ham madde beklenen bir aylık talebin altındayken 3 ay zarar eden şirket, kasasının azalmasını beklemeden küçülür |
+
+43'ün 42 oyununda, talebe göre toplam karşılanmayan gıda (ticaret açık / kapalı):
+yalnız yeni adımla 2,94M / 7,47M ve 4 oyun sınır dışı; iki kuralla 2,63M / 8,87M ve
+sınır dışı oyun yok. **Ticaretsiz oyun ikinci kuralla kötüleşti.** Bu yüzden ayrıca
+her oyun, üç kural seçeneğinin en iyi ticaretsiz sonucuyla karşılaştırıldı (ihtiyaca
+göre): 42 oyunun hepsi yine sınırın içinde. Ayar seçerken kullanılmayan 98 oyunda (7
+senaryo, 7 bölge, 9 ve 18 ay) sınır dışı oyun eski kurallarla 13, yeni adımla 7, iki
+kuralla 1.
+
+Denenip alınmayanlar: kasa yedeğin altına inince küçülmek (43 tutmadı), zararın ilk
+ayında küçülmek (`materials.rs` testi düştü), eski adımla erken küçülmek (geç el
+değiştirme oldu).
+
+Yeni sahibin fiyatı ilk denemede devralındığı ay değişiyordu. Haneler ve alıcılar
+o ayın fiyatını ay başında gördüğü için mal hesabı bunu yakaladı. Kontrol
+gevşetilmedi, fiyat değişikliği sonraki aya alındı.
+
+## Ham madde ve ticaretin sonucu
+
+Aksi yazmıyorsa bütün sayılar son kodla ölçüldü.
+
+- **Tutmayan sınır: 4 (nüfus ≤%2), bu yüzden 28 ve 32.** `together`, 500. ay,
+  Güneydoğu Anadolu −%2,2 (7.656 / 7.830). Ticaretle Doğu Anadolu sınırın içinde
+  (5.427 / 5.473, −%0,8); ticaret kapalıyken −%2,2. Test kırmızı kalıyor: sınır
+  gevşetilmedi, test atlanmadı.
+- 33–40, 42 ve 43. sınırların testleri geçti. Ticaret kapalıyken de ekonomi ve
+  `materials.rs` testlerinde yalnız nüfus testi geçmiyor.
+- **37:** Ege'nin 12 aylık krizinde karşılanmayan gıda 114.667'den 51.924 birime
+  indi (−%55); Ege'nin yaklaşık 11,9 ve 5,4 aylık ihtiyacı.
+- Rastgele oyun testleri 1.500'er oyunla da geçti.
+
+24. aydan sonraki en düşük gıda stoku (**ihtiyacın** yüzdesi; parası yeten talebin
+değil), eşit toprak, kapalı → açık. Son sütun, açık oyunda üretilen ham maddenin
+başka bölgeye giden kısmıdır:
+
+| Senaryo | 500 ay | 1.200 ay | 2.400 ay | Ticaret, 500 ay |
+|---|---:|---:|---:|---:|
+| `aging` | 128,1 → 128,1 | 109,9 → 109,9 | 0,0 → 0,0 | %0,00 |
+| `away` | 139,7 → 139,9 | 135,4 → 136,6 | 135,4 → 130,5 | %3,58 |
+| `baseline` | 145,0 → 145,0 | 131,9 → 131,9 | 131,2 → 131,2 | %0,00 |
+| `craft` | 140,0 → 140,0 | 136,8 → 136,8 | 136,3 → 136,3 | %0,00 |
+| `crisis` | 65,9 → 130,3 | 65,9 → 130,3 | 65,9 → 130,3 | %0,08 |
+| `growing` | 134,0 → 134,0 | 124,8 → 124,8 | 113,3 → 113,3 | %0,00 |
+| `migration` | 137,3 → 137,6 | 137,3 → 137,6 | 128,3 → 128,4 | %3,65 |
+| `mixed` | 134,5 → 137,5 | 134,5 → 134,7 | 132,8 → 125,6 | %3,65 |
+| `price_crisis` | 143,9 → 137,0 | 131,9 → 137,0 | 128,6 → 127,0 | %0,14 |
+| `together` | 139,1 → 138,4 | 121,0 → 123,0 | 115,0 → 117,1 | %3,76 |
+
+Ticaret oranı %0,01'e kadar, aşağı yuvarlanarak yazıldı; %0,00 tam sıfır demek
+değildir. `baseline`'ın 500 ayda hiç ticaret yapmadığı ayrı testle denetlenir. İki
+toprakta da 500 ve 1.200 ayda el değiştirme yok; 2.400 ayda yalnız `aging`'de var.
+Ticaret açıkken `aging` 2.400 ay dışında bütün en düşük stoklar %95'in üstünde.
+
+**42, 200 yıl (`together`; sınır değildir, 2.400 ayın en düşük stoku):** temel %115,9;
+taşıma yarım/iki kat %116,9 / %116,2; yedek %114,7 / %116,1; ucuz alım %117,1 /
+%117,8; ham madde yedeği %113,0 / %116,6. Hiçbirinde el değiştirme yok.
+
+**41 (ayrı kopyada):** nüfus testi atlanınca bozulmamış kod bütün testleri geçti.
+
+| Bozma | Sonuç |
+|---|---|
+| Ticaret kapalı | 37 düştü |
+| Yedek ve yerel öncelik kapalı | 33 düştü |
+| Fiyat kontrolü kapalı | 33 düştü |
+| Taşıma parası kaydedilmiyor | Şirket hesapları hata verdi |
+| Ham madde sınırı kapalı | Ham madde kullanımına bakan testler düştü |
+| Dış satış öğrenilmiyor (iki kural değişikliğinden önce) | 37'deki açık 4,96'dan 28,65 aya çıktı; kural kaldı |
+| Sipariş gerçek kullanıma bağlı (iki kural değişikliğinden önce) | Açık 4,96'dan 380,69 aya çıktı, toparlanma testi düştü |
+
+Son kodda 62 bozma denendi; bunların dışında bilerek yanlış kaydedilen bir gönderi,
+kontrol açıkken ve kapalıyken denendi. İlk turda 54 bozmanın 12'sini, son koddaki
+turda 4'ünü testler yakalamadı. Eklenen testlerden sonra yalnız "ticaret kontrolü
+çağrılmıyor" kaldı: kodda başka hata yokken sonucu değiştirmez. Yanlış gönderi
+kaydında kontrol açıkken 30, kapalıyken 16 test düştü; kontrol gerçekten çalışıyor.
+
+Kriz fiyatının yeni sahibe kalmaması kuralı ayrıca ölçüldü: kapatınca 140 oyunun
+112'sinde açık büyüyor, 28'inde küçülüyor. Kural ve testi kaldı.
+
+## Ham madde ve ticaretin bilinen sınırları
+
+- **Yeni krizlerde 98 oyunun 1'i 43'teki payı aşıyor:** `together`, Ege, 18 ay
+  (ihtiyaca göre açık 1.490.451, kapalı 1.263.565; geç el değiştirme de var). Kriz
+  fiyatı kuralı olmadan bu oyun sınırın içinde, ama 112 oyun kötüleşiyor. Tek oyuna
+  göre ayar yapılmadı.
+- **Ticaretsiz oyun** ham maddesiz küçülme kuralıyla uzun krizlerde daha çok açık
+  veriyor (yukarıda). Bölgeler arası ticaret kapatılırsa bu kural yeniden ölçülmeli.
+- **`aging`, 2.400 ay:** ticaret açıkken de kapalıyken de en düşük stok 2329. ayda %0
+  ve 14 ham madde devralması var. Ham maddenin gıdayı sınırladığı bölge-ay sayısı iki
+  kural değişikliğiyle 364'ten 504'e çıktı. Değişiklikten **önceki** izlemede ilk eksik
+  1820. aydaydı: Marmara'nın gıda talebi 9.728'den 982'ye inmiş, 1.355 diğer iş
+  azalmamış, bu işlerde 81 kişi kalmıştı. **Olası** neden az işçiye karşı değişmeyen
+  diğer işler ve yavaş artan, sonra tavana dayanan maaştır; karşılaştırmalı deneyle
+  sınanmadı. Ticaretin yardım etmemesinin nedeni de (bölgelerin benzerliği)
+  sınanmadı. Stoğun sıfıra indiği ay izlenmedi.
+- **Farklı toprakta `aging`:** 1.200 ayda en düşük %103,2 (ticaretsiz %104,2), 2.400
+  ayda %31,5 (ticaretsiz %0).
+- **Farklı toprakta nüfus:** iki kural değişikliğinden önce `together`, 500. ay, Doğu
+  Anadolu (%80 verim) şirketsiz oyuna göre −%4,6 idi (5.224 / 5.473). Son kodla
+  yeniden ölçülmedi; bunun için sınır yazılmamıştı.
+- Ticaret, kriz dışında bazı senaryoların en düşük stokunu birkaç puan azaltıyor.
+- Sipariş satıcılara bölünürken aşağı yuvarlanır; birden çok satıcıda birkaç birim
+  eksik gelebilir.
+- Uzun süre ham maddesiz kalan şirketin işi 0'a inebilir; ham madde gelince iş
+  yerlerinin %5'i kadar yeniden açar.
+- Taşıma, girdi, yapım ve kâr payı paraları kayıtlıdır ama dışarı gider; toplam dış
+  para akışı tek bir hesapta gösterilmez.
+- Ham madde stoku sabit birim değerle sayılır. Fiyat çok değişirse kâr da oynar.
+- Test kapsamı (%) ölçülmedi: `cargo-llvm-cov` kurulu değil.

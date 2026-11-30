@@ -44,18 +44,32 @@ pub(crate) fn approach(value: u64, target: u64, bps: u32) -> Result<u64, Company
     }
 }
 
-/// `count` kişiyi iki gruba böler ve ilkinin payını verir. Kesim noktası her ay
-/// değişir; yuvarlama hep aynı grubu korumaz. `count` toplamı aşmıyorsa
-/// hiçbir pay kendi grubunu aşmaz.
-pub(crate) fn first_share(count: u64, first: u64, second: u64, month: u32) -> u64 {
-    let total = u128::from(first) + u128::from(second);
+/// `count` kişiyi ağırlıklarına göre gruplara böler. Kesim noktası her ay
+/// değişir; yuvarlama hep aynı grubu korumaz. `count` ağırlıkların toplamını
+/// aşmıyorsa hiçbir pay kendi ağırlığını aşmaz. Toplam sıfırsa kimse paylaştırılmaz.
+pub(crate) fn split<const N: usize>(
+    count: u64,
+    weights: [u64; N],
+    month: u32,
+) -> Result<[u64; N], CompanyError> {
+    let total: u128 = weights.iter().map(|w| u128::from(*w)).sum();
     if total == 0 {
-        return 0;
+        return Ok([0; N]);
     }
     let cut = u64::from(month).wrapping_mul(GOLDEN);
     let offset = (total * u128::from(cut)) >> 64;
-    let part = (u128::from(first) * u128::from(count) + offset) / total;
-    u64::try_from(part).unwrap_or(count)
+    let (mut sum, mut last) = (0_u128, 0);
+    let mut parts = [0; N];
+    for (part, weight) in parts.iter_mut().zip(weights) {
+        sum += u128::from(weight);
+        let end = (sum.checked_mul(u128::from(count)))
+            .and_then(|v| v.checked_add(offset))
+            .and_then(|v| u64::try_from(v / total).ok())
+            .ok_or(CompanyError::Overflow)?;
+        *part = end - last;
+        last = end;
+    }
+    Ok(parts)
 }
 
 #[cfg(test)]
@@ -82,18 +96,19 @@ mod tests {
     /// Tek kişilik grup yuvarlamayla sonsuza kadar korunmaz.
     #[test]
     fn rounding_does_not_always_favour_the_same_group() {
-        let kept: u64 = (1..=100).map(|m| first_share(90, 1, 99, m)).sum();
+        let kept: u64 = (1..=100).map(|m| split(90, [1, 99], m).unwrap()[0]).sum();
         assert!((85..=95).contains(&kept), "{kept}");
     }
 
     proptest! {
         #[test]
         fn shares_fit_their_groups(
-            a in 0u64..1_000_000, b in 0u64..1_000_000, part in 0u64..=10_000, month: u32,
+            groups in prop::array::uniform3(0u64..1_000_000), part in 0u64..=10_000, month: u32,
         ) {
-            let count = (a + b) * part / 10_000;
-            let first = first_share(count, a, b, month);
-            prop_assert!(first <= a && count - first <= b);
+            let count = groups.iter().sum::<u64>() * part / 10_000;
+            let parts = split(count, groups, month).unwrap();
+            prop_assert_eq!(parts.iter().sum::<u64>(), count);
+            prop_assert!(parts.iter().zip(groups).all(|(part, group)| *part <= group));
         }
     }
 }

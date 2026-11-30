@@ -4,10 +4,10 @@
 mod common;
 
 use common::{
-    SETTLED, STEPS, check_books, check_no_takeover, check_stock, coverage, food, play, rules,
-    scenario,
+    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, food, play, raw,
+    rules, scenario, shared,
 };
-use moneywar_companies::{FoodRules, History, Simulation, World, in_kurus};
+use moneywar_companies::{CompanyReport, FoodRules, History, Simulation, World, in_kurus};
 use moneywar_society::{Event, Job, Region, Scenario, Supply};
 
 const SCENARIOS: [&str; 2] = ["baseline", "together"];
@@ -22,20 +22,29 @@ fn each_settled(h: &History, check: impl Fn(usize, Region)) {
     }
 }
 
+/// Gıda ya da ham madde şirketinin bir ayı.
+type Pick = fn(&History, usize, Region) -> &CompanyReport;
+const COMPANIES: [(&str, Pick); 2] = [("gıda", food), ("ham madde", raw)];
+
 /// İş açmadan kapatmaya (ya da tersine) kaç kez dönüldü?
-fn reversals(h: &History, region: Region) -> usize {
+fn reversals(h: &History, region: Region, pick: Pick) -> usize {
     let changes: Vec<bool> = (SETTLED..=h.reports().len())
-        .map(|m| (food(h, m, region), food(h, m, region).jobs_before))
-        .filter(|(r, before)| r.jobs != *before)
-        .map(|(r, before)| r.jobs > before)
+        .map(|m| pick(h, m, region))
+        .filter(|r| r.jobs != r.jobs_before)
+        .map(|r| r.jobs > r.jobs_before)
         .collect();
     changes.windows(2).filter(|w| w[0] != w[1]).count()
 }
 
 /// Stokun talebe oranındaki en büyük fark, baz puan.
-fn stock_range(h: &History, months: std::ops::RangeInclusive<usize>, region: Region) -> u64 {
+fn stock_range(
+    h: &History,
+    months: std::ops::RangeInclusive<usize>,
+    region: Region,
+    pick: Pick,
+) -> u64 {
     let ratios = months.map(|m| {
-        let r = food(h, m, region);
+        let r = pick(h, m, region);
         r.opening_stock * 10_000 / r.demand.max(1)
     });
     let (low, high) = ratios.fold((u64::MAX, 0), |(l, h), x| (l.min(x), h.max(x)));
@@ -43,22 +52,27 @@ fn stock_range(h: &History, months: std::ops::RangeInclusive<usize>, region: Reg
 }
 
 fn check_calm(name: &str, h: &History) {
-    for region in Region::ALL {
-        let turns = reversals(h, region);
-        assert!(turns <= 20, "{name} {}: {turns} dönüş", region.name());
+    for (company, pick) in COMPANIES {
+        for region in Region::ALL {
+            let turns = reversals(h, region, pick);
+            let at = format!("{name} {company} {}", region.name());
+            assert!(turns <= 20, "{at}: {turns} dönüş");
+        }
     }
     check_waves(name, h);
 }
 
 fn check_waves(name: &str, h: &History) {
-    for region in Region::ALL {
-        let early = stock_range(h, 61..=180, region);
-        let late = stock_range(h, STEPS as usize - 119..=STEPS as usize, region);
-        assert!(
-            late <= early + 1_000,
-            "{name} {}: {early} → {late}",
-            region.name()
-        );
+    for (company, pick) in COMPANIES {
+        for region in Region::ALL {
+            let early = stock_range(h, 61..=180, region, pick);
+            let late = stock_range(h, STEPS as usize - 119..=STEPS as usize, region, pick);
+            assert!(
+                late <= early + 1_000,
+                "{name} {company} {}: {early} → {late}",
+                region.name()
+            );
+        }
     }
 }
 
@@ -240,7 +254,8 @@ fn food_returns_after_a_large_cost_increase() {
 #[test]
 fn food_and_prices_recover_after_a_temporary_crisis() {
     const START: u32 = 61;
-    for name in SCENARIOS {
+    let games = SCENARIOS.map(|name| [(name, rules()), (name, closed())]);
+    for (name, rules) in games.into_iter().flatten() {
         for (prices, harvest, months) in [
             (20_000, 10_000, 12),
             (20_000, 10_000, 24),
@@ -252,8 +267,14 @@ fn food_and_prices_recover_after_a_temporary_crisis() {
             let mut event = Event::new("geçici", Some(Region::Ege), START, end);
             event.prices_bps = prices;
             event.supplies_bps[Supply::Food as usize] = harvest;
-            let h = play(&with_event(name, event), &rules(), STEPS);
-            let label = format!("{name}, fiyat {prices}, hasat {harvest}, {months} ay");
+            let h = play(&with_event(name, event), &rules, STEPS);
+            let trade = if rules.trade.is_some() {
+                "açık"
+            } else {
+                "kapalı"
+            };
+            let label =
+                format!("{name}, ticaret {trade}, fiyat {prices}, hasat {harvest}, {months} ay");
             check_books(&h);
             let late = end as usize + 36;
             check_stock(&label, &h, late);
@@ -397,8 +418,9 @@ fn the_pay_balance_stays_small() {
         let h = play(&scenario(name), &rules(), LONG);
         for month in 1..=h.reports().len() {
             for region in Region::ALL {
-                let r = food(&h, month, region);
-                let payroll = r.staff * r.wage + r.other_staff * r.other_wage;
+                let (a, b) = (food(&h, month, region), raw(&h, month, region));
+                let r = shared(&h, month, region);
+                let payroll = a.wages + b.wages + r.other_staff * r.other_wage;
                 assert!(
                     r.pay_balance.unsigned_abs() * 100 <= payroll,
                     "{name}, ay {month} {}: {}",
@@ -415,9 +437,11 @@ fn the_pay_balance_stays_small() {
 fn pay_does_not_swing() {
     for name in ["baseline", "together", "aging"] {
         let h = play(&scenario(name), &rules(), STEPS);
-        for region in Region::ALL {
+        for (pick, region) in
+            (COMPANIES.into_iter()).flat_map(|(_, pick)| Region::ALL.map(|region| (pick, region)))
+        {
             let premiums: Vec<u32> = (1..=h.reports().len())
-                .map(|m| food(&h, m, region).premium_bps)
+                .map(|m| pick(&h, m, region).premium_bps)
                 .collect();
             let changes: Vec<bool> = (premiums.windows(2))
                 .filter(|w| w[0] != w[1])
@@ -466,7 +490,7 @@ fn households_receive_the_average_wage() {
             let apprentices = labor.apprentices * input.apprentice_wage;
             assert_eq!(
                 report.society.income[i].wages - others - apprentices,
-                labor.employed_in(Job::General) * report.food[i].average_wage,
+                labor.employed_in(Job::General) * report.regions[i].average_wage,
                 "ay {} {}",
                 m + 1,
                 region.name()

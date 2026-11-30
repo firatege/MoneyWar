@@ -90,3 +90,37 @@ güçlü bir yedektir ama işsizliği değiştirir, ayrı onay ister.
 **Ulaşılamayanlar:** Manning'in kitabı ve K+S 2010 okunmadı; Victoria 3 wikisi ve
 forumu açılmadı, CEPR engelliydi. Forumun bir yönetim adresini izin sistemi reddetti;
 tekrar denenmedi.
+
+# Ham madde ve ticaret araştırması (2026-11-30)
+
+İşaretler yukarıdakiyle aynıdır; △ yalnız özet. Yazılan sayıları ve yama satırlarını
+asıl metinde kontrol ettim; diğerleri araştırma ajanlarının okumasıdır. **Yama notu
+neyin değiştiğini gösterir, düzeltmenin kalıcı olduğunu göstermez.**
+
+| Kaynak | Ders |
+|---|---|
+| ✔ Victoria 3 yamaları: 1.1 (gid 4979322040030661768), 1.9.1 (1802893906696248) | Aynı mal iki yöne kârla gidebiliyordu; sonra destekler, üretimden fazla malın döndüğü bir ticaret döngüsü yarattı → **alınan ham madde satılamaz** |
+| ✔ 1.2 (5070528810292400202), 1.4 (5141475722342109095) | Satıcı daha ucuz olmalı; tutarsız kâr hesabı yolu her hafta artırıp azaltıyordu → **aynı fiyatlarla, farkla orantılı karar** |
+| ✔ 1.9.3 (1803527891475413) | Bölgeler arası toplam, gerçek dış satışı aşabiliyordu → **her yol kaydedilir** |
+| ✔ 1.13 (1830797770233209), 1.13.4 (1832065502811429) | Uzaklık taşıma talebini artırır; düğüm sayısı yerine yol uzunluğu. Bizdeki komşuluk adımı kaba bir yaklaşımdır |
+| ✔ Manor Lords 0.8.117 (1847920302241640) | İhtiyaç için alınan mal yeniden satılıyordu |
+| ✔ [Hallegatte, WPS6047](https://openknowledge.worldbank.org/bitstreams/96666995-f3db-50fc-8dec-461eedbacbb5/download) | Kayıp stok ≥120 günde $7,5 milyar, 90'da $11 milyar, 30'da model çöküyor. Stoğu 7 günde kapatmak sayısal kararsızlık, 90 günde kapatmak çöküş. **Günlük model; sayıları alınmadı** |
+| ✔ [Pichler–Farmer](https://arxiv.org/pdf/2101.07818) | Rastgele ve öncelikli paylaşım ekonomiyi çökertiyor; orantılıda bile üretim %20'nin altında → orantılı paylaşım tek başına koruma değil |
+| ● [Pichler vd.](https://arxiv.org/pdf/2102.09608) | Her girdiyi şart koşmak, biri bitince üretimi durdurur |
+| ✔ [Goodwin–Piggott, 1999 taslağı](https://ageconsearch.umn.edu/record/21489/files/sp99go02.pdf) | Mısır ve soya fiyatları genelde 15 günde uyum sağlıyor; küçük farkta tepki yok |
+| ● [Nagurney](https://supernet.isenberg.umass.edu/austria_lectures/fspesli.pdf) | Ticaret varsa satıcı fiyatı + taşıma = alıcı fiyatı |
+| ● [Croson–Donohue](https://faculty.wharton.upenn.edu/wp-content/uploads/2012/04/%5B34%5D.pdf) | 44 oyuncu: yoldaki mal yeterince hesaba katılmıyor → alınan mal hemen stok sayılır |
+| ● [Lee vd.](https://courses.ie.bilkent.edu.tr/ie102/wp-content/uploads/sites/12/2019/02/Lee-Padmanabhan-Whang-1997-MS.pdf) | Siparişe göre paylaştırmak şişirilmiş sipariş üretir; bizde sipariş hesaplanır, rakip ve oyuncu gelince yeniden bakılmalı |
+| △ [Martin–Anderson](https://ideas.repec.org/p/wbk/wbrwps/5645.html), △ [Giordani vd.](https://www.wto.org/english/res_e/reser_e/ersd201208_e.htm), △ [Porteous](https://ideas.repec.org/a/eee/jfpoli/v71y2017icp17-26.html) | Satış yasağı krizi büyütebilir → yasak yok; ama yedek de yumuşak bir sınırdır |
+| ● [BPM7 **taslağı**](https://www.imf.org/-/media/files/data/statistics/bmp7/final-chapters/draft-bpm7-chapter-10-v11c-goods-account.pdf) | Mal, sahibi değişince kaydedilir; taşıma ayrı tutulur |
+
+**Seçim:** ajanlardan biri önce ham madde, diğeri önce gıda ticaretini önerdi. Ham
+madde seçildi: yalnız üretici sattığı için mal dönüp dolaşamaz. Kıtlıkta sınırın
+gıdanın değerinden gelmesi ve yol bekleme süresinin olmaması bizim çıkarımımızdır;
+kaynaklarda yoktur. Ekonomi ajanının kaba modeli (`toy_v3.py`, `aee039381022…`) gıda
+ticaretini, fiyatsız ve işçisiz dener: **gerçek kod için kanıt değildir**.
+
+**Ulaşılamayanlar:** CEPR, Cardiff, MIT DSpace ve CESifo dosyaları engelliydi ya da
+açılmadı; Exeter, UT Dallas ve Berkeley dosyaları alınamadı. Aynı adresler tekrar
+denenmedi. İhracat yasağı makalelerinin yalnız IDEAS ve WTO'daki özetleri okundu.
+Patrician, Railway Empire, Capitalism Lab ve Simutrans araştırılmadı.

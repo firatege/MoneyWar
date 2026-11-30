@@ -2,9 +2,9 @@
 
 use crate::{
     Company, CompanyError, FoodRules,
-    company::{fill_rate, unit_cost},
+    company::{fill_rate, normal_price, unit_cost},
     math::{BPS, approach, mul, ratio, share, step_size},
-    plan::target_output,
+    plan::{restock, target_output},
     setup::Conditions,
 };
 
@@ -37,21 +37,73 @@ pub(crate) fn sell(
     })
 }
 
-/// Hedefi, işçileri ve girdi parasını aşmayan üretim. `left` satıştan
-/// kalan stok, `cash` girdiye ayrılabilen paradır.
+/// Bir ayın üretimi ve yalnız ham madde yetmediği için yapılamayan kısım.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Output {
+    pub made: u64,
+    pub missing: u64,
+}
+
+/// Hedefi, işçileri, parayı ve ham maddeyi aşmayan üretim. `left` satıştan
+/// kalan stok, `cash` girdiye ayrılabilen paradır. Para, kullanılan ham
+/// maddenin yerine yenisini almaya da yetmelidir; `input_cost` onu da içerir.
 pub(crate) fn produce(
     company: &Company,
     now: &Conditions,
     staff: u64,
     left: u64,
     cash: u64,
+    materials: u64,
     rules: &FoodRules,
-) -> Result<u64, CompanyError> {
+) -> Result<Output, CompanyError> {
     let target = target_output(company.expected_demand, i128::from(left), rules)?;
     let full = mul(staff, rules.output_per_worker)?;
     let possible = ratio(full, now.harvest_bps, u64::from(BPS))?;
     let affordable = cash.checked_div(now.input_cost).unwrap_or(u64::MAX);
-    Ok(target.min(possible).min(affordable))
+    let wanted = target.min(possible).min(affordable);
+    let made = wanted.min(materials);
+    Ok(Output {
+        made,
+        missing: wanted - made,
+    })
+}
+
+/// Gıda şirketinin ham madde siparişi ve harcayabileceği para.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Order {
+    pub units: u64,
+    pub budget: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Purchase {
+    pub units: u64,
+    pub paid: u64,
+}
+
+/// Beklenen gıda talebinden hesaplanır, gerçek kullanımdan değil. Yoksa
+/// kıtlıkta az kullanım → az sipariş → daha az üretim döngüsü oluşurdu.
+pub(crate) fn order(
+    expected: u64,
+    left: u64,
+    budget: u64,
+    rules: &FoodRules,
+) -> Result<Order, CompanyError> {
+    let raw = &rules.raw;
+    Ok(Order {
+        units: restock(expected, i128::from(left), raw.spare_bps, raw.speed_bps)?,
+        budget,
+    })
+}
+
+/// Siparişin stoğun ve paranın yettiği kısmı.
+pub(crate) fn buy(order: &Order, price: u64, stock: u64) -> Result<Purchase, CompanyError> {
+    let affordable = order.budget.checked_div(price).unwrap_or(u64::MAX);
+    let units = order.units.min(stock).min(affordable);
+    Ok(Purchase {
+        units,
+        paid: mul(units, price)?,
+    })
 }
 
 /// Gelecek ayın beklentileri.
@@ -122,9 +174,32 @@ pub(crate) fn next_price(
     Ok(target.clamp(price.saturating_sub(step), price.saturating_add(step)))
 }
 
+/// Yeni sahibin gelecek aydaki fiyatı. Krizde yükselmiş fiyat ona kalmaz; yoksa
+/// malı kimse alamaz ve şirket yeniden batar. Bu kural fiyatı artırmaz.
+pub(crate) fn restart_price(
+    price: u64,
+    outlook: &Outlook,
+    rules: &FoodRules,
+) -> Result<u64, CompanyError> {
+    Ok(price.min(normal_price(outlook.unit_cost, rules)?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_owner_drops_the_crisis_price_but_never_raises_it() {
+        let outlook = Outlook {
+            demand: 1_000,
+            yield_bps: 10_000,
+            fill_bps: 10_000,
+            unit_cost: 1_000,
+        };
+        let price = |now| restart_price(now, &outlook, &rules()).unwrap();
+        let normal = normal_price(1_000, &rules()).unwrap();
+        assert_eq!((price(3_000), price(900)), (normal, 900));
+    }
 
     fn rules() -> FoodRules {
         FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap()
@@ -146,6 +221,25 @@ mod tests {
         assert_eq!(price(1_000, 500, 4), 1_025);
         assert_eq!(price(1_300, 500, 4), 1_170);
         assert_eq!(price(1_200, 500, 4), 1_150);
+    }
+
+    #[test]
+    fn orders_follow_expected_demand_stock_and_cash() {
+        let units = |left| order(1_000, left, 0, &rules()).unwrap().units;
+        assert_eq!((units(500), units(0), units(900)), (1_000, 1_125, 900));
+        let bought = |budget, stock| {
+            let order = Order { units: 100, budget };
+            let purchase = buy(&order, 4, stock).unwrap();
+            (purchase.units, purchase.paid)
+        };
+        assert_eq!(bought(400, 200), (100, 400));
+        assert_eq!(bought(399, 200), (99, 396));
+        assert_eq!(bought(400, 30), (30, 120));
+        let free = Order {
+            units: 5,
+            budget: 0,
+        };
+        assert_eq!(buy(&free, 0, 9).unwrap().units, 5);
     }
 
     #[test]
