@@ -124,3 +124,26 @@ ticaretini, fiyatsız ve işçisiz dener: **gerçek kod için kanıt değildir**
 açılmadı; Exeter, UT Dallas ve Berkeley dosyaları alınamadı. Aynı adresler tekrar
 denenmedi. İhracat yasağı makalelerinin yalnız IDEAS ve WTO'daki özetleri okundu.
 Patrician, Railway Empire, Capitalism Lab ve Simutrans araştırılmadı.
+
+# Rakip şirket araştırması (2026-11-30)
+
+Yatırım ve karakter kaynakları `company-ai-plan.md` içindedir. Burada yalnız pazar
+paylaşımı, giriş ve çıkış vardır. ✔ yazılan bölüm asıl metinde okundu, makalenin
+tamamı okunmadı · △ yalnız arama sonucu.
+
+| Kaynak | Ders |
+|---|---|
+| ✔ [Bresnahan–Reiss, 1991](https://www.its.caltech.edu/%7Emshum/gradio/papers/bresreiss_jpe.pdf), giriş ve s. 996 | Beş ya da daha az firmalı pazarda rekabet değişiminin neredeyse tamamı 2. ve 3. firmanın girişinde; 3–5 firmadan sonra yeni giriş az etkiliyor. Beş perakende ve hizmet sektörü → **bölge başına 2 tesisle başla** |
+| ✔ [Dosi vd., OFCE 2014-19](https://www.ofce.sciences-po.fr/pdf/dtravail/WP2014-19.pdf), denklem 4–6 | Pay, fiyat ve karşılanmayan talebe bağlı göreli güçle yavaş değişir; giren firma ortalamadan küçüktür. Pay eski payla çarpıldığı için payı sıfır olan büyüyemez (çıkarım). Modelde batanın yerine hep yenisi gelir ve payı artan kâr payını artırır → **bu üçü alınmadı** |
+| ✔ [Gourio–Rudanko](https://www.nber.org/papers/w17191.pdf), δn ayarı | Anketten yıllık süpermarket değiştirme oranı %10–25; model %15 kullanıyor. Yazarlar düzenli kanıtın az olduğunu söylüyor → **müşteriler yavaş seçer**. Bizdeki aylık %2, geçiş değil **yeniden seçimdir** |
+| △ [Foster vd. özeti](https://www.philadelphiafed.org/the-economy/macroeconomics/the-value-of-loyal-customers) | Yeni işletmelerin yavaş büyümesi düşük verim ya da yüksek fiyatla açıklanmıyor; müşteri yavaş birikiyor |
+| △ [Dunne vd., 1988](https://ideas.repec.org/a/rje/randje/v19y1988iwinterp495-515.html) | Yeni firma ile yeni tesis açan var olan firma ayrı giriş türleridir; büyüklük ve kapanma sayıları okunmadı |
+| △ [Logit pazar payı](https://pubsonline.informs.org/doi/fpi/10.1287/mnsc.44.10.1396) | Çekicilik ağırlığıyla pazar payı; bizim 8. kuvvetimiz bu makaleden gelmez |
+| ✔ [Capitalism Lab eğitim kılavuzu](https://www.capitalismlab.com/cap_lab_files/education/Capitalism_Lab_Educational_Use_Guide.pdf) (yalnız anahtar kelime taraması) | Pazar payı için fiyat savaşı anlatılıyor; taranan satırlarda satış paylaştırma formülü yok |
+
+**Bizim seçimlerimiz (kaynaklarda yok, ölçülecek):** fiyatın 8. kuvveti, stok bitince
+%10 geçiş, yeni tesisin %25 büyüklüğü, ortak ölçekle yatırım paylaştırma, eşit
+teklifte bağımsız sahip ve karakter sayıları.
+
+**Ulaşılamayan:** K+S 2008 çalışma metni indirilemedi; sitenin güvenlik sertifikası
+doğrulanamadı, doğrulama kapatılmadı. Yerine aynı modelin başka bir makalesi okundu.
