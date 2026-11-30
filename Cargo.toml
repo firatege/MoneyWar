@@ -10,6 +10,7 @@ members = [
     "crates/moneywar-sim",
     "crates/moneywar-web",
     "crates/moneywar-society",
+    "crates/moneywar-companies",
 ]
 
 [workspace.package]
@@ -80,6 +81,9 @@ debug = true
 
 # Toplum testleri binlerce ay oynatır; taşma kontrolleri açık kalır.
 [profile.dev.package.moneywar-society]
+opt-level = 1
+
+[profile.dev.package.moneywar-companies]
 opt-level = 1
 
 [profile.release]

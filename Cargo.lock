@@ -1177,6 +1177,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "moneywar-companies"
+version = "0.17.4"
+dependencies = [
+ "moneywar-society",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "moneywar-domain"
 version = "0.17.4"
 dependencies = [

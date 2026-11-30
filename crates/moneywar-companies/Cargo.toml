@@ -1,0 +1,24 @@
+[package]
+name = "moneywar-companies"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+# Toplum simülasyonunun üstünde çalışır; canlı oyuna bağlı değildir.
+[dependencies]
+moneywar-society = { path = "../moneywar-society" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+
+[[bin]]
+name = "company-report"
+path = "src/bin/company_report.rs"

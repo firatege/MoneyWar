@@ -1,0 +1,34 @@
+//! Otomatik şirketler: toplum simülasyonunun üstünde çalışır.
+//!
+//! Her bölgede bir gıda şirketi gerçek işçiler çalıştırır, stok tutar, satar,
+//! maaş öder, kâr ettikçe büyür, zarar ettikçe küçülür.
+//!
+//! - **Deterministik:** rastgelelik yok, yalnız tam sayı aritmetiği var.
+//! - **Hesaplı:** gıda, para, değer ve işçi her ay tam tutmazsa adım hata döner.
+//! - **Kuruş:** bu crate'te bütün para 100 katıdır ([`in_kurus`]).
+//!
+//! Tasarım: `docs/company-plan.md`.
+
+mod books;
+mod chart;
+mod company;
+mod error;
+mod finance;
+mod html;
+mod market;
+mod math;
+mod plan;
+mod report;
+mod rules;
+mod setup;
+mod staff;
+mod world;
+
+pub use company::{Company, Project};
+pub use error::CompanyError;
+pub use html::{Section, render_html};
+pub use plan::Decision;
+pub use report::{FoodReport, History, MonthReport};
+pub use rules::FoodRules;
+pub use setup::in_kurus;
+pub use world::{Simulation, World};

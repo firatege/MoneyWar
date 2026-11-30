@@ -1,0 +1,37 @@
+:root{color-scheme:light dark;--paper:#f6f4ee;--surface:#fff;--ink:#191919;--muted:#5f5d57;--rule:#dcd8cc;--a:#257de0;--b:#f47230}
+@media (prefers-color-scheme:dark){:root{--paper:#111213;--surface:#191919;--ink:#efefef;--muted:#a9a7a0;--rule:#35342f;--a:#338ced;--b:#e76624}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.55 system-ui,sans-serif}
+header,main{max-width:78rem;margin:0 auto;padding:1rem clamp(1rem,4vw,3rem)}
+header{padding-top:clamp(2rem,6vw,4rem)}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:600;line-height:1.15;margin:0}
+h1{font-size:clamp(2.1rem,1.4rem + 3.5vw,4rem);letter-spacing:-.02em;max-width:16ch}
+h2{font-size:clamp(1.5rem,1.2rem + 1.4vw,2.3rem)}
+h3{font-size:1.2rem}
+p,li{max-width:68ch}
+.muted,figcaption{color:var(--muted)}
+figcaption{display:flex;flex-wrap:wrap;gap:.2rem .9rem;font-size:.9rem}
+figcaption b{color:var(--ink)}
+figure{margin:.9rem 0 0}
+section{border-top:1px solid var(--rule);padding:2.25rem 0}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:1.25rem;margin:1.25rem 0 0;padding:0}
+.facts div{border-top:3px solid var(--ink);padding-top:.5rem}
+.facts dt{color:var(--muted);font-size:.9rem}
+.facts dd{margin:0;font:600 1.8rem/1.2 Georgia,serif}
+.regions{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr));gap:1rem;margin:1.25rem 0}
+.region{background:var(--surface);border-top:3px solid var(--ink);padding:1rem;min-width:0}
+i{display:inline-block;width:1rem;height:.2rem;margin-right:.35rem;vertical-align:middle}
+i.a{background:var(--a)}i.b{background:repeating-linear-gradient(90deg,var(--b) 0 5px,transparent 5px 7px)}
+svg{display:block;width:100%;height:auto}
+.grid{stroke:var(--rule)}
+.line{fill:none;stroke-width:2;stroke-linejoin:round}
+.line.a{stroke:var(--a)}.line.b{stroke:var(--b);stroke-dasharray:5 2}
+.tick{fill:var(--muted);font:10px system-ui,sans-serif}
+.end{text-anchor:end}
+.hover{fill:transparent}.hover:hover{fill:var(--ink);fill-opacity:.1}
+.scroll{overflow-x:auto}
+.scroll:focus-visible{outline:3px solid var(--a);outline-offset:3px}
+table{border-collapse:collapse;width:100%;min-width:46rem;font-variant-numeric:tabular-nums}
+caption{text-align:left;color:var(--muted);padding:.5rem 0}
+th,td{text-align:right;padding:.45rem .6rem;border-bottom:1px solid var(--rule)}
+th:first-child,td:last-child,th:last-child{text-align:left}
