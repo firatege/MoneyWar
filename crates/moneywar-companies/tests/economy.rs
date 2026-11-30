@@ -4,10 +4,11 @@
 mod common;
 
 use common::{
-    SETTLED, STEPS, check_books, check_no_takeover, check_stock, food, play, rules, scenario,
+    SETTLED, STEPS, check_books, check_no_takeover, check_stock, coverage, food, play, rules,
+    scenario,
 };
-use moneywar_companies::{FoodRules, History, Simulation, World};
-use moneywar_society::{Event, Region, Scenario, Supply};
+use moneywar_companies::{FoodRules, History, Simulation, World, in_kurus};
+use moneywar_society::{Event, Job, Region, Scenario, Supply};
 
 const SCENARIOS: [&str; 2] = ["baseline", "together"];
 /// 100 yıl.
@@ -284,9 +285,8 @@ fn companies_follow_the_population() {
     }
 }
 
-/// Ölçümden önce konan sınırın tutmayan kısmı; gevşetilmedi.
+/// Sabit maaşla tutmuyordu: dolmayan işler açıldıkça iş sayısı artıyordu.
 #[test]
-#[ignore = "bilinen sınır: maaş sabitken kıtlıkta dolmayan işler açılıyor (360 → 400)"]
 fn jobs_shrink_with_an_aging_population() {
     let h = play(&scenario("aging"), &rules(), STEPS);
     for region in Region::ALL {
@@ -377,5 +377,100 @@ fn slower_and_faster_decisions_stay_stable() {
 fn books_balance_for_a_hundred_years() {
     for name in SCENARIOS {
         check_books(&play(&scenario(name), &rules(), LONG));
+    }
+}
+
+/// 19. sınır: uzun işçi kıtlığında da gıda yeter.
+#[test]
+fn food_lasts_through_a_long_worker_shortage() {
+    for name in ["aging", "together"] {
+        let h = play(&scenario(name), &rules(), 1_200);
+        check_stock(name, &h, SETTLED);
+        check_no_takeover(name, &h);
+    }
+}
+
+/// 17. sınır: maaş hesabının bakiyesi küçük kalır.
+#[test]
+fn the_pay_balance_stays_small() {
+    for name in ["baseline", "together", "aging"] {
+        let h = play(&scenario(name), &rules(), LONG);
+        for month in 1..=h.reports().len() {
+            for region in Region::ALL {
+                let r = food(&h, month, region);
+                let payroll = r.staff * r.wage + r.other_staff * r.other_wage;
+                assert!(
+                    r.pay_balance.unsigned_abs() * 100 <= payroll,
+                    "{name}, ay {month} {}: {}",
+                    region.name(),
+                    r.pay_balance
+                );
+            }
+        }
+    }
+}
+
+/// 21. sınır: prim küçük adımlarla değişir, sürekli inip çıkmaz.
+#[test]
+fn pay_does_not_swing() {
+    for name in ["baseline", "together", "aging"] {
+        let h = play(&scenario(name), &rules(), STEPS);
+        for region in Region::ALL {
+            let premiums: Vec<u32> = (1..=h.reports().len())
+                .map(|m| food(&h, m, region).premium_bps)
+                .collect();
+            let changes: Vec<bool> = (premiums.windows(2))
+                .filter(|w| w[0] != w[1])
+                .map(|w| w[1] > w[0])
+                .collect();
+            let turns = changes.windows(2).filter(|w| w[0] != w[1]).count();
+            assert!(turns <= 8, "{name} {}: {turns} dönüş", region.name());
+            assert!(premiums.windows(2).all(|w| w[0].abs_diff(w[1]) <= 200));
+            assert!(premiums.iter().all(|p| *p <= 5_000));
+        }
+    }
+}
+
+/// 23. sınır: geçici kıtlıkta artan maaş, kıtlık bitince geri iner.
+#[test]
+fn pay_falls_back_after_a_temporary_shortage() {
+    let mut event = Event::new("iş artışı", Some(Region::Ege), 61, 84);
+    event.posts_bps[Job::General as usize] = 13_000;
+    let scenario = Scenario {
+        events: vec![event],
+        ..scenario("baseline")
+    };
+    let h = play(&scenario, &rules(), STEPS);
+    let ege = |month| food(&h, month, Region::Ege);
+    assert!((61..=96).any(|m| ege(m).premium_bps > 0));
+    assert!((120..=h.reports().len()).all(|m| coverage(ege(m)) >= 9_500));
+    assert!((156..=h.reports().len()).all(|m| ege(m).premium_bps <= 200));
+}
+
+/// Haneler gerçekten ortalama maaşı alır: toplumun kendi gelir kaydından
+/// diğer meslekler çıkarılınca genel işçilerin maaşı kalır.
+#[test]
+fn households_receive_the_average_wage() {
+    let s = in_kurus(&scenario("aging"));
+    let h = play(&scenario("aging"), &rules(), STEPS);
+    assert!((1..=h.reports().len()).any(|m| food(&h, m, Region::Ege).premium_bps > 0));
+    for (m, report) in h.reports().iter().enumerate() {
+        for region in Region::ALL {
+            let i = region.index();
+            let labor = h.worlds()[m + 1].society().labor(region);
+            let input = &s.input(report.society.month).regions[i].economy;
+            let others: u64 = (Job::ALL.into_iter())
+                .filter(|job| *job != Job::General)
+                .map(|job| labor.employed_in(job) * input.wages[job as usize])
+                .sum();
+            let apprentices = labor.apprentices * input.apprentice_wage;
+            assert_eq!(
+                report.society.income[i].wages - others - apprentices,
+                labor.employed_in(Job::General) * report.food[i].average_wage,
+                "ay {} {}",
+                m + 1,
+                region.name()
+            );
+        }
     }
 }

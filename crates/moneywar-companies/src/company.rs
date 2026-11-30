@@ -23,6 +23,9 @@ pub(crate) struct Streaks {
     pub short_staff: u32,
     pub extra_staff: u32,
     pub loss: u32,
+    /// İşlerin yeterince dolmadığı ve neredeyse hepsinin dolduğu aylar.
+    pub unfilled: u32,
+    pub filled: u32,
     pub busy: u32,
     pub idle: u32,
 }
@@ -47,6 +50,12 @@ pub struct Company {
     /// Açılan işlerin dolması beklenen kısmı. Normal ayrılmalar yüzünden
     /// bütün işler aynı anda dolmaz.
     pub expected_fill_bps: u64,
+    /// Diğer genel işlerin maaşından ne kadar fazla ödüyor?
+    pub premium_bps: u32,
+    /// Maaş hesabı: hanelere ödenen − işverenlerin borcu.
+    pub pay_balance: i64,
+    /// İşten işe geçişin bir sonraki aya kalan kesri.
+    pub(crate) move_carry: u64,
     pub(crate) streaks: Streaks,
     /// Son ayların kârı; en yeni ay başta.
     pub(crate) profits: [i64; PROFIT_MONTHS],

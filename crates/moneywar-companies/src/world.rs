@@ -1,19 +1,21 @@
 //! Toplumu ve şirketleri birlikte ilerletir: 1 adım = 1 ay.
 
 use moneywar_society::{
-    History as SocietyHistory, Job, MAX_STEPS, Need, Region, Scenario, SocietyError, State,
-    StepReport, run, step,
+    History as SocietyHistory, Job, MAX_STEPS, MonthInput, Need, Region, Scenario, SocietyError,
+    State, StepReport, run, step,
 };
 use serde::Serialize;
 
 use crate::{
-    Company, CompanyError, Decision, FoodReport, FoodRules, History, MonthReport, Project, books,
+    Company, CompanyError, Decision, FoodReport, FoodRules, History, MonthReport, PayDecision,
+    Project, books,
     company::Streaks,
     finance, market,
     math::{add, mul, share},
+    pay,
     plan::{self, Plan, count},
     setup::{Conditions, Setup, connect, in_kurus, start_company},
-    staff::{Workers, assign},
+    staff::{Pull, Staffing, Workers, assign, other_workers},
 };
 
 const GENERAL: usize = Job::General as usize;
@@ -55,6 +57,7 @@ struct Opening {
     injection: u64,
     now: Conditions,
     plan: Plan,
+    pay_decision: PayDecision,
 }
 
 impl Simulation {
@@ -123,25 +126,12 @@ impl Simulation {
             .checked_add(1)
             .ok_or(SocietyError::MonthOverflow)?;
         let (input, calm) = (self.scenario.input(month), self.calm.input(month));
-        let openings = try_regions(|region| {
-            let i = region.index();
-            let company = &world.companies[i];
-            let jobs_before = company.jobs;
-            let (setup, rules) = (&self.setups[i], &self.rules);
-            let now =
-                setup.conditions(&input.regions[i], &calm.regions[i], company.price, rules)?;
-            let (company, injection) = plan::take_over(company, &now, rules, month)?;
-            let plan = plan::plan(&company, &now, rules)?;
-            Ok(Opening {
-                company,
-                jobs_before,
-                injection,
-                now,
-                plan,
-            })
-        })?;
+        let openings =
+            try_regions(|region| self.open_month(world, region, (&input, &calm), month))?;
         let conditions = openings.each_ref().map(|o| o.now);
         let jobs = openings.each_ref().map(|o| o.plan.jobs);
+        // Hesaplar, şirketin kaydından değil senaryonun maaşından kontrol edilir.
+        let other_wages = input.regions.each_ref().map(|r| r.economy.wages[GENERAL]);
         let input = connect(&input, &conditions, &jobs, &world.companies)?;
         let (society, report) = step(&world.society, &input)?;
 
@@ -151,7 +141,13 @@ impl Simulation {
             let old = &world.companies[i];
             let (company, food) =
                 self.close_month(region, &openings[i], &workers, &report, month)?;
-            books::check(region, old, &company, &food, &report, workers.total)?;
+            let payroll = books::Payroll {
+                general: workers.total,
+                other_wage: other_wages[i],
+                economy: &input.regions[i].economy,
+                labor: society.labor(region),
+            };
+            books::check(region, old, &company, &food, &report, &payroll)?;
             Ok((company, food))
         })?;
         let food = results.each_ref().map(|(_, food)| food.clone());
@@ -161,6 +157,35 @@ impl Simulation {
             food,
         };
         Ok((World { society, companies }, report))
+    }
+
+    /// Maaş → el değiştirme → kadro planı. `inputs`, bu ayın girdisi ve aynı
+    /// ayın olaysız hâlidir.
+    fn open_month(
+        &self,
+        world: &World,
+        region: Region,
+        inputs: (&MonthInput, &MonthInput),
+        month: u32,
+    ) -> Result<Opening, CompanyError> {
+        let i = region.index();
+        let (old, rules) = (&world.companies[i], &self.rules);
+        let (input, calm) = (&inputs.0.regions[i], &inputs.1.regions[i]);
+        let now = self.setups[i].conditions(input, calm, old.price, rules)?;
+        let (company, pay_decision) = pay::review(old, &now, rules, month)?;
+        let (locals, guests) = general_workers(&world.society, region);
+        let other_staff = other_workers(add(locals, guests)?, old.staff)?;
+        let now = pay::set_wages(now, &company, other_staff)?;
+        let (company, injection) = plan::take_over(&company, &now, rules, month)?;
+        let plan = plan::plan(&company, &now, rules)?;
+        Ok(Opening {
+            company,
+            jobs_before: old.jobs,
+            injection,
+            now,
+            plan,
+            pay_decision,
+        })
     }
 
     /// Satış → maaş → üretim → yatırım ve kâr payı → fiyat ve beklentiler.
@@ -201,7 +226,8 @@ impl Simulation {
             unit_cost: outlook.unit_cost,
             closing_cash: next.cash,
             profit,
-            decision: explain(plan.decision, trade.staff, plan.jobs, rules)?,
+            decision: explain(plan.decision, trade.staffing.staff, plan.jobs, rules)?,
+            pay_balance: next.pay_balance,
             ..describe(opening, &trade, setup, workers)
         };
         Ok((next, report))
@@ -213,7 +239,8 @@ impl Simulation {
 struct Trade {
     needed: u64,
     sale: market::Sale,
-    staff: u64,
+    staffing: Staffing,
+    pay_balance: i64,
     wages: u64,
     inputs: u64,
     produced: u64,
@@ -236,8 +263,16 @@ fn trade(
     } = opening;
     let needed = society.wellbeing[i].needs[Need::Food as usize].needed;
     let sale = market::sell(company, needed, society.income[i].essentials_bps)?;
-    let staff = assign(workers, plan.jobs, now.other_posts, month)?;
+    let pull = Pull {
+        premium_bps: pay::paid_premium(now)?,
+        move_bps: rules.move_bps,
+        carry: company.move_carry,
+    };
+    let staffing = assign(workers, plan.jobs, now.other_posts, &pull, month)?;
+    let staff = staffing.staff;
     let wages = mul(staff, now.wage)?;
+    let other_staff = other_workers(workers.total, staff)?;
+    let pay_balance = pay::close_balance(company.pay_balance, now, staff, other_staff)?;
     // İş sayısı kasaya göre sınırlı olduğu için maaş her zaman ödenir.
     let cash = add(company.cash, sale.money)?
         .checked_sub(wages)
@@ -251,7 +286,8 @@ fn trade(
     Ok(Trade {
         needed,
         sale,
-        staff,
+        staffing,
+        pay_balance,
         wages,
         inputs,
         produced,
@@ -339,18 +375,22 @@ fn count_workers(
     region: Region,
 ) -> Result<Workers, CompanyError> {
     let i = region.index();
-    let guests = |state: &State| -> u64 {
-        (Region::ALL.iter())
-            .map(|home| state.labor(*home).away_to(region)[GENERAL])
-            .sum()
-    };
-    let local = |state: &State| state.labor(region).employed_in(Job::General);
+    let before = general_workers(&world.society, region);
+    let after = general_workers(society, region);
     Workers::new(
         world.companies[i].staff,
-        (local(&world.society), local(society)),
-        (guests(&world.society), guests(society)),
+        (before.0, after.0),
+        (before.1, after.1),
         report.labor[i].hires[GENERAL],
     )
+}
+
+/// Bölgenin kendi genel işçileri ve başka bölgelerden gelenler.
+fn general_workers(society: &State, region: Region) -> (u64, u64) {
+    let guests = (Region::ALL.iter())
+        .map(|home| society.labor(*home).away_to(region)[GENERAL])
+        .sum();
+    (society.labor(region).employed_in(Job::General), guests)
 }
 
 /// Bölgeleri sabit sırada işler; ilk hatada durur.
@@ -378,7 +418,9 @@ fn record(
     });
     Ok(Company {
         jobs: plan.jobs,
-        staff: trade.staff,
+        staff: trade.staffing.staff,
+        pay_balance: trade.pay_balance,
+        move_carry: trade.staffing.carry,
         stock: trade.stock,
         profits,
         streaks: Streaks {
@@ -412,10 +454,11 @@ fn describe(opening: &Opening, trade: &Trade, setup: &Setup, workers: &Workers) 
         decision: plan.decision,
         jobs_before: opening.jobs_before,
         jobs: plan.jobs,
-        staff: trade.staff,
+        staff: trade.staffing.staff,
         needed_jobs: plan.needed,
         other_posts: now.other_posts,
-        other_staff: workers.total - trade.staff,
+        other_staff: workers.total - trade.staffing.staff,
+        moved: trade.staffing.moved,
         needed: trade.needed,
         demand: trade.sale.demand,
         sold: trade.sale.sold,
@@ -423,6 +466,11 @@ fn describe(opening: &Opening, trade: &Trade, setup: &Setup, workers: &Workers) 
         produced: trade.produced,
         harvest_bps: now.harvest_bps,
         wage: now.wage,
+        other_wage: now.other_wage,
+        average_wage: now.average_wage,
+        premium_bps: company.premium_bps,
+        pay_decision: opening.pay_decision,
+        pay_balance: trade.pay_balance,
         price: company.price,
         next_price: company.price,
         unit_cost: 0,
@@ -447,6 +495,23 @@ mod tests {
     use moneywar_society::Event;
 
     use super::*;
+
+    /// Geçiş kesri bir sonraki ayda kullanılır; küçük bölgede de geçen olur.
+    #[test]
+    fn the_rest_of_a_move_is_kept_for_next_month() {
+        let json = include_str!("../../moneywar-society/scenarios/aging.json");
+        let rules = FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap();
+        let scenario = Scenario::from_json(json).unwrap();
+        let history = Simulation::new(&scenario, &rules)
+            .unwrap()
+            .run(300)
+            .unwrap();
+        let carries: Vec<u64> = (history.worlds().iter())
+            .map(|w| w.company(Region::Ege).move_carry)
+            .collect();
+        assert!(carries.iter().any(|carry| *carry > 0));
+        assert!(carries.iter().all(|carry| *carry < 100_000_000));
+    }
 
     /// Zarar eden aylar sayılır, kârlı ay sayacı sıfırlar.
     #[test]

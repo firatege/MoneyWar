@@ -232,6 +232,8 @@ mod tests {
 
     const NOW: Conditions = Conditions {
         wage: 9_500,
+        other_wage: 9_500,
+        average_wage: 9_500,
         input_cost: 730,
         other_posts: 1_000,
         harvest_bps: 10_000,
@@ -254,6 +256,9 @@ mod tests {
             expected_fill_bps: 10_000,
             streaks: Streaks::default(),
             profits: [0; PROFIT_MONTHS],
+            premium_bps: 0,
+            pay_balance: 0,
+            move_carry: 0,
             last_takeover: None,
         }
     }

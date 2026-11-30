@@ -93,9 +93,35 @@ pub fn check_books(h: &History) {
                 "{at}: net değer"
             );
             assert!(r.jobs <= a.capacity, "{at}");
+            check_pay(a, b, r, &at);
+            // Girdi ancak gelecek ayın maaşı ayrıldıktan sonra alınır.
+            let before_inputs = a.cash + r.injection + r.sales - r.wages;
+            assert!(
+                r.inputs == 0 || before_inputs - r.inputs >= r.jobs * r.wage,
+                "{at}: gelecek ayın maaşı"
+            );
             check_society(b, r, report, new, region, &at);
         }
     }
+}
+
+/// Ödenen ortalama maaş ile işverenlerin borcu arasındaki fark hesapta kalır.
+fn check_pay(
+    a: &moneywar_companies::Company,
+    b: &moneywar_companies::Company,
+    r: &FoodReport,
+    at: &str,
+) {
+    let money = |count: u64, wage: u64| i128::from(count) * i128::from(wage);
+    let paid = money(r.staff + r.other_staff, r.average_wage);
+    let due = money(r.staff, r.wage) + money(r.other_staff, r.other_wage);
+    let change = i128::from(b.pay_balance) - i128::from(a.pay_balance);
+    assert_eq!(paid - due, change, "{at}: maaş hesabı");
+    assert_eq!(r.wages, r.staff * r.wage, "{at}: şirketin maaşları");
+    let expected = r.other_wage + r.other_wage * u64::from(r.premium_bps) / 10_000;
+    assert_eq!(r.wage, expected.min(1_000_000.max(r.other_wage)), "{at}");
+    assert!((r.other_wage..=r.wage).contains(&r.average_wage), "{at}");
+    assert!(r.moved <= r.staff, "{at}: geçenler");
 }
 
 /// Şirketin kaydı toplumun kaydıyla aynı mı?

@@ -5,7 +5,7 @@ use serde::Deserialize;
 use crate::{CompanyError, math::BPS};
 
 /// Para ve verim için üst sınır; toplum simülasyonununkiyle aynıdır.
-const MAX_VALUE: u64 = 1_000_000;
+pub(crate) const MAX_VALUE: u64 = 1_000_000;
 const MAX_MONTHS: u32 = 120;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -44,6 +44,18 @@ pub struct FoodRules {
     pub cut_months: u32,
     /// Kaç ay zarardan sonra, kasası da azalmışsa, kadro küçülür?
     pub loss_months: u32,
+    /// Doluluk `low`'un altında kalırsa prim artar, `high`'ın üstünde kalırsa
+    /// düşer; arada beklenir. Prim tavanı 0 ise maaş sabittir.
+    pub pay_low_fill_bps: u32,
+    pub pay_high_fill_bps: u32,
+    pub pay_step_bps: u32,
+    pub max_premium_bps: u32,
+    pub pay_rise_months: u32,
+    /// İlk düşüşten önceki bekleme ve sonraki düşüşlerin arası.
+    pub pay_fall_wait: u32,
+    pub pay_fall_months: u32,
+    /// Prim %100 olsaydı diğer işçilerin bir ayda şirkete geçecek kısmı.
+    pub move_bps: u32,
     /// Yedek ve başlangıç parası, aylık maaş gideri olarak.
     pub reserve_months: u32,
     pub start_cash_months: u32,
@@ -96,7 +108,16 @@ impl FoodRules {
         if self.payout_bps > BPS || self.idle_use_bps > self.busy_use_bps {
             return error("kâr payı en çok %100 olmalı; küçülme sınırı büyümeyi aşamaz");
         }
+        if self.pay_low_fill_bps > self.pay_high_fill_bps
+            || self.pay_fall_months > self.pay_fall_wait
+            || self.max_premium_bps.max(self.move_bps) > BPS
+        {
+            return error("maaş sınırları sıralı, prim ve geçiş en çok %100 olmalı");
+        }
         let shares = [
+            self.pay_low_fill_bps,
+            self.pay_high_fill_bps,
+            self.pay_step_bps,
             self.learning_bps,
             self.min_fill_bps,
             self.stock_speed_bps,
@@ -117,6 +138,9 @@ impl FoodRules {
 
     fn validate_months(&self) -> Result<(), CompanyError> {
         let waits = [
+            self.pay_rise_months,
+            self.pay_fall_wait,
+            self.pay_fall_months,
             self.price_months,
             self.hire_months,
             self.cut_months,

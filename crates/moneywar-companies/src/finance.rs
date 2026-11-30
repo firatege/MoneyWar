@@ -120,6 +120,9 @@ mod tests {
                 ..Streaks::default()
             },
             profits: [1; PROFIT_MONTHS],
+            premium_bps: 0,
+            pay_balance: 0,
+            move_carry: 0,
             last_takeover: None,
         }
     }

@@ -3,7 +3,7 @@
 use moneywar_society::{Region, StepReport};
 use serde::Serialize;
 
-use crate::{Decision, World};
+use crate::{Decision, PayDecision, World};
 
 /// Bir gıda şirketinin bir ayı. Para kuruştur; her ödemenin alıcısı bellidir.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -26,7 +26,16 @@ pub struct FoodReport {
     pub produced: u64,
     pub harvest_bps: u64,
 
+    /// Şirketin, diğer genel işlerin ve toplumun gördüğü ortalama maaş.
     pub wage: u64,
+    pub other_wage: u64,
+    pub average_wage: u64,
+    pub premium_bps: u32,
+    pub pay_decision: PayDecision,
+    /// Bu ay diğer genel işlerden şirkete geçenler.
+    pub moved: u64,
+    /// Maaş hesabının ay sonu: hanelere ödenen − işverenlerin borcu.
+    pub pay_balance: i64,
     /// Bu ay geçerli fiyat ve gelecek ayın fiyatı.
     pub price: u64,
     pub next_price: u64,

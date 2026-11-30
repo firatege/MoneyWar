@@ -51,7 +51,7 @@ Doğrudan kontrolde indirme yarıda kesildi; üç yama notu inen kısımda bulun
 
 - **Stok:** Victoria 3'te mal stoğu yok; Lengnick'te var → **stok var**. Bu ay
   üretilen gelecek ay satılır.
-- **Maaş:** kaynaklar farklı → ilk adımda **senaryo maaşı**. Böylece işe alımdaki
+- **Maaş:** kaynaklar farklı → 1. aşamada **senaryo maaşı** (yerini aşağıdaki maaş araştırması aldı). Böylece işe alımdaki
   sorun maaştan ayrılır.
 - **Yedek para:** 27 gün, 0,1 maaş gideri ve 3 ay arasında değişiyor → 2 aylık
   maaş gideri (oyun değeri).
@@ -64,3 +64,29 @@ Doğrudan kontrolde indirme yarıda kesildi; üç yama notu inen kısımda bulun
 **Ulaşılamayanlar:** BAM'ın asıl kitabı ve 2008/2010 K+S makaleleri okunmadı;
 güncel Eurace@Unibi kılavuzu engelliydi; Poledna ek A okunmadı. Victoria 3
 wiki/forumu açılmadı. Gıdada gelir esnekliği bulunamadı.
+
+# Maaş araştırması (2026-11-30)
+
+İşaretler yukarıdakiyle aynıdır; ✔ yalnız yazılan sayıları kapsar. △ yalnız arama sonucu.
+
+| Kaynak | Ders |
+|---|---|
+| ✔ [Grigsby–Hurst–Yildirmaz, 2019 taslağı](https://www.nber.org/system/files/working_papers/w25628/w25628.pdf) | ABD'de aynı işte kalanların temel maaşı bir yılda %63,9 arttı, %2,4 düştü; aynı işte ortalama ~6 çeyrek sabit kalır → **düşüş daha yavaş** |
+| ○ [Barattieri vd.](https://www.nber.org/papers/w16130) | Maaş değişim olasılığı 12. ayda en yüksek |
+| ✔ [Sokolova–Sorensen, IZA taslağı](https://docs.iza.org/dp11966.pdf) | Şirkete işçi arzı esnekliği: 801 tahminde ortalama 3,75, ortanca 1,27. Uzun dönemdir, **aylık hız değildir** |
+| ● [Bassier–Dube–Naidu](https://nber.org/system/files/working_papers/w27755/w27755.pdf), ○ [Dube–Giuliano–Leonard](https://www.nber.org/papers/w24906) | Daha yüksek maaş, ayrılmayı azaltır; esneklik yöntem ve işe göre değişir |
+| △ [Burdett–Mortensen](https://ideas.repec.org/a/ier/iecrev/v39y1998i2p257-73.html), △ [iş değiştirme](https://fredblog.stlouisfed.org/?p=24544) | İşten işe geçiş; ABD'de ayda ~%2,3. Bizim %1 × prim **ölçülmüş bir değer değildir** |
+| ● [Lengnick 2013](https://legacy.econ.tuwien.ac.at/lva/compeco.se/artikel/jebo_2013_agent_based_macroeconomics_a_baseline_model.pdf) | İş boş kalırsa maaş artar; işler 24 ay hep doluysa düşer; işçi iş değiştirebilir |
+| ● [BAM kopyası](https://www.uv.es/grimo/publications/isci2020.pdf), ● [Eurace@Unibi 2011](https://faculty.sites.iastate.edu/tesfatsi/archive/tesfatsi/eurace-unibi-model-2011-v1.pdf) | Maaş yalnız artıyor → **düşüş kuralı şart** |
+| ● [Caiani](https://business.columbia.edu/sites/default/files-efs/imce-uploads/Joseph_Stiglitz/Agent%20based-stock%20flow.pdf), ● [K+S 2016](https://ife.eco/ofce/pdf/dtravail/WP2016-07.pdf) | İşçi talebi işsizliğe bağlı; K+S'te maaş tavanı verim × fiyat → **kâr koşulu** |
+| ● Victoria 3 Steam kayıtları (Günlük 11 gid 4022264629311737606; 1.2 gid 5070528810292400202; 1.5 gid 5141476355657728365; 1.9.6, 1.10.6 gid 1813041031333529, 1.13.1 gid 1831432155565267) | Rekabet artışı kâr ister. "Çıkar → maaşı artır → al" döngüsü, aşırı yüksek ve aşırı düşen maaş hataları |
+| △ [IMF](https://www.imf.org/en/publications/wp/issues/2022/11/11/wage-price-spirals-what-is-the-historical-evidence-525073) | Kalıcı maaş–fiyat sarmalı tarihte seyrek; **bizim model için kanıt değil** |
+
+**Kararlar:** yalnız ortalama maaşı artırmak yerel alımı bölmez; yalnız alım
+ağırlığı kaba modelde yetmedi; sınırsız kâr tavanı fiyatla birlikte yükselir; toplumu
+ay içinde tekrar hesaplamanın yakınsaması garanti değil. Boş **diğer** işleri kapatmak
+güçlü bir yedektir ama işsizliği değiştirir, ayrı onay ister.
+
+**Ulaşılamayanlar:** Manning'in kitabı ve K+S 2010 okunmadı; Victoria 3 wikisi ve
+forumu açılmadı, CEPR engelliydi. Forumun bir yönetim adresini izin sistemi reddetti;
+tekrar denenmedi.

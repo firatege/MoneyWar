@@ -7,8 +7,9 @@
 use std::{error::Error, fs, path::Path, process::ExitCode};
 
 use moneywar_companies::{FoodRules, Section, Simulation, render_html};
-use moneywar_society::{Event, Region, Scenario, Supply};
+use moneywar_society::{Event, Job, Region, Scenario, Supply};
 
+const BASELINE: &str = include_str!("../../../moneywar-society/scenarios/baseline.json");
 const TOGETHER: &str = include_str!("../../../moneywar-society/scenarios/together.json");
 const AGING: &str = include_str!("../../../moneywar-society/scenarios/aging.json");
 const RULES: &str = include_str!("../../scenarios/food.json");
@@ -28,7 +29,7 @@ fn main() -> ExitCode {
 }
 
 fn generate(dir: &Path) -> Result<(), Box<dyn Error>> {
-    let sections = [together()?, bad_harvest()?, aging()?];
+    let sections = [together()?, worker_shortage()?, bad_harvest()?, aging()?];
     fs::create_dir_all(dir)?;
     let path = dir.join("report.html");
     fs::write(&path, render_html(&sections))?;
@@ -63,6 +64,22 @@ fn together() -> Result<Section, Box<dyn Error>> {
     )
 }
 
+fn worker_shortage() -> Result<Section, Box<dyn Error>> {
+    let mut event = Event::new("İş artışı", Some(Region::Ege), 61, 84);
+    event.posts_bps[Job::General as usize] = 13_000;
+    let scenario = Scenario {
+        events: vec![event],
+        ..Scenario::from_json(BASELINE)?
+    };
+    section(
+        "Ege'de 2 yıl işçi kıtlığı",
+        "61–84. aylarda diğer genel işler %30 artıyor. Şirket önce maaşı artırıyor, kıtlık bitince yavaşça geri indiriyor. Bu bölümde göç, eğitim ve zanaat kapalı.",
+        &[Region::Ege],
+        &scenario,
+        240,
+    )
+}
+
 fn bad_harvest() -> Result<Section, Box<dyn Error>> {
     let mut event = Event::new("Kötü hasat", Some(Region::Ege), 121, 126);
     event.supplies_bps[Supply::Food as usize] = 8_000;
@@ -81,8 +98,8 @@ fn bad_harvest() -> Result<Section, Box<dyn Error>> {
 
 fn aging() -> Result<Section, Box<dyn Error>> {
     section(
-        "Bilinen sınır: yaşlanan nüfus, 100 yıl",
-        "Bölgelerin koşulları aynı, bu yüzden biri gösteriliyor. Diğer genel işlerin sayısı azalmazken işçiler azalıyor. Maaş sabit olduğu için şirket yeterince işçi bulamıyor ve gıda zamanla yetmiyor.",
+        "Yaşlanan nüfus, 100 yıl",
+        "Bölgelerin koşulları aynı, bu yüzden biri gösteriliyor. Diğer genel işlerin sayısı azalmazken işçiler azalıyor. Şirket işçi bulmak için maaşı artırıyor; maaş sabitken gıda yetmiyordu.",
         &[Region::Ege],
         &Scenario::from_json(AGING)?,
         CENTURY,
@@ -100,8 +117,8 @@ mod tests {
         let html = fs::read_to_string(dir.join("report.html")).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         assert!(Region::ALL.iter().all(|r| html.contains(r.name())));
-        assert_eq!(html.matches("<section>").count(), 4);
-        assert_eq!(html.matches("<svg").count(), 3 * (7 + 2 + 1));
+        assert_eq!(html.matches("<section>").count(), 5);
+        assert_eq!(html.matches("<svg").count(), 4 * (7 + 1 + 2 + 1));
         assert_eq!(html.matches("<svg").count(), html.matches("</svg>").count());
     }
 }

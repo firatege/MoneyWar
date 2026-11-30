@@ -3,7 +3,7 @@
 mod common;
 
 use common::{check_books, food, play, rules, scenario};
-use moneywar_companies::{CompanyError, Decision, FoodRules, Simulation, in_kurus};
+use moneywar_companies::{CompanyError, Decision, FoodReport, FoodRules, Simulation, in_kurus};
 use moneywar_society::{Event, Job, Region, Scenario, Supply, run};
 use proptest::prelude::*;
 
@@ -111,7 +111,11 @@ fn new_places_take_time() {
 /// İşleri dolmayan şirket "kadro yeterli" demez.
 #[test]
 fn a_worker_shortage_is_shown() {
-    let h = play(&scenario("aging"), &rules(), 1_200);
+    let fixed_wage = FoodRules {
+        max_premium_bps: 0,
+        ..rules()
+    };
+    let h = play(&scenario("aging"), &fixed_wage, 1_200);
     let decision = |month| food(&h, month, Region::Ege).decision;
     assert_eq!(decision(12), Decision::Steady);
     assert_eq!(decision(1_200), Decision::NoWorkers);
@@ -151,45 +155,28 @@ fn price_events_raise_input_costs() {
 
 #[test]
 fn bad_rules_are_rejected() {
-    let base = rules();
-    let bad = [
-        FoodRules {
-            output_per_worker: 0,
-            ..base.clone()
-        },
-        FoodRules {
-            min_margin_bps: 2_000,
-            ..base.clone()
-        },
-        FoodRules {
-            learning_bps: 10_001,
-            ..base.clone()
-        },
-        FoodRules {
-            learning_bps: 0,
-            ..base.clone()
-        },
-        FoodRules {
-            price_months: 0,
-            ..base.clone()
-        },
-        FoodRules {
-            start_use_bps: 0,
-            ..base.clone()
-        },
-        FoodRules {
-            payout_bps: 10_001,
-            ..base.clone()
-        },
-        FoodRules {
-            input_cost: u64::MAX,
-            ..base.clone()
-        },
-        FoodRules {
-            reserve_months: u32::MAX,
-            ..base.clone()
-        },
+    type Change = fn(&mut FoodRules);
+    let changes: [Change; 14] = [
+        |r| r.output_per_worker = 0,
+        |r| r.min_margin_bps = 2_000,
+        |r| r.learning_bps = 10_001,
+        |r| r.learning_bps = 0,
+        |r| r.price_months = 0,
+        |r| r.start_use_bps = 0,
+        |r| r.pay_low_fill_bps = 9_001,
+        |r| r.pay_fall_months = 13,
+        |r| r.max_premium_bps = 10_001,
+        |r| r.move_bps = 10_001,
+        |r| r.pay_step_bps = 0,
+        |r| r.payout_bps = 10_001,
+        |r| r.input_cost = u64::MAX,
+        |r| r.reserve_months = u32::MAX,
     ];
+    let bad = changes.map(|change| {
+        let mut rules = rules();
+        change(&mut rules);
+        rules
+    });
     for rules in bad {
         let result = Simulation::new(&scenario("baseline"), &rules);
         assert!(
@@ -218,6 +205,27 @@ fn impossible_starts_are_rejected() {
     let mut free = scenario("baseline");
     free.regions[0].economy.wages[0] = 0;
     assert!(Simulation::new(&free, &rules()).is_ok());
+}
+
+/// Kâr payı ve yapım, yedeği şirketin ödediği maaşa göre korur.
+#[test]
+fn the_reserve_covers_the_higher_pay() {
+    let rules = FoodRules {
+        reserve_months: 12,
+        start_cash_months: 12,
+        extra_payout_months: 1,
+        ..rules()
+    };
+    let h = play(&scenario("aging"), &rules, 500);
+    let paid = |r: &FoodReport| r.premium_bps > 1_000 && r.payout > 0;
+    let months: Vec<_> = (1..=500)
+        .map(|m| food(&h, m, Region::Ege))
+        .filter(|r| paid(r))
+        .collect();
+    assert!(!months.is_empty());
+    for r in months {
+        assert!(r.closing_cash >= 12 * r.jobs * r.wage);
+    }
 }
 
 #[test]
@@ -257,6 +265,11 @@ prop_compose! {
         months in prop::array::uniform5(1u32..14),
         reserve in 0u32..6,
         extra in 0u32..14,
+        pay_step in 1u32..=10_000,
+        max_premium in 0u32..=10_000,
+        move_bps in 0u32..=10_000,
+        pay_fill in (1u32..=10_000, 1u32..=10_000),
+        pay_months in (1u32..6, 1u32..6, 0u32..6),
     ) -> FoodRules {
         FoodRules {
             output_per_worker: output,
@@ -274,6 +287,14 @@ prop_compose! {
             reserve_months: reserve,
             start_cash_months: reserve,
             extra_payout_months: extra,
+            pay_step_bps: pay_step,
+            max_premium_bps: max_premium,
+            move_bps,
+            pay_low_fill_bps: pay_fill.0.min(pay_fill.1),
+            pay_high_fill_bps: pay_fill.0.max(pay_fill.1),
+            pay_rise_months: pay_months.0,
+            pay_fall_months: pay_months.1,
+            pay_fall_wait: pay_months.1 + pay_months.2,
             ..rules()
         }
     }

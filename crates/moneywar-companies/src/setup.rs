@@ -55,7 +55,10 @@ pub(crate) struct Setup {
 /// Bir bölgenin o ayki dış koşulları.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Conditions {
+    /// Şirketin, diğer genel işlerin ve toplumun gördüğü ortalama maaş.
     pub wage: u64,
+    pub other_wage: u64,
+    pub average_wage: u64,
     pub input_cost: u64,
     pub other_posts: u64,
     /// Bu ayın verimi, normale göre.
@@ -131,6 +134,9 @@ fn found(
         expected_demand: demand,
         expected_yield_bps: full,
         expected_fill_bps: fill_bps,
+        premium_bps: 0,
+        pay_balance: 0,
+        move_carry: 0,
         streaks: Streaks::default(),
         profits: [0; PROFIT_MONTHS],
         last_takeover: None,
@@ -156,7 +162,10 @@ impl Setup {
         };
         let harvest = (input.living.supplies[FOOD], calm.living.supplies[FOOD]);
         Ok(Conditions {
+            // Şirketin primi `pay::set_wages` ile eklenir.
             wage: economy.wages[GENERAL],
+            other_wage: economy.wages[GENERAL],
+            average_wage: economy.wages[GENERAL],
             input_cost: index(rules.input_cost)?,
             other_posts,
             harvest_bps: match harvest {
@@ -181,6 +190,7 @@ pub(crate) fn connect(
     for (i, region) in result.regions.iter_mut().enumerate() {
         let now = &conditions[i];
         region.economy.posts[GENERAL] = add(now.other_posts, jobs[i])?;
+        region.economy.wages[GENERAL] = now.average_wage;
         region.economy.basket = now.basket;
         region.economy.essentials_cost = now.essentials;
         region.living.supplies[FOOD] = companies[i].stock.min(MAX_REGION_POPULATION);

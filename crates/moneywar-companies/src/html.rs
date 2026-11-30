@@ -35,7 +35,7 @@ pub fn render_html(sections: &[Section]) -> String {
 <body>
 <header>
 <h1>Her bölgede bir gıda şirketi</h1>
-<p>Şirketler bölgedeki işçileri çalıştırır, stok tutar, gıda satar, maaş öder; kâr ederlerse büyür, zarar ederlerse küçülür. Kararların hepsi otomatiktir.</p>
+<p>Şirketler bölgedeki işçileri çalıştırır, stok tutar, gıda satar, maaş öder; kâr ederlerse büyür, zarar ederlerse küçülür. İşçi bulamayınca maaşı artırır, işler dolunca yavaşça düşürürler. Kararların hepsi otomatiktir.</p>
 <p class="muted">Sayılar oyun değeridir, gerçek istatistik değildir. Grafiklerin üstüne gelince yaklaşık 25 örnek aydaki değerler görünür. Dikey eksenler sıfırdan başlamaz.</p>
 </header>
 <main>
@@ -43,7 +43,8 @@ pub fn render_html(sections: &[Section]) -> String {
 <section>
 <h2>Bilinen sınırlar</h2>
 <ul>
-<li>Maaş sabittir; şirket daha çok ödeyerek işçi çekemez. İşçi kıtlığı uzun sürerse gıda yetmeyebilir.</li>
+<li>Maaş işçileri işler arasında paylaştırır, yeni işçi yaratmaz. Diğer işverenlerin maaşı buna karşılık vermez; diğer işlerin sayısı da azalmaz.</li>
+<li>Toplumda bütün genel işçilerin geliri ortalama maaştan hesaplanır. Ortalama ile gerçek maaşların farkı ayrı bir hesapta tutulur ve sonraki ortalamadan düşülür.</li>
 <li>Toplum, işçileri şirkete göre saymaz; şirketin işçileri bütün genel işçilerden payına göre ayrılır.</li>
 <li>Girdi, yapım ve kâr payı ödemeleri kayıtlıdır ama simülasyonun dışına gider. Ekonomi henüz kapalı değildir.</li>
 <li>Her bölgede tek şirket vardır; fiyatın maliyete göre bir tavanı vardır.</li>
@@ -135,6 +136,11 @@ fn render_region(history: &History, region: Region) -> String {
                 line("Maliyet", "b", |r| r.unit_cost),
             ],
         ),
+        (
+            "Diğer işlere göre fazla maaş",
+            Unit::Percent,
+            vec![line("Fazla maaş", "a", |r| u64::from(r.premium_bps))],
+        ),
     ];
     let figures = (charts.iter()).fold(String::new(), |html, (title, unit, lines)| {
         html + &render_figure(region, title, *unit, lines)
@@ -183,7 +189,7 @@ fn render_table(section: &Section) -> String {
             .map_or_else(|| "–".to_owned(), |c| format!("{},{} ay", c / 10, c % 10));
         let _ = write!(
             html,
-            r#"<tr><th scope="row">{}</th><td>{} / {}</td><td>{} / {}</td><td>{} / {}</td><td>{} / {}</td><td>{cash}</td><td>{}</td></tr>"#,
+            r#"<tr><th scope="row">{}</th><td>{} / {}</td><td>{} / {}</td><td>{} / {}</td><td>{} / {}</td><td>{cash}</td><td>{}</td><td>%{}</td><td>{}</td></tr>"#,
             region.name(),
             people(with),
             people(without),
@@ -194,13 +200,15 @@ fn render_table(section: &Section) -> String {
             r.staff,
             r.jobs,
             r.decision.name(),
+            percent(u64::from(r.premium_bps)),
+            r.pay_decision.name(),
         );
         html
     });
     format!(
         r#"<div class="scroll" tabindex="0" role="region" aria-label="Son ay: {title}"><table>
 <caption>Son ay. Nüfus, işsizlik ve refah: şirketli / gıdanın senaryodan geldiği şirketsiz oyun. Kasa, o ay ödenen maaşın kaç katı olduğudur.</caption>
-<thead><tr><th scope="col">Bölge</th><th scope="col">Nüfus</th><th scope="col">İşsizlik %</th><th scope="col">Refah (0–100)</th><th scope="col">Çalışan / iş</th><th scope="col">Kasa</th><th scope="col">Kadro kararı</th></tr></thead>
+<thead><tr><th scope="col">Bölge</th><th scope="col">Nüfus</th><th scope="col">İşsizlik %</th><th scope="col">Refah (0–100)</th><th scope="col">Çalışan / iş</th><th scope="col">Kasa</th><th scope="col">Kadro kararı</th><th scope="col">Fazla maaş</th><th scope="col">Maaş kararı</th></tr></thead>
 <tbody>{rows}</tbody></table></div>"#,
         title = escape(section.title),
     )
