@@ -687,16 +687,6 @@ fn scale_pct(price: Money, pct: i64) -> Money {
 /// → Ankara/İzmir'de fab yok → off-specialty ham talebi olmuyordu.
 /// Yeni: dünyada hangi (city, product) boş, onu seç. Sanayici'ler doğal
 /// olarak farklı şehirlere yayılır.
-/// Sanayici fab kuruluş motivasyonu — iki aşamalı:
-///
-/// 1. **İlk fab**: `player_id` ile deterministic dağılım. 5 NPC aynı tick'te
-///    karar verince hepsi "Ist-Kumas boş" görüyordu → yığılırdı. Şimdi NPC
-///    kendi id modulo aday sayısı ile farklı (city, product) seçer →
-///    Sanayici'ler doğal yayılır.
-///
-/// 2. **Sonraki fab**: en yüksek **profit margin** (`mamul_price` - `raw_price`).
-///    Lüks talep şehirleri (Ist-Kumas 36₺, Ank-Un 36₺) çekici çünkü mamul
-///    pahalı + ham aynı baseline. Sezgisel kârlı yatırım kararı.
 /// Bir fabrikanın batch başına ana girdi ihtiyacı (katman ölçeğine göre).
 fn intake_per_batch(product: ProductKind) -> i64 {
     (i64::from(moneywar_domain::balance::FACTORY_BATCH_SIZE)
@@ -979,38 +969,9 @@ fn pick_factory_target(state: &GameState, player: &Player, brain: Option<&crate:
         }
     }
 
-    let own_count = state
-        .factories
-        .values()
-        .filter(|f| f.owner == player.id)
-        .count();
-
-    if own_count == 0 {
-        // İlk fab: player_id % 3 → ürün uzmanlığı belirle.
-        // Her sanayici farklı mamul ürünüyle başlar → doğal uzmanlaşma temeli.
-        // ID 104→Kumaş, 105→Un, 106→Zeytinyağı (mod değil ID-100 mod 3)
-        let preferred_product = match (player.id.value().saturating_sub(100)) % 3 {
-            0 => ProductKind::Kumas,
-            1 => ProductKind::Un,
-            _ => ProductKind::Zeytinyagi,
-        };
-        // Tercih edilen ürün için en iyi şehri seç (specialty varsa orası)
-        let preferred = candidates.iter()
-            .filter(|(_, p)| *p == preferred_product)
-            .min_by_key(|(c, _)| {
-                // Specialty şehiri tercih et (daha ucuz hammadde)
-                let is_specialty = state.city_specialty.get(c)
-                    .and_then(|raw| preferred_product.raw_input().map(|r| *raw == r))
-                    .unwrap_or(false);
-                usize::from(!is_specialty)
-            })
-            .copied();
-        if let Some(target) = preferred {
-            return Some(target);
-        }
-        // Fallback: id-bazlı genel seçim
-        let idx = (player.id.value() as usize) % candidates.len();
-        return Some(candidates[idx]);
+    let owns_factory = state.factories.values().any(|f| f.owner == player.id);
+    if !owns_factory {
+        return first_factory_target(state, player, brain, &candidates);
     }
 
     // # Zincir farkındalığı denendi ve geri alındı
@@ -1044,6 +1005,55 @@ fn pick_factory_target(state: &GameState, player: &Player, brain: Option<&crate:
     candidates
         .into_iter()
         .max_by_key(|(city, product)| score_factory_site(state, player, brain, *city, *product))
+}
+
+/// İlk fabrika: sonrakilerle aynı skor, yani eldeki ham madde + pazar.
+///
+/// Eskiden ürünü `player_id % 3` seçiyordu; Kumaş'a düşen üç firma her sezon
+/// aynıydı ve 120 sezonda ikişer kez kazanabildi.
+///
+/// Hiçbir aday skor almıyorsa (stok da kitap da boş) `max_by_key` listenin
+/// sonunu, yani girdisi olmayan üst katman ürününü seçerdi. Bu durumda ham
+/// maddeden üretilen adaylara odaya göre dağılır.
+fn first_factory_target(
+    state: &GameState,
+    player: &Player,
+    brain: Option<&crate::behavior::brain::AgentBrain>,
+    candidates: &[(CityId, ProductKind)],
+) -> Option<(CityId, ProductKind)> {
+    /// Aynı `(oda, oyuncu)`'yu kullanan başka karmalarla çakışmasın.
+    const FIRST_FACTORY_SALT: u64 = 0x6669_7273;
+
+    let best = candidates
+        .iter()
+        .map(|(city, product)| {
+            let score = score_factory_site(state, player, brain, *city, *product);
+            (score, (*city, *product))
+        })
+        .max_by_key(|(score, _)| *score);
+    if let Some((score, target)) = best
+        && score > 0
+    {
+        return Some(target);
+    }
+
+    let from_raw: Vec<(CityId, ProductKind)> = candidates
+        .iter()
+        .copied()
+        .filter(|(_, product)| product.raw_input().is_some_and(ProductKind::is_raw))
+        .collect();
+    let pool = if from_raw.is_empty() {
+        candidates
+    } else {
+        from_raw.as_slice()
+    };
+    let hash = moneywar_engine::stable_hash(&[
+        FIRST_FACTORY_SALT,
+        state.room_id.value(),
+        player.id.value(),
+    ]);
+    let idx = usize::try_from(hash % u64::try_from(pool.len()).ok()?.max(1)).ok()?;
+    pool.get(idx).copied()
 }
 
 /// Kadro adayları — hangi fabrikaya işçi konacak, hangisinden çekilecek.
@@ -1486,6 +1496,42 @@ mod tests {
             .iter()
             .any(|c| matches!(c, ActionCandidate::BuildFactory { .. }));
         assert!(has_build, "fab yoksa BuildFactory emit etmeli");
+    }
+
+    #[test]
+    fn first_factory_follows_stock_not_player_id() {
+        // Yalnız Zeytin'i olan firma, ID'si ne olursa olsun Zeytinyağı kurar.
+        for id in 104..114 {
+            let mut s = fresh();
+            for (product, lira) in [(ProductKind::Zeytin, 5), (ProductKind::Zeytinyagi, 60)] {
+                let price = Money::from_lira(lira).unwrap();
+                s.price_baseline.insert((CityId::Izmir, product), price);
+            }
+            let mut p = sanayici(50_000);
+            p.id = PlayerId::new(id);
+            p.inventory
+                .add(CityId::Izmir, ProductKind::Zeytin, 500)
+                .unwrap();
+            assert_eq!(
+                pick_factory_target(&s, &p, None),
+                Some((CityId::Izmir, ProductKind::Zeytinyagi)),
+                "ID {id}"
+            );
+        }
+    }
+
+    #[test]
+    fn first_factory_without_signals_still_uses_a_raw_material() {
+        let s = fresh();
+        for id in 104..114 {
+            let mut p = sanayici(50_000);
+            p.id = PlayerId::new(id);
+            let (_, product) = pick_factory_target(&s, &p, None).expect("hedef olmalı");
+            assert!(
+                product.raw_input().is_some_and(ProductKind::is_raw),
+                "{product:?}"
+            );
+        }
     }
 
     // TARGET_FACTORIES sınırsız olduğu için bu test kaldırıldı.

@@ -95,6 +95,19 @@ impl SimDriver {
         }
     }
 
+    /// Henüz oynanmamış sürücüyü `season` numarasından başlatır.
+    ///
+    /// Seed numaradan türediği için yeniden başlayan sunucu eski sezonları
+    /// baştan oynamaz, kaldığı yerden yeni dünyalarla sürer.
+    #[must_use]
+    pub fn starting_at(self, season: u64) -> Self {
+        Self {
+            state: new_season(next_seed(self.base_seed, season)),
+            season,
+            ..self
+        }
+    }
+
     /// Mevcut sezonun özetini çıkar (skor tablosu + tick).
     fn capture_summary(&self) -> SeasonSummary {
         let lb = leaderboard(&self.state);
@@ -224,6 +237,18 @@ mod tests {
             d.step();
         }
         d
+    }
+
+    #[test]
+    fn starting_at_continues_numbering_with_that_seasons_world() {
+        let new = || SimDriver::new(crate::DEFAULT_SEED, 2, 3, crate::DIFFICULTY);
+        assert_eq!(new().starting_at(1).state, new().state);
+
+        let mut d = new().starting_at(973);
+        assert_ne!(d.state.room_id, new().state.room_id);
+        let done = std::iter::repeat_with(|| d.step()).flatten().next();
+        assert_eq!(done.map(|c| c.season), Some(973));
+        assert_eq!(d.season, 974);
     }
 
     #[test]

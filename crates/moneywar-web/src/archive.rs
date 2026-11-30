@@ -42,7 +42,31 @@ impl SeasonArchive {
         }
     }
 
-    /// Kapanan sezonu JSON + MD olarak yazar. Hata log'lanır, yutulmaz ama
+    /// Arşivdeki en yüksek sezondan sonraki numara; arşiv boşsa 1.
+    ///
+    /// Sayaç bellekte yaşıyor. Her başlangıçta 1'den saymak, yeni sezonları
+    /// eski kayıtların üstüne yazdırıyordu.
+    ///
+    /// # Errors
+    ///
+    /// Dizin okunamazsa hata döner.
+    pub fn next_season(&self) -> std::io::Result<u64> {
+        let mut last = 0;
+        for entry in std::fs::read_dir(&self.dir)? {
+            match entry {
+                Ok(e) => {
+                    let found = e.file_name().to_str().and_then(season_number);
+                    last = last.max(found.unwrap_or(0));
+                }
+                // Tek bozuk kayıt numarayı 1'e döndürmesin.
+                Err(e) => tracing::warn!(error = %e, "arşiv kaydı okunamadı, atlanıyor"),
+            }
+        }
+        Ok(last.saturating_add(1))
+    }
+
+    /// Kapanan sezonu JSON + MD olarak yazar. Var olan kaydın üstüne
+    /// **yazmaz** — numara çakışırsa eski kayıt korunur. Hata log'lanır, yutulmaz ama
     /// çağırana da taşınmaz — arşiv yazamamak oyunu durdurmaz.
     pub fn write(&self, finished: &CompletedSeason) {
         let base = format!("season-{:05}", finished.season);
@@ -57,7 +81,14 @@ impl SeasonArchive {
 
     fn write_file(&self, name: &str, body: impl FnOnce() -> String) {
         let path = self.dir.join(name);
-        let result = std::fs::File::create(&path).and_then(|mut f| f.write_all(body().as_bytes()));
+        let result = std::fs::File::create_new(&path).and_then(|mut f| {
+            f.write_all(body().as_bytes()).inspect_err(|_| {
+                // Dosyayı biz açtık; yarım kayıt bırakma.
+                if let Err(e) = std::fs::remove_file(&path) {
+                    tracing::warn!(path = %path.display(), error = %e, "yarım kayıt silinemedi");
+                }
+            })
+        });
         match result {
             Ok(()) => tracing::info!(path = %path.display(), "sezon arşivlendi"),
             Err(e) => tracing::warn!(path = %path.display(), error = %e, "arşiv yazılamadı"),
@@ -69,6 +100,12 @@ impl SeasonArchive {
     pub fn dir(&self) -> &Path {
         &self.dir
     }
+}
+
+/// `season-00042.json` / `.md` → 42. Başka dosyalar için `None`.
+fn season_number(file_name: &str) -> Option<u64> {
+    let (number, ext) = file_name.strip_prefix("season-")?.split_once('.')?;
+    matches!(ext, "json" | "md").then(|| number.parse().ok())?
 }
 
 /// Bir sezonun denetimini okunabilir özet olarak yazar.
@@ -221,6 +258,37 @@ mod tests {
         let base = format!("season-{:05}", done.season);
         assert!(dir.join(format!("{base}.json")).is_file(), "JSON yazılmalı");
         assert!(dir.join(format!("{base}.md")).is_file(), "MD yazılmalı");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn next_season_continues_after_the_highest_record() {
+        let dir = std::env::temp_dir().join(format!("mw-arch-next-{}", std::process::id()));
+        let a = SeasonArchive::new(&dir).expect("geçici dizin açılmalı");
+        assert_eq!(a.next_season().unwrap(), 1, "boş arşiv 1'den başlar");
+
+        for name in [
+            "season-00480.json",
+            "season-00972.md",
+            "season-x.json",
+            "not.txt",
+        ] {
+            std::fs::write(dir.join(name), "x").unwrap();
+        }
+        assert_eq!(a.next_season().unwrap(), 973);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn existing_record_is_never_overwritten() {
+        let dir = std::env::temp_dir().join(format!("mw-arch-keep-{}", std::process::id()));
+        let a = SeasonArchive::new(&dir).expect("geçici dizin açılmalı");
+        let done = finished_season();
+        let old = dir.join(format!("season-{:05}.json", done.season));
+        std::fs::write(&old, "eski kayıt").unwrap();
+
+        a.write(&done);
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "eski kayıt");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

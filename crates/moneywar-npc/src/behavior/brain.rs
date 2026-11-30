@@ -27,7 +27,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use moneywar_domain::{CityId, GameState, OrderSide, PlayerId, ProductKind};
-use moneywar_engine::score_player;
+use moneywar_engine::{score_player, stable_hash};
 
 /// Son kaç tick'in `PnL` deltası trend hesabına girer.
 const PNL_WINDOW: usize = 8;
@@ -126,8 +126,8 @@ pub enum Goal {
 }
 
 /// Entrika arketipi (docs/finish-plan.md Faz 1) — firmanın kalıcı kurnazlık
-/// karakteri. `player_id` hash'inden deterministik türetilir; sezon boyu
-/// değişmez. Tek soruya cevap verir: bu firma tekelci mi, kırıcı mı,
+/// karakteri. Sezon başında odaya göre dağıtılır ([`Self::assign`]); sezon
+/// boyu değişmez. Tek soruya cevap verir: bu firma tekelci mi, kırıcı mı,
 /// fırsatçı mı?
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntrigueArchetype {
@@ -140,12 +140,28 @@ pub enum IntrigueArchetype {
 }
 
 impl IntrigueArchetype {
-    /// `player_id`'den kalıcı, deterministik arketip. RNG yok — saf hash.
+    /// Sezonluk arketip dağıtımı — deterministik, RNG yok.
+    ///
+    /// Aynı roldeki oyuncular `(oda, oyuncu)` karmasıyla sıralanır ve
+    /// arketipler bu sırayla dağıtılır. Böylece hem **dengeli** (10 firmada
+    /// 4/3/3) hem ID'den bağımsızdır. Eskiden yalnız ID'nin hash'iydi: her
+    /// sezon aynı firma aynı karakterdeydi ve dağılım 8/1/1 çıkıyordu.
     #[must_use]
-    pub fn from_player(player_id: PlayerId) -> Self {
-        // splitmix64 sabiti ile karıştır: ardışık id'ler bile dağılsın.
-        let h = player_id.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        match (h >> 32) % 3 {
+    pub fn assign(state: &GameState, player_id: PlayerId) -> Self {
+        /// Aynı `(oda, oyuncu)`'yu kullanan başka karmalarla çakışmasın.
+        const ARCHETYPE_SALT: u64 = 0x6172_6368;
+        let key = |id: PlayerId| {
+            let parts = [ARCHETYPE_SALT, state.room_id.value(), id.value()];
+            (stable_hash(&parts), id)
+        };
+        let kind = state.players.get(&player_id).and_then(|p| p.npc_kind);
+        let mine = key(player_id);
+        let rank = state
+            .players
+            .iter()
+            .filter(|(id, p)| p.npc_kind == kind && key(**id) < mine)
+            .count();
+        match rank % 3 {
             0 => Self::Tekelci,
             1 => Self::Kirici,
             _ => Self::Firsatci,
@@ -214,7 +230,7 @@ pub struct AgentBrain {
     pub traits: PersonalityTraits,
 
     // ── Entrika (docs/finish-plan.md Faz 1) ──────────────────────────────────
-    /// Kalıcı kurnazlık karakteri — `player_id` hash'inden, her observe'da
+    /// Sezonluk kurnazlık karakteri — odaya göre dağıtılır, her observe'da
     /// aynı değere set edilir (Default'tan gelen beyin ilk gözlemde kimliğini bulur).
     pub archetype: IntrigueArchetype,
     /// Baş düşman: dedektörün kaydettiği en taze kinin hedefi.
@@ -249,7 +265,7 @@ impl AgentBrain {
     /// Mevcut `state`'i gözlemle, hafızayı güncelle.
     /// Deterministik — RNG yok.
     pub fn observe(&mut self, state: &GameState, player_id: PlayerId) {
-        self.archetype = IntrigueArchetype::from_player(player_id);
+        self.archetype = IntrigueArchetype::assign(state, player_id);
         self.nemesis = state.intrigue.strongest_grudge_of(player_id);
         self.update_pnl_trend(state, player_id);
         self.update_cash_surplus(state, player_id);
@@ -669,6 +685,44 @@ mod tests {
             .with_kind(NpcKind::Sanayici);
         s.players.insert(pid, p);
         (s, pid)
+    }
+
+    fn archetypes_of_ten_firms(room: u64) -> Vec<IntrigueArchetype> {
+        let mut s = GameState::new(RoomId::new(room), RoomConfig::hizli());
+        let ids: Vec<PlayerId> = (104..114).map(PlayerId::new).collect();
+        for id in &ids {
+            let p = Player::new(*id, "Firma", Role::Sanayici, Money::ZERO, true)
+                .unwrap()
+                .with_kind(NpcKind::Sanayici);
+            s.players.insert(*id, p);
+        }
+        ids.iter()
+            .map(|id| IntrigueArchetype::assign(&s, *id))
+            .collect()
+    }
+
+    #[test]
+    fn archetypes_are_balanced_every_season() {
+        for room in 0..20 {
+            let dealt = archetypes_of_ten_firms(room);
+            for kind in [
+                IntrigueArchetype::Tekelci,
+                IntrigueArchetype::Kirici,
+                IntrigueArchetype::Firsatci,
+            ] {
+                let n = dealt.iter().filter(|a| **a == kind).count();
+                assert!((3..=4).contains(&n), "oda {room}: {kind:?} {n} firmada");
+            }
+        }
+    }
+
+    #[test]
+    fn archetype_is_not_tied_to_player_id() {
+        assert_eq!(archetypes_of_ten_firms(1), archetypes_of_ten_firms(1));
+        let first_firm: Vec<IntrigueArchetype> = (0..20)
+            .map(|room| archetypes_of_ten_firms(room)[0])
+            .collect();
+        assert!(first_firm.iter().any(|a| *a != first_firm[0]));
     }
 
     #[test]

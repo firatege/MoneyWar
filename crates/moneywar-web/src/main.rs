@@ -91,12 +91,6 @@ async fn main() -> std::io::Result<()> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(8080);
 
-    let driver = Arc::new(RwLock::new(SimDriver::new(
-        base_seed,
-        SEASON_TICKS,
-        u32::try_from(TICK_SECONDS).unwrap_or(2),
-        DIFFICULTY,
-    )));
     let (tx, _rx) = broadcast::channel::<Arc<str>>(BROADCAST_CAPACITY);
 
     // Debug log: MONEYWAR_LOG env > /app/debug/economy.log (dizin varsa) > sadece bellek.
@@ -126,6 +120,25 @@ async fn main() -> std::io::Result<()> {
     if let Some(a) = archive.as_ref() {
         tracing::info!(dir = %a.dir().display(), "sezon arşivi açık");
     }
+
+    let first_season = archive.as_ref().map_or(1, |a| {
+        a.next_season().unwrap_or_else(|e| {
+            // Oyun yine açılır; arşiv var olan kaydın üstüne yazmaz.
+            tracing::error!(error = %e, "arşiv okunamadı, sezon 1'den başlıyor");
+            1
+        })
+    });
+    tracing::info!(first_season, "sezon numarası belirlendi");
+
+    let driver = Arc::new(RwLock::new(
+        SimDriver::new(
+            base_seed,
+            SEASON_TICKS,
+            u32::try_from(TICK_SECONDS).unwrap_or(2),
+            DIFFICULTY,
+        )
+        .starting_at(first_season),
+    ));
 
     spawn_tick_loop(driver.clone(), tx.clone(), log.clone(), archive);
 

@@ -54,6 +54,15 @@ const fn mix64(a: u64, b: u64) -> u64 {
     splitmix64(x ^ y)
 }
 
+/// Parçalardan platform bağımsız, deterministik karma.
+///
+/// `PlayerId` gibi ardışık anahtarları dağıtmak için: `id % n` ya da ID sırası
+/// kalıcı avantaj yaratır, bu yaratmaz. RNG akışını tüketmez.
+#[must_use]
+pub fn stable_hash(parts: &[u64]) -> u64 {
+    parts.iter().fold(0, |acc, part| mix64(acc, *part))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

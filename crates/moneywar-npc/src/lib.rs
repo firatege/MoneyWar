@@ -10,7 +10,8 @@
 //! # Determinism
 //!
 //! `decide` RNG alır; aynı (state, rng) → aynı komut seti. Motor, NPC'leri
-//! `decide_all_npcs` üzerinden sıralı işler (`BTreeMap` `player_id` ASC).
+//! `decide_all_npcs` üzerinden her tick seed'e göre karışan sırada işler
+//! (bkz. [`turn_order`]).
 
 pub mod behavior;
 mod error;
@@ -78,6 +79,29 @@ pub fn npc_order_id(player_id: PlayerId, tick: Tick, seq: u32) -> u64 {
         .saturating_add(u64::from(seq).min(99))
 }
 
+/// Bu tick'in karar sırası — `(oda, tick)`'e göre karışır, deterministik.
+///
+/// Sıra iki yerde avantajdır: öndeki NPC'nin fabrika hamlesini sonrakiler
+/// görür, komutları da motor bu sırayla işler. Atıl fabrika devralma "ilk
+/// gelen alır" olduğu için sabit ID sırası ilk 5 firmaya sezonların %90'ını
+/// kazandırıyordu. Karar ve komut sırası **birlikte** karışmalı: yalnız
+/// devralma komutları karışınca avantaj sondaki firmalara geçti (%35).
+fn turn_order(state: &GameState, tick: Tick, ids: Vec<PlayerId>) -> Vec<PlayerId> {
+    /// Aynı `(oda, tick)`'i kullanan başka karmalarla çakışmasın.
+    const TURN_ORDER_SALT: u64 = 0x7475_726E;
+    let mut order = ids;
+    order.sort_by_cached_key(|id| {
+        let key = [
+            TURN_ORDER_SALT,
+            state.room_id.value(),
+            u64::from(tick.value()),
+            id.value(),
+        ];
+        (moneywar_engine::stable_hash(&key), *id)
+    });
+    order
+}
+
 /// Tüm NPC'ler için bu tick'e ait komut setini, verilen zorluğa göre üret.
 #[must_use]
 pub fn decide_all_npcs(
@@ -113,7 +137,7 @@ pub fn decide_all_npcs(
     // anda "Ist-Kumas boş" diyemez, ikinci NPC ilkini görür.
     let mut shadow = state.clone();
     let mut cmds = Vec::new();
-    for pid in npc_ids {
+    for pid in turn_order(state, tick, npc_ids) {
         let brain = brains.0.get(&pid).map(|b| b as &AgentBrain);
         let next = match difficulty {
             Difficulty::Synthetic => synthetic::decide_synthetic(&shadow, pid, tick),
@@ -167,6 +191,40 @@ mod tests {
                 let id = npc_order_id(PlayerId::new(i), Tick::new(1), seq);
                 assert!(ids.insert(id), "collision at player {i} seq {seq}");
             }
+        }
+    }
+
+    #[test]
+    fn turn_order_is_deterministic_and_keeps_everyone() {
+        let s = GameState::new(
+            moneywar_domain::RoomId::new(7),
+            moneywar_domain::RoomConfig::hizli(),
+        );
+        let ids: Vec<PlayerId> = (100..110).map(PlayerId::new).collect();
+        let a = turn_order(&s, Tick::new(3), ids.clone());
+        assert_eq!(a, turn_order(&s, Tick::new(3), ids.clone()));
+        let mut sorted = a;
+        sorted.sort();
+        assert_eq!(sorted, ids);
+    }
+
+    #[test]
+    fn turn_order_gives_every_player_the_first_turn() {
+        // 10 oyuncu × 1000 tick → beklenen 100, standart sapma ~9,5.
+        let s = GameState::new(
+            moneywar_domain::RoomId::new(7),
+            moneywar_domain::RoomConfig::hizli(),
+        );
+        let ids: Vec<PlayerId> = (100..110).map(PlayerId::new).collect();
+        let mut first = std::collections::BTreeMap::<PlayerId, u32>::new();
+        for t in 1..=1_000 {
+            *first
+                .entry(turn_order(&s, Tick::new(t), ids.clone())[0])
+                .or_default() += 1;
+        }
+        for id in ids {
+            let n = first.get(&id).copied().unwrap_or(0);
+            assert!((60..=140).contains(&n), "{id} {n} kez ilk sırada");
         }
     }
 
