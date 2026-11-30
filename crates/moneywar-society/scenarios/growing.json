@@ -1,0 +1,511 @@
+{
+  "name": "Büyüyen",
+  "description": "Doğum oranı daha yüksek ve başlangıç nüfusu daha genç.",
+  "population_effects": true,
+  "labor_rules": {
+    "separation_bps": 120,
+    "fill_bps": 2500,
+    "contact_bps": 2000,
+    "participation_speed_bps": 100
+  },
+  "events": [],
+  "regions": {
+    "marmara": {
+      "children": 2700,
+      "adults": 6000,
+      "elderly": 1300,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 15000,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 113,
+        "yearly_supply_growth_bps": 113,
+        "posts": [
+          1805,
+          1169,
+          620
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1525,
+          188,
+          895,
+          31,
+          234,
+          600
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ]
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          13230,
+          1782
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "ege": {
+      "children": 2700,
+      "adults": 6000,
+      "elderly": 1300,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 15000,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 113,
+        "yearly_supply_growth_bps": 113,
+        "posts": [
+          1805,
+          1169,
+          620
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1525,
+          188,
+          895,
+          31,
+          234,
+          600
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ]
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          13230,
+          1782
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "akdeniz": {
+      "children": 2700,
+      "adults": 6000,
+      "elderly": 1300,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 15000,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 113,
+        "yearly_supply_growth_bps": 113,
+        "posts": [
+          1805,
+          1169,
+          620
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1525,
+          188,
+          895,
+          31,
+          234,
+          600
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ]
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          13230,
+          1782
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "ic_anadolu": {
+      "children": 2700,
+      "adults": 6000,
+      "elderly": 1300,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 15000,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 113,
+        "yearly_supply_growth_bps": 113,
+        "posts": [
+          1805,
+          1169,
+          620
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1525,
+          188,
+          895,
+          31,
+          234,
+          600
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ]
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          13230,
+          1782
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "karadeniz": {
+      "children": 2700,
+      "adults": 6000,
+      "elderly": 1300,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 15000,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 113,
+        "yearly_supply_growth_bps": 113,
+        "posts": [
+          1805,
+          1169,
+          620
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1525,
+          188,
+          895,
+          31,
+          234,
+          600
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ]
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          13230,
+          1782
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "dogu_anadolu": {
+      "children": 2700,
+      "adults": 6000,
+      "elderly": 1300,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 15000,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 113,
+        "yearly_supply_growth_bps": 113,
+        "posts": [
+          1805,
+          1169,
+          620
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1525,
+          188,
+          895,
+          31,
+          234,
+          600
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ]
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          13230,
+          1782
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "guneydogu_anadolu": {
+      "children": 2700,
+      "adults": 6000,
+      "elderly": 1300,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 15000,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 113,
+        "yearly_supply_growth_bps": 113,
+        "posts": [
+          1805,
+          1169,
+          620
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1525,
+          188,
+          895,
+          31,
+          234,
+          600
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ]
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          13230,
+          1782
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    }
+  }
+}

@@ -1,0 +1,553 @@
+{
+  "name": "Zanaat",
+  "description": "Her bölgede 100 zanaat işi ve 20 kişilik bir eğitim merkezi vardır. Başta hiç usta yoktur. Diğer her şey Dengeli senaryoyla aynıdır.",
+  "population_effects": true,
+  "labor_rules": {
+    "separation_bps": 120,
+    "fill_bps": 2500,
+    "contact_bps": 2000,
+    "participation_speed_bps": 100
+  },
+  "events": [],
+  "regions": {
+    "marmara": {
+      "children": 2100,
+      "adults": 5900,
+      "elderly": 2000,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 10500,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 9,
+        "yearly_supply_growth_bps": 0,
+        "posts": [
+          1815,
+          1150,
+          610
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1500,
+          185,
+          880,
+          30,
+          230,
+          590
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ],
+        "craft": {
+          "posts": 100,
+          "wage": 120,
+          "apprentice_wage": 60,
+          "training_places": 20
+        }
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          14700,
+          1386
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "ege": {
+      "children": 2100,
+      "adults": 5900,
+      "elderly": 2000,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 10500,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 9,
+        "yearly_supply_growth_bps": 0,
+        "posts": [
+          1815,
+          1150,
+          610
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1500,
+          185,
+          880,
+          30,
+          230,
+          590
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ],
+        "craft": {
+          "posts": 100,
+          "wage": 120,
+          "apprentice_wage": 60,
+          "training_places": 20
+        }
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          14700,
+          1386
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "akdeniz": {
+      "children": 2100,
+      "adults": 5900,
+      "elderly": 2000,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 10500,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 9,
+        "yearly_supply_growth_bps": 0,
+        "posts": [
+          1815,
+          1150,
+          610
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1500,
+          185,
+          880,
+          30,
+          230,
+          590
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ],
+        "craft": {
+          "posts": 100,
+          "wage": 120,
+          "apprentice_wage": 60,
+          "training_places": 20
+        }
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          14700,
+          1386
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "ic_anadolu": {
+      "children": 2100,
+      "adults": 5900,
+      "elderly": 2000,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 10500,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 9,
+        "yearly_supply_growth_bps": 0,
+        "posts": [
+          1815,
+          1150,
+          610
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1500,
+          185,
+          880,
+          30,
+          230,
+          590
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ],
+        "craft": {
+          "posts": 100,
+          "wage": 120,
+          "apprentice_wage": 60,
+          "training_places": 20
+        }
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          14700,
+          1386
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "karadeniz": {
+      "children": 2100,
+      "adults": 5900,
+      "elderly": 2000,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 10500,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 9,
+        "yearly_supply_growth_bps": 0,
+        "posts": [
+          1815,
+          1150,
+          610
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1500,
+          185,
+          880,
+          30,
+          230,
+          590
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ],
+        "craft": {
+          "posts": 100,
+          "wage": 120,
+          "apprentice_wage": 60,
+          "training_places": 20
+        }
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          14700,
+          1386
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "dogu_anadolu": {
+      "children": 2100,
+      "adults": 5900,
+      "elderly": 2000,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 10500,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 9,
+        "yearly_supply_growth_bps": 0,
+        "posts": [
+          1815,
+          1150,
+          610
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1500,
+          185,
+          880,
+          30,
+          230,
+          590
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ],
+        "craft": {
+          "posts": 100,
+          "wage": 120,
+          "apprentice_wage": 60,
+          "training_places": 20
+        }
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          14700,
+          1386
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    },
+    "guneydogu_anadolu": {
+      "children": 2100,
+      "adults": 5900,
+      "elderly": 2000,
+      "adult_ages": {
+        "youngest_weight": 100,
+        "oldest_weight": 86
+      },
+      "rates": {
+        "lifetime_births_bps": 10500,
+        "child_death_bps": 10,
+        "adult_death_bps": 30,
+        "elderly_death_bps": 600
+      },
+      "economy": {
+        "yearly_job_growth_bps": 9,
+        "yearly_supply_growth_bps": 0,
+        "posts": [
+          1815,
+          1150,
+          610
+        ],
+        "wages": [
+          95,
+          130,
+          180
+        ],
+        "basket": 40,
+        "essentials_cost": 24,
+        "support": {
+          "unemployed": 20,
+          "inactive": 5,
+          "child": 10,
+          "elderly": 45
+        },
+        "start_workers": [
+          1500,
+          185,
+          880,
+          30,
+          230,
+          590
+        ],
+        "adult_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "entrant_education_bps": [
+          5000,
+          3000,
+          2000
+        ],
+        "participation_bps": [
+          5500,
+          6500,
+          7800
+        ],
+        "craft": {
+          "posts": 100,
+          "wage": 120,
+          "apprentice_wage": 60,
+          "training_places": 20
+        }
+      },
+      "living": {
+        "supplies": [
+          10000,
+          10000,
+          5000,
+          14700,
+          1386
+        ],
+        "urban_bps": 7000,
+        "cold_bps": 5000
+      }
+    }
+  }
+}
