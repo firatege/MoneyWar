@@ -13,7 +13,6 @@ use crate::{
     plan::count,
     rules::MAX_VALUE,
     setup::Conditions,
-    staff::SIDES,
 };
 
 /// Maaş artınca kasa en az bu kadar aylık maaşa yetmeli.
@@ -174,9 +173,9 @@ pub(crate) struct Side {
 
 /// Toplumun göreceği ortalama maaş. `sides`, geçen ayın kadrolarıdır; sonuncusu
 /// en düşük maaşı ödeyen diğer işlerdir.
-pub(crate) fn average_wage(sides: &[Side; SIDES], balance: i64) -> Result<u64, CompanyError> {
+pub(crate) fn average_wage(sides: &[Side], balance: i64) -> Result<u64, CompanyError> {
     let (workers, due) = totals(sides)?;
-    let other = i128::from(sides[SIDES - 1].wage);
+    let other = sides.last().map_or(0, |side| i128::from(side.wage));
     let highest = sides.iter().map(|s| i128::from(s.wage)).max();
     let average = match i128::from(workers) {
         0 => other,
@@ -190,7 +189,7 @@ pub(crate) fn average_wage(sides: &[Side; SIDES], balance: i64) -> Result<u64, C
 pub(crate) fn close_balance(
     balance: i64,
     average: u64,
-    sides: &[Side; SIDES],
+    sides: &[Side],
 ) -> Result<i64, CompanyError> {
     let (workers, due) = totals(sides)?;
     let paid = mul(workers, average)?;
@@ -199,7 +198,7 @@ pub(crate) fn close_balance(
 }
 
 /// Bütün işçiler ve onlara borçlanılan maaş.
-fn totals(sides: &[Side; SIDES]) -> Result<(u64, u64), CompanyError> {
+fn totals(sides: &[Side]) -> Result<(u64, u64), CompanyError> {
     sides.iter().try_fold((0, 0), |(workers, due), side| {
         Ok((
             add(workers, side.workers)?,
@@ -234,7 +233,7 @@ mod tests {
             profits: [1; 12],
             premium_bps,
             streaks,
-            ..start.company(Region::Ege).clone()
+            ..start.plants(Region::Ege)[0].company.clone()
         }
     }
 
@@ -379,7 +378,7 @@ mod tests {
         assert_eq!((paid(1), paid(0)), (0, 0));
     }
 
-    fn sides(food: (u64, u64), raw: (u64, u64), other: (u64, u64)) -> [Side; SIDES] {
+    fn sides(food: (u64, u64), raw: (u64, u64), other: (u64, u64)) -> [Side; 3] {
         [food, raw, other].map(|(workers, wage)| Side { workers, wage })
     }
 

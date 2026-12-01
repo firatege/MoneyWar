@@ -65,7 +65,7 @@ fn section(
 fn together() -> Result<Section, Box<dyn Error>> {
     section(
         "Bütün sistemler birlikte, krizsiz",
-        "Göç, başka bölgede çalışma, eğitim ve zanaat açık. Yedi bölgenin de kendi şirketleri var, toprak her yerde eşit.",
+        "Göç, başka bölgede çalışma, eğitim ve zanaat açık. Her bölgede iki gıda tesisi ve bir ham madde şirketi var, toprak her yerde eşit.",
         &Region::ALL,
         (&Scenario::from_json(TOGETHER)?, &rules()?),
         SEASON,
@@ -172,7 +172,7 @@ mod tests {
         assert_eq!(html.matches("<section>").count(), 8);
         assert_eq!(
             html.matches("<svg").count(),
-            6 * (7 + 2 + 2 + 2 + 1 + 2 + 1)
+            7 * (7 + 2 + 2 + 2 + 1 + 2 + 1)
         );
         assert_eq!(html.matches("<svg").count(), html.matches("</svg>").count());
     }

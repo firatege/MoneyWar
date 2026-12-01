@@ -3,11 +3,11 @@
 //! Kayıtlar birbiriyle olduğu kadar toplumun kendi raporuyla da karşılaştırılır;
 //! yoksa iki tarafta aynı yanlış sayı kullanıldığında hata görünmezdi.
 
-use moneywar_society::{EconomyInput, Job, Labor, Need, Region, StepReport};
+use moneywar_society::{EconomyInput, Job, Labor, MAX_REGION_POPULATION, Need, Region, StepReport};
 
 use crate::{
-    Company, CompanyError, CompanyReport, RegionReport, Route, RouteKind, company::Local,
-    math::BPS, month::Closing, rules::MAX_VALUE, trade::Freights,
+    Company, CompanyError, CompanyReport, Materials, MaterialsReport, PlantReport, RegionReport,
+    Route, RouteKind, company::Local, math::BPS, month::Closing, rules::MAX_VALUE, trade::Freights,
 };
 
 const GENERAL: usize = Job::General as usize;
@@ -24,6 +24,19 @@ pub(crate) struct Payroll<'a> {
     pub labor: &'a Labor,
 }
 
+/// Aynı şirketin ay başı, ay sonu ve kaydı.
+type Entry<'a> = (&'a Company, &'a Company, &'a CompanyReport);
+
+/// Tesisler, sonra ham madde şirketi.
+fn entries<'a>(
+    (old, new): (&'a Local, &'a Local),
+    closing: &'a Closing,
+) -> impl Iterator<Item = Entry<'a>> {
+    let plants = (old.plants.iter().zip(&new.plants).zip(&closing.plants))
+        .map(|((old, new), r)| (&old.company, &new.company, &r.company));
+    plants.chain([(&old.raw, &new.raw, &closing.raw)])
+}
+
 /// `pair`, bölgenin ay başındaki ve sonundaki durumudur.
 pub(crate) fn check(
     region: Region,
@@ -32,46 +45,55 @@ pub(crate) fn check(
     society: &StepReport,
     payroll: &Payroll,
 ) -> Result<(), CompanyError> {
-    let (old, new) = pair;
-    let Closing {
-        food,
-        raw,
-        region: r,
-    } = closing;
-    let companies = [(&old.food, &new.food, food), (&old.raw, &new.raw, raw)];
+    let r = &closing.region;
     let every = |check: fn(&Company, &Company, &CompanyReport) -> bool| {
-        companies.iter().all(|(old, new, r)| check(old, new, r))
+        entries(pair, closing).all(|(old, new, r)| check(old, new, r))
     };
     let posts = u128::from(society.labor[region.index()].posts[GENERAL]);
-    let m = &r.materials;
-    let materials = [(m.opening, m.closing, m.value), (0, 0, 0)];
+    let jobs: u128 = entries(pair, closing)
+        .map(|(.., r)| u128::from(r.jobs))
+        .sum();
+    let materials = (closing.plants.iter())
+        .map(|plant| &plant.materials)
+        .map(|m| (m.opening, m.closing, m.value))
+        .chain([(0, 0, 0)]);
     let books = [
+        ("tesis", are_plants_matched(pair, closing)),
         ("mal", every(are_goods_balanced)),
         ("ham madde", are_materials_balanced(pair, closing)),
-        ("satış", is_sale_real(&old.food, closing, society, region)),
+        ("satış", is_sale_real(pair.0, closing, society, region)),
+        ("dükkân", is_shop_balanced(pair, closing)),
+        ("pay", are_points_kept(pair, closing)),
+        ("fiyat", are_prices_balanced(pair, closing)),
         ("kasa", every(is_cash_balanced)),
         (
             "maaş",
             is_pay_balanced(pair, closing)
-                && [food, raw].iter().all(|c| is_wage_right(c, r, payroll))
+                && entries(pair, closing).all(|(.., c)| is_wage_right(c, r, payroll))
                 && are_households_paid(r, society, region, payroll),
         ),
         (
             "net değer",
-            (companies.iter().zip(materials))
+            (entries(pair, closing).zip(materials))
                 .all(|((old, new, r), change)| is_worth_balanced(old, new, r, change)),
         ),
         (
             "işçi",
             every(are_jobs_right)
-                && are_workers_balanced(new, r, payroll.general)
-                && sum(&[food.jobs, raw.jobs, r.other_posts]) == posts,
+                && are_workers_balanced(pair.1, r, (payroll.general, posts))
+                && jobs + u128::from(r.other_posts) == posts,
         ),
     ];
     match books.into_iter().find(|(_, is_balanced)| !is_balanced) {
         Some((book, _)) => Err(broken(region, society.month, book)),
         None => Ok(()),
     }
+}
+
+/// Hiçbir tesis kaybolmamalı; yoksa diğer kontroller onu atlardı.
+fn are_plants_matched((old, new): (&Local, &Local), closing: &Closing) -> bool {
+    let count = old.plants.len();
+    (count, count) == (new.plants.len(), closing.plants.len())
 }
 
 const fn broken(region: Region, month: u32, book: &'static str) -> CompanyError {
@@ -103,24 +125,39 @@ fn are_goods_balanced(old: &Company, new: &Company, r: &CompanyReport) -> bool {
 /// ödenen her kuruş, bölgenin ham madde şirketinin satışıdır; dış alım ve satış
 /// `check_trade`'dedir.
 fn are_materials_balanced((old, new): (&Local, &Local), closing: &Closing) -> bool {
-    let (food, raw) = (&closing.food, &closing.raw);
-    let m = &closing.region.materials;
+    let (raw, exported) = (&closing.raw, closing.region.exported);
+    let plants = || closing.plants.iter();
+    let total = |value: fn(&PlantReport) -> u64| -> u128 {
+        plants().map(|plant| u128::from(value(plant))).sum()
+    };
+    (old.plants.iter().zip(&new.plants).zip(plants()))
+        .all(|((old, new), r)| is_material_kept(&old.materials, &new.materials, r))
+        && u128::from(raw.demand) + total(|r| r.materials.cheap)
+            == total(|r| r.materials.ordered) + u128::from(exported)
+        && (raw.needed, raw.purchases) == (raw.demand, 0)
+        && u128::from(raw.sold) + total(|r| r.materials.imported)
+            == total(|r| r.materials.bought) + u128::from(exported)
+        && total(|r| r.company.purchases) + product(exported, raw.price)
+            == u128::from(raw.sales)
+                + total(|r| r.materials.import_cost)
+                + total(|r| r.materials.freight)
+}
+
+fn is_material_kept(old: &Materials, new: &Materials, r: &PlantReport) -> bool {
+    let (food, m) = (&r.company, &r.materials);
     let cost = match m.bought {
-        0 => old.materials.cost,
+        0 => old.cost,
         bought => food.purchases.div_ceil(bought),
     };
-    m.opening == old.materials.stock
-        && (m.closing, m.cost) == (new.materials.stock, new.materials.cost)
+    m.opening == old.stock
+        && (m.closing, m.cost) == (new.stock, new.cost)
         && m.cost == cost
         && m.used == food.produced
         && m.used <= m.opening
         && sum(&[m.opening, m.bought]) == sum(&[m.used, m.closing])
         && m.bought <= m.ordered
-        && sum(&[raw.demand, m.cheap]) == sum(&[m.ordered, m.exported])
-        && (raw.needed, raw.purchases) == (raw.demand, 0)
-        && sum(&[raw.sold, m.imported]) == sum(&[m.bought, m.exported])
-        && u128::from(food.purchases) + product(m.exported, raw.price)
-            == sum(&[raw.sales, m.import_cost, m.freight])
+        && m.imported <= m.bought
+        && m.cheap <= m.imported
 }
 
 /// Bölgelerin dış alım, satış ve taşıma kayıtları gönderilerle aynı olmalı.
@@ -133,24 +170,18 @@ pub(crate) fn check_trade(
     month: u32,
 ) -> Result<(), CompanyError> {
     let wrong = (Region::ALL.into_iter()).find(|region| {
-        let m = &closings[region.index()].region.materials;
+        let closing = &closings[region.index()];
         let inward = || routes.iter().filter(|route| route.to == *region);
         let units = |route: &Route| u128::from(route.units);
-        let imported: u128 = inward().map(units).sum();
-        let cheap = inward().filter(|route| route.kind == RouteKind::Cheap);
-        let goods = inward().map(|r| product(r.units, sellers[r.from.index()].price));
-        let freight = inward().map(|r| {
-            let cost = freights[r.from.index()][region.index()];
-            cost.map_or(u128::MAX, |cost| product(r.units, cost))
-        });
         let outward = routes.iter().filter(|route| route.from == *region);
         let exported: u128 = outward.map(units).sum();
-        let is_right = (imported, exported) == (m.imported.into(), m.exported.into())
-            && cheap.map(units).sum::<u128>() == m.cheap.into()
-            && goods.sum::<u128>() == m.import_cost.into()
-            && freight.fold(0, u128::saturating_add) == m.freight.into()
-            && (imported == 0 || exported == 0)
-            && inward().all(|route| route.from != *region);
+        let is_right = exported == closing.region.exported.into()
+            && (exported == 0 || inward().next().is_none())
+            && inward().all(|route| route.from != *region && route.plant < closing.plants.len())
+            && (closing.plants.iter().enumerate()).all(|(plant, r)| {
+                let routes = inward().filter(|route| route.plant == plant);
+                are_imports_right(routes, &r.materials, sellers, freights)
+            });
         !is_right
     });
     let wrong = wrong.or_else(|| {
@@ -163,6 +194,28 @@ pub(crate) fn check_trade(
     }
 }
 
+/// `routes`, bir tesise gelen gönderilerdir.
+fn are_imports_right<'a>(
+    routes: impl Iterator<Item = &'a Route>,
+    m: &MaterialsReport,
+    sellers: &[&Company; Region::COUNT],
+    freights: &Freights,
+) -> bool {
+    let (mut units, mut cheap, mut goods, mut freight) = (0, 0, 0, 0_u128);
+    for route in routes {
+        let from = route.from.index();
+        units += u128::from(route.units);
+        goods += product(route.units, sellers[from].price);
+        let cost = freights[from][route.to.index()];
+        freight = freight.saturating_add(cost.map_or(u128::MAX, |cost| product(route.units, cost)));
+        if route.kind == RouteKind::Cheap {
+            cheap += u128::from(route.units);
+        }
+    }
+    let recorded = [m.imported, m.cheap, m.import_cost, m.freight].map(u128::from);
+    recorded == [units, cheap, goods, freight]
+}
+
 /// Toplamlar tutsa bile her gönderinin kendi fiyatı, taşıması ve nedeni doğru
 /// olmalı; satıcının kendi bölgesinin siparişi ayrılmış olmalı.
 fn is_route_right(
@@ -172,30 +225,99 @@ fn is_route_right(
     freights: &Freights,
 ) -> bool {
     let (from, to) = (route.from.index(), route.to.index());
-    let seller = &closings[from].region.materials;
+    let seller = &closings[from];
+    let ordered = seller
+        .plants
+        .iter()
+        .map(|r| u128::from(r.materials.ordered));
+    let kept = ordered.sum::<u128>() + u128::from(seller.region.exported);
     let is_cheaper = sum(&[route.price, route.freight]) < u128::from(sellers[to].price);
     route.units > 0
         && route.price == sellers[from].price
         && Some(route.freight) == freights[from][to]
         && (route.kind == RouteKind::Shortage || is_cheaper)
-        && sum(&[seller.ordered, seller.exported]) <= u128::from(sellers[from].stock)
+        && kept <= u128::from(sellers[from].stock)
 }
 
 /// Gıda satışı ihtiyacı ve gıdaya yeten parayı aşmamalı; stok yettikçe bütün
 /// talep karşılanmalı. Başka bölgeden gelenler oradaki geçim masrafını her
 /// zaman öder; bu, toplum kodunun kuralıdır.
-fn is_sale_real(old: &Company, closing: &Closing, society: &StepReport, region: Region) -> bool {
+fn is_sale_real(old: &Local, closing: &Closing, society: &StepReport, region: Region) -> bool {
     let i = region.index();
-    let (food, essentials) = (&closing.food, closing.region.essentials);
+    let (market, essentials) = (&closing.region.market, closing.region.essentials);
+    let stock = old
+        .plants
+        .iter()
+        .map(|plant| u128::from(plant.company.stock));
+    let available = u128::from(old.shop) + stock.sum::<u128>();
     let money: u128 = (society.income[i].groups.iter())
         .map(|g| u128::from(g.income).min(product(g.people, essentials)))
         .sum();
     let incoming: u64 = society.away[i].incoming.iter().sum();
     let budget = money + product(incoming, essentials);
-    food.needed == society.wellbeing[i].needs[Need::Food as usize].needed
-        && food.demand <= food.needed
-        && food.sold == food.demand.min(old.stock)
-        && product(food.sales, essentials) <= budget * u128::from(food.price)
+    let food = &society.wellbeing[i].needs[Need::Food as usize];
+    market.needed == food.needed
+        && u128::from(market.available) == available
+        && food.supplied == market.available.min(MAX_REGION_POPULATION)
+        && market.demand <= market.needed
+        && u128::from(market.sold) == available.min(market.demand.into())
+        && product(market.paid, essentials) <= budget * u128::from(market.price)
+}
+
+/// Dükkâna giren mal hanelere satılır ya da sonraki aya kalır. Kalan, tesis
+/// sayısından azdır.
+fn is_shop_balanced((old, new): (&Local, &Local), closing: &Closing) -> bool {
+    let market = &closing.region.market;
+    let given = (closing.plants.iter()).map(|r| u128::from(r.company.sold));
+    u128::from(old.shop) + given.sum::<u128>() == sum(&[market.sold, market.left])
+        && market.left == new.shop
+        && usize::try_from(market.left).is_ok_and(|left| left < closing.plants.len())
+        && are_shares_given(old, closing)
+}
+
+/// Her tesis önce kendi payını, stoğu yettiğince verir; fazlası başkasının
+/// eksiğidir. Öğrendiği talep, payı ile verdiğinden büyük olanıdır.
+fn are_shares_given(old: &Local, closing: &Closing) -> bool {
+    let market = &closing.region.market;
+    let points: u128 = (closing.plants.iter()).map(|r| u128::from(r.points)).sum();
+    let asked = market.demand.saturating_sub(old.shop);
+    points > 0
+        && closing.plants.iter().all(|r| {
+            let part = |all| product(all, r.points).div_ceil(points);
+            let (food, share) = (&r.company, part(asked));
+            u128::from(food.needed) == part(market.needed)
+                && u128::from(food.demand) == share.max(food.sold.into())
+                && u128::from(food.sold) >= share.min(food.opening_stock.into())
+        })
+}
+
+/// Puan oluşmaz; yalnız aşağı yuvarlanan, tesis sayısından az puan eksilir.
+fn are_points_kept((old, new): (&Local, &Local), closing: &Closing) -> bool {
+    let total = |local: &Local| -> u128 { local.plants.iter().map(|p| u128::from(p.points)).sum() };
+    let recorded = new.plants.iter().zip(&closing.plants);
+    let lost = total(old).checked_sub(total(new));
+    recorded
+        .into_iter()
+        .all(|(plant, r)| plant.points == r.points)
+        && lost.is_some_and(|lost| lost < old.plants.len() as u128)
+}
+
+/// Hanelerin ödediği = tesislere ödenen + fiyat hesabındaki değişim. Ortalama
+/// fiyat, tesis fiyatlarının dışına çıkamaz.
+fn are_prices_balanced((old, new): (&Local, &Local), closing: &Closing) -> bool {
+    let market = &closing.region.market;
+    let prices = || old.plants.iter().map(|plant| plant.company.price);
+    let due: i128 = closing
+        .plants
+        .iter()
+        .map(|r| i128::from(r.company.sales))
+        .sum();
+    let change = i128::from(new.price_balance) - i128::from(old.price_balance);
+    u128::from(market.paid) == product(market.sold, market.price)
+        && i128::from(market.paid) - due == change
+        && market.balance == new.price_balance
+        && prices().any(|price| price <= market.price)
+        && prices().any(|price| price >= market.price)
 }
 
 fn is_cash_balanced(old: &Company, new: &Company, r: &CompanyReport) -> bool {
@@ -238,20 +360,18 @@ fn are_households_paid(
 fn is_pay_balanced((old, new): (&Local, &Local), closing: &Closing) -> bool {
     let r = &closing.region;
     let signed = |value: u128| i128::try_from(value).ok();
-    let sides = [
-        (new.food.staff, closing.food.wage),
-        (new.raw.staff, closing.raw.wage),
-        (r.other_staff, r.other_wage),
-    ];
+    let pair = (old, new);
+    let companies = entries(pair, closing).map(|(_, new, r)| (new.staff, r.wage));
+    let sides: Vec<_> = companies.chain([(r.other_staff, r.other_wage)]).collect();
     let due = sides.iter().map(|(staff, wage)| product(*staff, *wage));
     let paid = (sides.iter()).map(|(staff, _)| product(*staff, r.average_wage));
     let change = i128::from(new.pay_balance) - i128::from(old.pay_balance);
     let balances = signed(paid.sum()).zip(signed(due.sum()));
-    let highest = closing.food.wage.max(closing.raw.wage);
+    let highest = sides.iter().map(|(_, wage)| *wage).max();
+    let highest = highest.unwrap_or(r.other_wage);
     balances.is_some_and(|(paid, due)| paid - due == change)
         && r.pay_balance == new.pay_balance
-        && closing.food.premium_bps == new.food.premium_bps
-        && closing.raw.premium_bps == new.raw.premium_bps
+        && entries(pair, closing).all(|(_, new, r)| r.premium_bps == new.premium_bps)
         && (r.other_wage..=highest).contains(&r.average_wage)
 }
 
@@ -283,370 +403,14 @@ fn are_jobs_right(old: &Company, new: &Company, r: &CompanyReport) -> bool {
     new.staff <= new.jobs && new.jobs == r.jobs && r.jobs <= old.capacity
 }
 
-fn are_workers_balanced(new: &Local, r: &RegionReport, general: u64) -> bool {
-    r.other_staff <= r.other_posts
-        && sum(&[new.food.staff, new.raw.staff, r.other_staff]) == u128::from(general)
+/// Bölünemeyen birkaç kişi "diğer işlere" girer; onların sayısı taraf
+/// sayısından azdır ve bölgenin toplam işi aşılmaz.
+fn are_workers_balanced(new: &Local, r: &RegionReport, (general, posts): (u64, u128)) -> bool {
+    let sides = new.plants.len() as u128 + 2;
+    u128::from(r.other_staff) < u128::from(r.other_posts) + sides
+        && u128::from(general) <= posts
+        && sum(&new.staff()) + u128::from(r.other_staff) == u128::from(general)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{FoodRules, Simulation, World, in_kurus};
-    use moneywar_society::{MonthInput, Scenario};
-
-    type Change = fn(&mut Closing);
-    type BothChange = fn(&mut Local, &mut Closing);
-
-    const REGION: Region = Region::Ege;
-    const I: usize = REGION.index();
-
-    /// Bir aylık doğru kayıtlar ve toplumun o ayki girdisi.
-    struct Month {
-        worlds: (World, World),
-        report: crate::MonthReport,
-        input: MonthInput,
-    }
-
-    impl Month {
-        fn play() -> Self {
-            let rules = FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap();
-            let json = include_str!("../../moneywar-society/scenarios/baseline.json");
-            let scenario = Scenario::from_json(json).unwrap();
-            let simulation = Simulation::new(&scenario, &rules).unwrap();
-            let start = simulation.start();
-            let (end, report) = simulation.step(&start).unwrap();
-            Self {
-                worlds: (start, end),
-                report,
-                input: in_kurus(&scenario).input(1),
-            }
-        }
-
-        fn local(world: &World) -> Local {
-            Local {
-                food: world.company(REGION).clone(),
-                raw: world.raw_company(REGION).clone(),
-                materials: *world.materials(REGION),
-                pay_balance: world.pay_balance(REGION),
-            }
-        }
-
-        fn old(&self) -> Local {
-            Self::local(&self.worlds.0)
-        }
-
-        fn end(&self) -> Local {
-            Self::local(&self.worlds.1)
-        }
-
-        fn closing(&self) -> Closing {
-            Closing {
-                food: self.report.food[I].clone(),
-                raw: self.report.raw[I].clone(),
-                region: self.report.regions[I].clone(),
-            }
-        }
-
-        fn payroll(&self) -> Payroll<'_> {
-            let closing = self.closing();
-            let other = closing.region.other_staff;
-            Payroll {
-                general: closing.food.staff + closing.raw.staff + other,
-                other_wage: closing.region.other_wage,
-                economy: &self.input.regions[I].economy,
-                labor: self.worlds.1.society().labor(REGION),
-            }
-        }
-
-        /// Yanlış çıkan hesabın adı.
-        fn broken(&self, new: &Local, closing: &Closing) -> Option<&'static str> {
-            let (society, payroll) = (&self.report.society, self.payroll());
-            match check(REGION, (&self.old(), new), closing, society, &payroll) {
-                Ok(()) => None,
-                Err(CompanyError::BooksBroken { book, .. }) => Some(book),
-                Err(error) => panic!("{error}"),
-            }
-        }
-    }
-
-    /// Doğru bir ay kabul edilir; tek bir yanlış sayı doğru hesapta yakalanır.
-    #[test]
-    fn every_book_catches_a_false_record() {
-        let month = Month::play();
-        assert_eq!(month.broken(&month.end(), &month.closing()), None);
-
-        let changes: [(&str, Change); 30] = [
-            ("mal", |c| c.food.produced += 1),
-            ("mal", |c| c.raw.produced += 1),
-            ("mal", |c| c.food.demand = 1),
-            ("mal", |c| c.food.sales += 1),
-            ("mal", |c| c.raw.sales += 1),
-            ("mal", |c| c.food.price += 1),
-            ("mal", |c| c.raw.opening_stock += 1),
-            ("ham madde", |c| c.region.materials.opening += 1),
-            ("ham madde", |c| c.region.materials.used += 1),
-            ("ham madde", |c| c.region.materials.bought += 1),
-            ("ham madde", |c| c.region.materials.closing += 1),
-            ("ham madde", |c| c.region.materials.ordered += 1),
-            ("ham madde", |c| c.region.materials.cost += 1),
-            ("ham madde", |c| c.raw.demand += 1),
-            ("ham madde", |c| c.food.purchases += 1),
-            ("ham madde", |c| c.raw.purchases += 1),
-            ("satış", |c| c.food.demand += 1),
-            ("satış", |c| c.food.needed += 1),
-            ("satış", |c| c.region.essentials *= 2),
-            ("kasa", |c| c.food.wages += 1),
-            ("kasa", |c| c.raw.closing_cash += 1),
-            ("kasa", |c| c.raw.inputs += 1),
-            ("maaş", |c| c.region.average_wage += 1),
-            ("maaş", |c| c.region.other_wage -= 1),
-            ("maaş", |c| c.raw.premium_bps += 1),
-            ("maaş", |c| c.region.pay_balance += 1),
-            ("net değer", |c| c.food.profit += 1),
-            ("net değer", |c| c.raw.profit += 1),
-            ("işçi", |c| c.region.other_posts += 1),
-            ("işçi", |c| c.raw.jobs += 1),
-        ];
-        for (i, (book, change)) in changes.into_iter().enumerate() {
-            let mut closing = month.closing();
-            change(&mut closing);
-            assert_eq!(month.broken(&month.end(), &closing), Some(book), "#{i}");
-        }
-    }
-
-    /// Durum ve rapor aynı yanlış sayıyı taşısa da fark edilir.
-    #[test]
-    fn the_same_mistake_in_both_records_is_caught() {
-        let month = Month::play();
-        let broken = |change: BothChange| {
-            let (mut new, mut closing) = (month.end(), month.closing());
-            change(&mut new, &mut closing);
-            month.broken(&new, &closing)
-        };
-        assert_eq!(broken(|_, _| ()), None);
-        let cases: [(&str, BothChange); 4] = [
-            ("maaş", |new, closing| {
-                (new.raw.premium_bps, closing.raw.premium_bps) = (200, 200);
-            }),
-            ("maaş", |new, closing| {
-                (new.pay_balance, closing.region.pay_balance) = (1, 1);
-            }),
-            // Bedava ham madde: ne satıldı ne de parası ödendi.
-            ("ham madde", |new, closing| {
-                new.materials.stock += 1;
-                closing.region.materials.closing += 1;
-                closing.region.materials.bought += 1;
-            }),
-            // Ham madde olmadan yapılan gıda.
-            ("ham madde", |new, closing| {
-                new.food.stock += 1;
-                closing.food.produced += 1;
-            }),
-        ];
-        for (i, (book, change)) in cases.into_iter().enumerate() {
-            assert_eq!(broken(change), Some(book), "#{i}");
-        }
-    }
-
-    /// Ödeme ve gelir aynı tutar olsa da ham madde stoktan fazla kullanılamaz.
-    #[test]
-    fn food_cannot_use_more_materials_than_it_had() {
-        let month = Month::play();
-        let (old, new) = (month.old(), month.end());
-        let mut closing = month.closing();
-        let extra = closing.region.materials.opening - closing.region.materials.used + 1;
-        closing.food.produced += extra;
-        closing.region.materials.used += extra;
-        closing.region.materials.bought += extra;
-        closing.region.materials.ordered += extra;
-        closing.raw.needed += extra;
-        closing.raw.demand += extra;
-        closing.raw.sold += extra;
-        closing.raw.sales += extra * closing.raw.price;
-        closing.food.purchases += extra * closing.raw.price;
-        assert!(!are_materials_balanced((&old, &new), &closing));
-        closing.region.materials.opening += 1;
-        closing.region.materials.bought -= 1;
-        closing.raw.sold -= 1;
-        closing.raw.sales -= closing.raw.price;
-        closing.food.purchases -= closing.raw.price;
-        let mut old = old;
-        old.materials.stock += 1;
-        assert!(are_materials_balanced((&old, &new), &closing));
-    }
-
-    /// Birim maliyet iki kayıtta aynı olsa da ödenen paradan hesaplanmış olmalıdır.
-    #[test]
-    fn material_cost_must_come_from_what_was_paid() {
-        let month = Month::play();
-        let (old, mut new) = (month.old(), month.end());
-        let mut closing = month.closing();
-        assert!(closing.region.materials.bought > 0);
-        assert!(are_materials_balanced((&old, &new), &closing));
-        new.materials.cost += 1;
-        closing.region.materials.cost += 1;
-        assert!(!are_materials_balanced((&old, &new), &closing));
-    }
-
-    /// Ticaret olan ilk ayın kayıtları.
-    fn trade_month() -> (World, crate::MonthReport, Freights) {
-        let rules = FoodRules {
-            land_bps: [9_000, 11_000, 12_000, 10_000, 10_500, 8_000, 11_500],
-            ..FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap()
-        };
-        let json = include_str!("../../moneywar-society/scenarios/baseline.json");
-        let scenario = Scenario::from_json(json).unwrap();
-        let history = (Simulation::new(&scenario, &rules).unwrap())
-            .run(12)
-            .unwrap();
-        let month = (history.reports().iter())
-            .position(|r| r.routes.iter().any(|route| route.kind == RouteKind::Cheap))
-            .unwrap();
-        let freights = crate::trade::freights(&rules.trade.unwrap()).unwrap();
-        let (world, report) = (&history.worlds()[month], &history.reports()[month]);
-        (world.clone(), report.clone(), freights)
-    }
-
-    type RouteChange = fn(&mut [Closing; Region::COUNT], &mut Vec<Route>);
-
-    /// Kendi içinde doğru kaydedilmiş ters gönderi: alıcı aynı ay satar da.
-    fn send_one_back(closings: &mut [Closing; Region::COUNT], routes: &mut Vec<Route>) {
-        let first = routes[0];
-        let price = closings[first.to.index()].raw.price;
-        routes.push(Route {
-            from: first.to,
-            to: first.from,
-            kind: RouteKind::Shortage,
-            units: 1,
-            price,
-            ..first
-        });
-        let buyer = &mut closings[first.from.index()].region.materials;
-        buyer.imported += 1;
-        buyer.import_cost += price;
-        buyer.freight += first.freight;
-        let seller = &mut closings[first.to.index()].region.materials;
-        seller.exported += 1;
-        seller.ordered = 0;
-    }
-
-    #[test]
-    fn every_shipment_must_be_right_on_its_own() {
-        let (world, report, freights) = trade_month();
-        let sellers = Region::ALL.map(|region| world.raw_company(region));
-        let is_right = |change: RouteChange| {
-            let mut closings = Region::ALL.map(|region| Closing {
-                food: report.food[region.index()].clone(),
-                raw: report.raw[region.index()].clone(),
-                region: report.regions[region.index()].clone(),
-            });
-            let mut routes = report.routes.clone();
-            change(&mut closings, &mut routes);
-            check_trade(&sellers, &closings, &routes, &freights, 1).is_ok()
-        };
-        assert!(is_right(|_, _| {}));
-        let mistakes: [RouteChange; 10] = [
-            |_, routes| routes[0].price += 1,
-            |_, routes| routes[0].freight += 1,
-            |_, routes| routes[0].units += 1,
-            |_, routes| routes[0].kind = RouteKind::Shortage,
-            |_, routes| {
-                routes.push(Route {
-                    units: 0,
-                    ..routes[0]
-                });
-            },
-            |c, routes| c[routes[0].from.index()].region.materials.exported += 1,
-            |c, routes| c[routes[0].to.index()].region.materials.import_cost += 1,
-            |c, routes| c[routes[0].from.index()].region.materials.ordered += 1_000_000,
-            |c, routes| c[routes[0].to.index()].region.materials.freight += 1,
-            send_one_back,
-        ];
-        for (i, mistake) in mistakes.into_iter().enumerate() {
-            assert!(!is_right(mistake), "{i}");
-        }
-    }
-
-    /// Pahalı mal "ucuz" yazılırsa yerel talep yanlışlıkla azalırdı.
-    #[test]
-    fn a_dear_shipment_cannot_be_called_cheap() {
-        let (world, report, freights) = trade_month();
-        let route = report.routes[0];
-        let to = world.raw_company(route.to);
-        let dear = Company {
-            price: route.price + route.freight,
-            ..to.clone()
-        };
-        let closings = Region::ALL.map(|region| Closing {
-            food: report.food[region.index()].clone(),
-            raw: report.raw[region.index()].clone(),
-            region: report.regions[region.index()].clone(),
-        });
-        let mut sellers = Region::ALL.map(|region| world.raw_company(region));
-        sellers[route.to.index()] = &dear;
-        let is_right = |kind| {
-            let route = Route { kind, ..route };
-            is_route_right(&route, &sellers, &closings, &freights)
-        };
-        assert!(is_right(RouteKind::Shortage));
-        assert!(!is_right(RouteKind::Cheap));
-    }
-
-    #[test]
-    fn the_wage_must_come_from_the_scenario_and_premium() {
-        let month = Month::play();
-        let payroll = month.payroll();
-        let false_wages: [Change; 3] = [
-            |c| c.raw.wage += 1,
-            |c| c.raw.premium_bps += 200,
-            |c| {
-                (c.region.other_wage, c.raw.wage) = (c.region.other_wage + 100, c.raw.wage + 100);
-            },
-        ];
-        for change in false_wages {
-            let mut closing = month.closing();
-            change(&mut closing);
-            assert!(!is_wage_right(&closing.raw, &closing.region, &payroll));
-        }
-    }
-
-    #[test]
-    fn pay_must_match_what_society_paid() {
-        let month = Month::play();
-        let (closing, payroll) = (month.closing(), month.payroll());
-        let society = &month.report.society;
-        let is_paid = |society: &StepReport, payroll: &Payroll| {
-            are_households_paid(&closing.region, society, REGION, payroll)
-        };
-        assert!(is_paid(society, &payroll));
-
-        let mut false_income = society.clone();
-        false_income.income[I].wages += 1;
-        assert!(!is_paid(&false_income, &payroll));
-
-        let mut economy = payroll.economy.clone();
-        economy.wages[GENERAL] += 1;
-        let told = Payroll {
-            economy: &economy,
-            ..payroll
-        };
-        assert!(!is_paid(society, &told));
-    }
-
-    /// Hesap tutsa bile ortalama, en düşük ve en yüksek maaşın dışına çıkamaz.
-    #[test]
-    fn the_average_wage_stays_between_the_wages() {
-        let month = Month::play();
-        let is_balanced = |change: u64| {
-            let (mut new, mut closing) = (month.end(), month.closing());
-            let workers = month.payroll().general;
-            let balance = i64::try_from(workers * change).unwrap();
-            new.pay_balance = balance;
-            closing.region.pay_balance = balance;
-            closing.region.average_wage += change;
-            is_pay_balanced((&month.old(), &new), &closing)
-        };
-        assert!(is_balanced(0));
-        assert!(!is_balanced(1));
-    }
-}
+mod tests;

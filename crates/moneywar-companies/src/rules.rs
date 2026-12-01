@@ -13,6 +13,10 @@ pub(crate) const MAX_VALUE: u64 = 1_000_000;
 const MAX_MONTHS: u32 = 120;
 /// En verimli toprak normalin 10 katıdır.
 const MAX_LAND_BPS: u32 = 10 * BPS;
+pub(crate) const MAX_PLANTS: usize = 7;
+/// Tesislerin başlangıçtaki toplam boyu, tek şirketin en çok 1,5 katıdır.
+const MAX_TOTAL_SIZE_BPS: u32 = BPS + BPS / 2;
+const MAX_POWER: u32 = 32;
 
 /// Ham madde şirketinin gıda şirketinden farkı ve ham madde siparişi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -44,6 +48,32 @@ pub struct TradeRules {
     pub reserve_bps: u32,
 }
 
+/// Bir bölgedeki gıda tesisleri ve müşterilerin seçimi.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarketRules {
+    /// Her bölgede aynı tesisler kurulur.
+    pub plants: Vec<PlantRules>,
+    /// Müşteri payının her ay yeniden seçen kısmı.
+    pub choose_bps: u32,
+    /// Stoğu kendi payına yetmeyen tesiste ertesi ay ek olarak seçen kısım.
+    pub short_bps: u32,
+    /// Seçimin ağırlığı: `(en düşük fiyat / tesisin fiyatı)`'nın kuvveti.
+    pub price_power: u32,
+}
+
+/// Başlangıçtaki bir gıda tesisi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlantRules {
+    /// Büyüklüğü, bölgenin bütün talebini karşılayan bir tesise göre.
+    pub size_bps: u32,
+    /// Başlangıçtaki müşterilerden aldığı payın ağırlığı.
+    pub customers_bps: u32,
+    /// Dış girdisinin bedeli, normale göre.
+    pub input_bps: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FoodRules {
@@ -54,6 +84,7 @@ pub struct FoodRules {
     pub raw: RawRules,
     /// Bölgelerin toprak verimi; işçi başına tam birime yuvarlanır.
     pub land_bps: [u32; Region::COUNT],
+    pub market: MarketRules,
     /// Yoksa bölgeler arası ticaret kapalıdır.
     pub trade: Option<TradeRules>,
     /// Kâr payları birim maliyete göredir. Fiyat `normal` ile başlar, stok
@@ -175,6 +206,7 @@ impl FoodRules {
             return error("hızlar ve oranlar 0'dan büyük, en çok %100 olmalı");
         }
         self.validate_raw()?;
+        self.validate_market()?;
         self.validate_trade()?;
         self.validate_months()
     }
@@ -209,6 +241,29 @@ impl FoodRules {
         } else {
             Err(CompanyError::InvalidRules(
                 "ham madde, sipariş ya da toprak sayıları sınırların dışında",
+            ))
+        }
+    }
+
+    fn validate_market(&self) -> Result<(), CompanyError> {
+        let market = &self.market;
+        let is_plant_valid = |plant: &PlantRules| {
+            (1..=BPS).contains(&plant.size_bps)
+                && plant.customers_bps <= BPS
+                && plant.input_bps <= 2 * BPS
+        };
+        let is_valid = (1..=MAX_PLANTS).contains(&market.plants.len())
+            && market.plants.iter().all(is_plant_valid)
+            && market.plants.iter().map(|p| p.size_bps).sum::<u32>() <= MAX_TOTAL_SIZE_BPS
+            && market.plants.iter().any(|plant| plant.customers_bps > 0)
+            && (1..=BPS).contains(&market.choose_bps)
+            && market.short_bps <= BPS - market.choose_bps
+            && market.price_power <= MAX_POWER;
+        if is_valid {
+            Ok(())
+        } else {
+            Err(CompanyError::InvalidRules(
+                "bölgede toplam boyu en çok %150 olan 1–7 tesis olmalı; tesis ya da müşteri sayıları sınırların dışında",
             ))
         }
     }

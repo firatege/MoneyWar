@@ -285,6 +285,7 @@ mod tests {
             profits: [0; PROFIT_MONTHS],
             premium_bps: 0,
             move_carry: 0,
+            staff_part: 0,
             last_takeover: None,
         }
     }

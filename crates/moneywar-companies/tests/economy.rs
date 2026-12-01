@@ -4,8 +4,8 @@
 mod common;
 
 use common::{
-    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, food, play, raw,
-    rules, scenario, shared,
+    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, food, market,
+    plants, play, raw, rules, scenario, shared,
 };
 use moneywar_companies::{CompanyReport, FoodRules, History, Simulation, World, in_kurus};
 use moneywar_society::{Event, Job, Region, Scenario, Supply};
@@ -193,7 +193,11 @@ fn a_bad_harvest_heals() {
         check_stock(name, &shock, END as usize + 12);
         check_no_takeover(name, &shock);
         for region in Region::ALL {
-            let staff = |h: &History| h.worlds()[END as usize + 12].company(region).staff;
+            let staff = |h: &History| {
+                h.worlds()[END as usize + 12].plants(region)[0]
+                    .company
+                    .staff
+            };
             let (a, b) = (staff(&shock), staff(&calm));
             assert!(a.abs_diff(b) * 10 <= b, "{name} {}: {a} {b}", region.name());
         }
@@ -221,7 +225,10 @@ fn companies_adapt_to_lasting_wage_and_yield_changes() {
 fn change(h: &History, region: Region) -> [(u64, u64); 3] {
     let (first, last) = (h.first(), h.last());
     let people = |w: &World| w.society().region(region).total();
-    let (a, b) = (first.company(region), last.company(region));
+    let (a, b) = (
+        &first.plants(region)[0].company,
+        &last.plants(region)[0].company,
+    );
     [
         (people(first), people(last)),
         (a.jobs, b.jobs),
@@ -418,9 +425,10 @@ fn the_pay_balance_stays_small() {
         let h = play(&scenario(name), &rules(), LONG);
         for month in 1..=h.reports().len() {
             for region in Region::ALL {
-                let (a, b) = (food(&h, month, region), raw(&h, month, region));
+                let foods = plants(&h, month, region).iter().map(|r| r.company.wages);
+                let companies = foods.sum::<u64>() + raw(&h, month, region).wages;
                 let r = shared(&h, month, region);
-                let payroll = a.wages + b.wages + r.other_staff * r.other_wage;
+                let payroll = companies + r.other_staff * r.other_wage;
                 assert!(
                     r.pay_balance.unsigned_abs() * 100 <= payroll,
                     "{name}, ay {month} {}: {}",
@@ -467,7 +475,7 @@ fn pay_falls_back_after_a_temporary_shortage() {
     let h = play(&scenario, &rules(), STEPS);
     let ege = |month| food(&h, month, Region::Ege);
     assert!((61..=96).any(|m| ege(m).premium_bps > 0));
-    assert!((120..=h.reports().len()).all(|m| coverage(ege(m)) >= 9_500));
+    assert!((120..=h.reports().len()).all(|m| coverage(market(&h, m, Region::Ege)) >= 9_500));
     assert!((156..=h.reports().len()).all(|m| ege(m).premium_bps <= 200));
 }
 

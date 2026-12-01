@@ -16,8 +16,9 @@ pub struct CompanyReport {
     /// Üretim hedefi için gereken iş sayısı.
     pub needed_jobs: u64,
 
-    /// Gıdada ihtiyaç, paranın yettiği talep ve satış ayrıdır. Ham maddede
-    /// ihtiyaç ve talep; yerel sipariş − ucuz dış alım + dış satıştır.
+    /// Gıda tesisinde `needed`, bölgenin ihtiyacından kendi payıdır. `demand`,
+    /// kendi payından istenen ve başkasının eksiği için verilen mal; `sold`,
+    /// dükkâna verdiğidir. Ham maddede ihtiyaç ve talep; yerel sipariş − ucuz dış alım + dış satıştır.
     pub needed: u64,
     pub demand: u64,
     pub sold: u64,
@@ -36,7 +37,7 @@ pub struct CompanyReport {
     /// Yeni fiyatın dayandığı, normal üretimdeki birim maliyet.
     pub unit_cost: u64,
 
-    /// Gıda: hanelerden ve gelen işçilerden. Ham madde: gıda şirketlerinden.
+    /// Gıda: bölgenin dükkânından. Ham madde: gıda tesislerinden.
     pub sales: u64,
     /// Yeni sahipten; dış kaynaktır.
     pub injection: u64,
@@ -58,7 +59,7 @@ pub struct CompanyReport {
     pub closed_places: u64,
 }
 
-/// Gıda şirketinin bir aylık ham maddesi.
+/// Bir gıda tesisinin bir aylık ham maddesi.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MaterialsReport {
     pub opening: u64,
@@ -71,8 +72,6 @@ pub struct MaterialsReport {
     pub imported: u64,
     /// Dışarıdan alınanın, daha ucuz olduğu için alınan kısmı.
     pub cheap: u64,
-    /// Bölgenin ham madde şirketinin dışarıya sattığı.
-    pub exported: u64,
     /// Diğer bölgelerin ham madde şirketlerine ve taşımacıya ödenen.
     pub import_cost: u64,
     pub freight: u64,
@@ -82,6 +81,33 @@ pub struct MaterialsReport {
     pub cost: u64,
     /// Kâr hesabındaki sabit birim değer.
     pub value: u64,
+}
+
+/// Bir gıda tesisinin bir ayı.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PlantReport {
+    pub company: CompanyReport,
+    pub materials: MaterialsReport,
+    /// Bu ayki müşteri payı puanı.
+    pub points: u64,
+}
+
+/// Bir bölgenin bir aylık gıda pazarı.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MarketReport {
+    /// Hanelerin ihtiyacı, bunun paralarının yettiği kısmı ve aldıkları.
+    pub needed: u64,
+    pub demand: u64,
+    pub sold: u64,
+    /// Ay başında satılabilecek gıda: dükkândaki ve bütün tesislerdeki.
+    pub available: u64,
+    /// Dükkânda ay sonunda kalan.
+    pub left: u64,
+    /// Hanelerin gördüğü ortalama fiyat ve toplam ödedikleri.
+    pub price: u64,
+    pub paid: u64,
+    /// Fiyat hesabının ay sonu: hanelerin ödediği − tesislere ödenen.
+    pub balance: i64,
 }
 
 /// Bir bölgenin, şirketlerin ortak kullandığı kayıtları.
@@ -98,13 +124,15 @@ pub struct RegionReport {
     /// Bu ayki gıda fiyatıyla sepet ve temel ihtiyaçlar.
     pub basket: u64,
     pub essentials: u64,
-    pub materials: MaterialsReport,
+    /// Bölgenin ham madde şirketinin dışarıya sattığı.
+    pub exported: u64,
+    pub market: MarketReport,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MonthReport {
     pub society: StepReport,
-    pub food: [CompanyReport; Region::COUNT],
+    pub plants: [Vec<PlantReport>; Region::COUNT],
     pub raw: [CompanyReport; Region::COUNT],
     pub regions: [RegionReport; Region::COUNT],
     pub routes: Vec<Route>,

@@ -23,20 +23,6 @@ pub(crate) fn demand(needed: u64, affordable_bps: u64) -> Result<u64, CompanyErr
     ratio(needed, affordable_bps, u64::from(BPS))
 }
 
-pub(crate) fn sell(
-    company: &Company,
-    needed: u64,
-    affordable_bps: u64,
-) -> Result<Sale, CompanyError> {
-    let demand = demand(needed, affordable_bps)?;
-    let sold = demand.min(company.stock);
-    Ok(Sale {
-        demand,
-        sold,
-        money: mul(sold, company.price)?,
-    })
-}
-
 /// Bir ayın üretimi ve yalnız ham madde yetmediği için yapılamayan kısım.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Output {
@@ -96,10 +82,10 @@ pub(crate) fn order(
     })
 }
 
-/// Siparişin stoğun ve paranın yettiği kısmı.
-pub(crate) fn buy(order: &Order, price: u64, stock: u64) -> Result<Purchase, CompanyError> {
+/// Siparişin paranın yettiği kısmı; stok ayrıca bölünür.
+pub(crate) fn buy(order: &Order, price: u64) -> Result<Purchase, CompanyError> {
     let affordable = order.budget.checked_div(price).unwrap_or(u64::MAX);
-    let units = order.units.min(stock).min(affordable);
+    let units = order.units.min(affordable);
     Ok(Purchase {
         units,
         paid: mul(units, price)?,
@@ -227,19 +213,18 @@ mod tests {
     fn orders_follow_expected_demand_stock_and_cash() {
         let units = |left| order(1_000, left, 0, &rules()).unwrap().units;
         assert_eq!((units(500), units(0), units(900)), (1_000, 1_125, 900));
-        let bought = |budget, stock| {
+        let bought = |budget| {
             let order = Order { units: 100, budget };
-            let purchase = buy(&order, 4, stock).unwrap();
+            let purchase = buy(&order, 4).unwrap();
             (purchase.units, purchase.paid)
         };
-        assert_eq!(bought(400, 200), (100, 400));
-        assert_eq!(bought(399, 200), (99, 396));
-        assert_eq!(bought(400, 30), (30, 120));
+        assert_eq!(bought(400), (100, 400));
+        assert_eq!(bought(399), (99, 396));
         let free = Order {
             units: 5,
             budget: 0,
         };
-        assert_eq!(buy(&free, 0, 9).unwrap().units, 5);
+        assert_eq!(buy(&free, 0).unwrap().units, 5);
     }
 
     #[test]

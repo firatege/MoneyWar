@@ -4,8 +4,8 @@
 mod common;
 
 use common::{
-    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, food, play, raw, rules,
-    scenario, shared,
+    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, food, materials, play,
+    raw, rules, scenario, shared,
 };
 use moneywar_companies::{Decision, FoodRules, History};
 use moneywar_society::{Event, Region, Scenario, Supply};
@@ -38,7 +38,7 @@ fn materials_never_hold_back_food_in_calm_games() {
         check_stock(name, &h, SETTLED);
         check_no_takeover(name, &h);
         for (month, region) in all(&h, 1) {
-            let missing = shared(&h, month, region).materials.missing;
+            let missing = materials(&h, month, region).missing;
             assert_eq!(missing, 0, "{name}, ay {month} {}", region.name());
         }
     }
@@ -80,17 +80,17 @@ fn a_shortage_is_not_mistaken_for_low_yield_or_low_need() {
     check_books(&h);
     let ege = Region::Ege;
     let short: Vec<usize> = (61..=100)
-        .filter(|m| shared(&h, *m, ege).materials.missing > 0)
+        .filter(|m| materials(&h, *m, ege).missing > 0)
         .collect();
     assert!(!short.is_empty());
     let mut has_reason = false;
     for month in short {
         let r = food(&h, month, ege);
-        let materials = &shared(&h, month, ege).materials;
+        let materials = materials(&h, month, ege);
         assert_eq!(r.produced, materials.opening, "ay {month}");
         assert!(materials.ordered >= r.demand, "ay {month}");
         assert_eq!(
-            h.worlds()[month].company(ege).expected_yield_bps,
+            h.worlds()[month].plants(ege)[0].company.expected_yield_bps,
             10_000,
             "ay {month}"
         );

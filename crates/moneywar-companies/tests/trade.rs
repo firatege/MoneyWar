@@ -4,8 +4,8 @@
 mod common;
 
 use common::{
-    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, food, play, raw,
-    rules, scenario, shared, uneven,
+    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, food, market,
+    new_money, plants, play, raw, rules, scenario, shared, uneven,
 };
 use moneywar_companies::{FoodRules, History, RouteKind, TradeRules};
 use moneywar_society::{Event, Region, Scenario, Supply};
@@ -29,7 +29,13 @@ fn no_harvest(region: Option<Region>) -> Scenario {
 }
 
 fn imported(h: &History, month: usize, region: Region) -> u64 {
-    shared(h, month, region).materials.imported
+    let plants = plants(h, month, region).iter();
+    plants.map(|r| r.materials.imported).sum()
+}
+
+fn ordered(h: &History, month: usize, region: Region) -> u64 {
+    let plants = plants(h, month, region).iter();
+    plants.map(|r| r.materials.ordered).sum()
 }
 
 fn total_trade(h: &History, month: usize) -> u64 {
@@ -38,7 +44,7 @@ fn total_trade(h: &History, month: usize) -> u64 {
 
 fn exports(h: &History, region: Region) -> u64 {
     (1..=h.reports().len())
-        .map(|m| shared(h, m, region).materials.exported)
+        .map(|m| shared(h, m, region).exported)
         .sum()
 }
 
@@ -46,7 +52,7 @@ fn exports(h: &History, region: Region) -> u64 {
 fn unmet(h: &History, regions: &[Region]) -> (u64, u64) {
     let reports = (1..=h.reports().len()).flat_map(|m| regions.iter().map(move |r| (m, *r)));
     reports.fold((0, 0), |(missing, demand), (m, region)| {
-        let r = food(h, m, region);
+        let r = market(h, m, region);
         (missing + r.demand - r.sold, demand + r.demand)
     })
 }
@@ -63,20 +69,21 @@ fn check_routes(h: &History, rules: &FoodRules) {
             assert_eq!(route.price, old.raw_company(from).price, "{at}");
             assert!(route.freight >= trade.freight, "{at}");
             assert_eq!(route.freight % trade.freight.max(1), 0, "{at}");
-            let i = to.index();
-            let outside = (report.food[i].inputs)
-                .checked_div(report.food[i].produced)
+            let buyer = &report.plants[to.index()][route.plant].company;
+            let outside = (buyer.inputs)
+                .checked_div(buyer.produced)
                 .unwrap_or(rules.input_cost);
             match route.kind {
                 RouteKind::Cheap => assert!(landed < old.raw_company(to).price, "{at}"),
                 RouteKind::Shortage => {
-                    assert!(landed + outside <= report.food[i].price, "{at}");
+                    assert!(landed + outside <= buyer.price, "{at}");
                 }
             }
-            let seller = &report.regions[from.index()].materials;
-            let kept = seller.ordered + seller.ordered * u64::from(trade.reserve_bps) / 10_000;
+            let ordered = ordered(h, m + 1, from);
+            let kept = ordered + ordered * u64::from(trade.reserve_bps) / 10_000;
             let stock = old.raw_company(from).stock;
-            assert!(stock - seller.exported >= kept, "{at}: {stock} {kept}");
+            let exported = shared(h, m + 1, from).exported;
+            assert!(stock - exported >= kept, "{at}: {stock} {kept}");
         }
     }
 }
@@ -145,9 +152,9 @@ fn very_expensive_transport_gives_the_game_without_trade() {
 /// Net alışın yönü kaç kez değişti?
 fn turns(h: &History, region: Region) -> usize {
     let directions: Vec<bool> = (SETTLED..=h.reports().len())
-        .map(|m| &shared(h, m, region).materials)
-        .filter(|m| m.imported != m.exported)
-        .map(|m| m.imported > m.exported)
+        .map(|m| (imported(h, m, region), shared(h, m, region).exported))
+        .filter(|(bought, sold)| bought != sold)
+        .map(|(bought, sold)| bought > sold)
         .collect();
     directions.windows(2).filter(|w| w[0] != w[1]).count()
 }
@@ -168,7 +175,7 @@ fn different_land_creates_calm_trade() {
             assert!(turns <= 8, "{at}: {turns} dönüş");
             let shares: Vec<u64> = (last - 119..=last)
                 .map(|m| {
-                    let ordered = shared(&h, m, region).materials.ordered;
+                    let ordered = ordered(&h, m, region);
                     imported(&h, m, region) * 10_000 / ordered.max(1)
                 })
                 .collect();
@@ -191,11 +198,14 @@ fn trade_eases_a_regional_crisis_and_then_fades() {
         for region in Region::ALL {
             let r = food(&with, month, region);
             let at = format!("ay {month} {}", region.name());
-            assert!(region == Region::Ege || coverage(r) >= 9_500, "{at}");
+            assert!(
+                region == Region::Ege || coverage(market(&with, month, region)) >= 9_500,
+                "{at}"
+            );
             if month >= LATE {
                 let (price, cost) = (r.price * 10_000, r.unit_cost);
                 assert!(price >= cost * 10_250 && price <= cost * 11_500, "{at}");
-                assert_eq!(r.injection + raw(&with, month, region).injection, 0, "{at}");
+                assert_eq!(new_money(&with, month, region), 0, "{at}");
             }
         }
         let made: u64 = (Region::ALL.iter())
@@ -239,13 +249,13 @@ fn trade_does_not_worsen_a_crisis_in_any_region() {
                 let h = play(&s, &rules(), STEPS);
                 let open = unmet(&h, &Region::ALL).0;
                 let closed = unmet(&play(&s, &closed(), STEPS), &Region::ALL).0;
-                let need = food(&h, START as usize, region).needed;
+                let need = market(&h, START as usize, region).needed;
                 if open > closed + need / 2 {
                     worse.push((name, region.name(), months, closed, open));
                 }
                 let late = (end as usize + 36..=STEPS as usize)
                     .flat_map(|m| Region::ALL.map(|r| (m, r)))
-                    .any(|(m, r)| food(&h, m, r).injection + raw(&h, m, r).injection > 0);
+                    .any(|(m, r)| new_money(&h, m, r) > 0);
                 assert!(!late, "{name} {} {months}: geç devir", region.name());
                 (open_total, closed_total) = (open_total + open, closed_total + closed);
             }
@@ -267,14 +277,14 @@ fn a_long_crisis_does_not_waste_new_owners() {
     };
     let h = play(&s, &closed(), STEPS);
     for region in Region::ALL {
-        let reports = || {
-            h.reports()
-                .iter()
-                .map(|r| (&r.food[region.index()], &r.raw[region.index()]))
-        };
-        let foods = reports().filter(|(food, _)| food.injection > 0).count();
-        let raws = reports().filter(|(_, raw)| raw.injection > 0).count();
-        assert!(foods <= 1 && raws <= 1, "{}: {foods} {raws}", region.name());
+        let months = || 1..=h.reports().len();
+        let raws = months().filter(|m| raw(&h, *m, region).injection > 0);
+        assert!(raws.count() <= 1, "{}", region.name());
+        for plant in 0..h.first().plants(region).len() {
+            let money = |m: &usize| plants(&h, *m, region)[plant].company.injection;
+            let foods = months().filter(|m| money(m) > 0);
+            assert!(foods.count() <= 1, "{} {plant}", region.name());
+        }
     }
 }
 
@@ -301,7 +311,7 @@ fn a_crisis_at_the_main_seller_heals() {
     check_stock("satıcı krizi", &h, LATE);
     for month in LATE..=STEPS as usize {
         for region in Region::ALL {
-            let money = food(&h, month, region).injection + raw(&h, month, region).injection;
+            let money = new_money(&h, month, region);
             assert_eq!(money, 0, "ay {month} {}", region.name());
         }
     }
@@ -337,17 +347,18 @@ fn region_order_does_not_change_trade() {
     for (a, b) in first.worlds().iter().zip(second.worlds()) {
         for region in Region::ALL {
             let same = swap(region);
-            assert_eq!(a.company(region), b.company(same));
+            assert_eq!(a.plants(region), b.plants(same));
             assert_eq!(a.raw_company(region), b.raw_company(same));
-            assert_eq!(a.materials(region), b.materials(same));
+            assert_eq!(a.shop(region), b.shop(same));
         }
     }
     for (a, b) in first.reports().iter().zip(second.reports()) {
         count += a.routes.len();
         assert_eq!(a.routes.len(), b.routes.len());
         for region in Region::ALL {
-            let (x, y) = (&a.regions[region.index()], &b.regions[swap(region).index()]);
-            assert_eq!(x.materials, y.materials);
+            let (i, j) = (region.index(), swap(region).index());
+            assert_eq!(a.plants[i], b.plants[j]);
+            assert_eq!(a.regions[i].exported, b.regions[j].exported);
         }
     }
     assert!(count > 0);

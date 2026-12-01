@@ -1,7 +1,8 @@
 //! Otomatik şirketler: toplum simülasyonunun üstünde çalışır.
 //!
-//! Her bölgede bir ham madde ve bir gıda şirketi gerçek işçiler çalıştırır,
-//! stok tutar, satar, maaş öder, kâr ettikçe büyür, zarar ettikçe küçülür.
+//! Her bölgede bir ham madde şirketi, bir ya da daha çok gıda tesisi gerçek
+//! işçiler çalıştırır, stok tutar, satar, maaş öder; kâr ettikçe büyür, zarar
+//! ettikçe küçülür. Aynı bölgedeki tesisler müşteri için yarışır.
 //!
 //! - **Deterministik:** rastgelelik yok, yalnız tam sayı aritmetiği var.
 //! - **Hesaplı:** mal, para, değer ve işçi her ay tam tutmazsa adım hata döner.
@@ -23,17 +24,20 @@ mod plan;
 mod report;
 mod rules;
 mod setup;
+mod shop;
 mod staff;
 mod trade;
 mod world;
 
-pub use company::{Company, Materials, Project};
+pub use company::{Company, Materials, Plant, Project};
 pub use error::CompanyError;
 pub use html::{Section, render_html};
 pub use pay::PayDecision;
 pub use plan::Decision;
-pub use report::{CompanyReport, History, MaterialsReport, MonthReport, RegionReport};
-pub use rules::{FoodRules, RawRules, TradeRules};
+pub use report::{
+    CompanyReport, History, MarketReport, MaterialsReport, MonthReport, PlantReport, RegionReport,
+};
+pub use rules::{FoodRules, MarketRules, PlantRules, RawRules, TradeRules};
 pub use setup::in_kurus;
 pub use trade::{Route, RouteKind, TradeReason};
 pub use world::{Simulation, World};

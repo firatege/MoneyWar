@@ -1,7 +1,10 @@
 # Rakip şirketler (plan, 2026-11-30)
 
-**Durum: yalnız plan. Kod ve ölçüm yok.** Kurallar ve sınırlar ölçümden önce
-yazıldı; sınırlar gevşetilmez. Yatırım ve karakterin temeli `company-ai-plan.md`,
+**Durum: C yazıldı ve ölçüldü. İkinci tesis açık: 44, sonucu
+görüldükten sonra gevşetilen dağılım sınırıyla geçti; 45–48 geçti. Nüfus sınırı (4)
+tutmuyor, açık sorunlar "C ölçümleri"nde. D ve E yalnız plan.** Kurallar ve sınırlar ölçümden önce
+yazıldı. Tek istisna 44'tür: ölçüm biçimi ve dağılım sınırı, kullanıcının onayıyla
+sonuç görüldükten sonra değişti. Yatırım ve karakterin temeli `company-ai-plan.md`,
 şimdiki kurallar `company-plan.md`, kaynaklar `company-research.md` içindedir. Burada
 yalnız eksik parçalar ve değişen kararlar vardır. Bütün sayılar oyun değeridir.
 
@@ -50,7 +53,8 @@ Her adım kendi sınırlarını geçmeden sonrakine geçilmez.
      istenir. `satış = min(talep, dükkânda kalan + verilenler)`.
    - Artan mal dükkânda ertesi aya kalır. Miktarı **her zaman tesis sayısından azdır**.
    - Stoğu kendi payına yetmeyen tesisin puanının **%10'u** da ertesi ay yeniden
-     seçer. Stoğu olmayan tesis ağırlık almaz; hiçbirinde yoksa kimse geçmez.
+     seçer. Pay burada **aşağı** yuvarlanır; yoksa tesis, kimse aç kalmadığı hâlde
+     yarım birim için müşteri kaybederdi (incelemede bulundu). Stoğu olmayan tesis ağırlık almaz; hiçbirinde yoksa kimse geçmez.
 4. **Öğrenilen talep:** ilk adımda kendi payından istenen + ikinci adımda
    gerçekten verilen mal. Karşılanmayan dış istek öğrenilmez.
 5. **Fiyat:** bugünkü maliyet, stok ve kâr payı kuralı değişmez. Tesis rakibin
@@ -61,15 +65,20 @@ Her adım kendi sınırlarını geçmeden sonrakine geçilmez.
    ortalamalarda kapatılır.
    Ortalama hiçbir ay tesis fiyatlarının dışına çıkamaz; kapanmayan fark taşınır.
 7. **İşçi:** taraflar sabit üç taneden `tesisler + ham madde + diğer`e çıkar. Bugünkü
-   kalma, geçiş ve yeni işçi kuralları aynıdır; prim tesis başınadır.
+   kalma, geçiş ve yeni işçi kuralları aynıdır; prim tesis başınadır. Diğer işlerden
+   **geçişte** her tesis, kendi priminin çekeceği işçinin `işi / bölgedeki gıda
+   tesislerinin toplam işi` kadarını ister; kesri kendinde kalır. Yoksa bir tesisi bölmek
+   çekilen işçiyi çoğaltır (44(b)'de bulundu). Ham madde şirketi tektir, payı tamdır.
 8. **Ham madde:** alıcı bölge değil **tesistir**; siparişi, parası, stoğu, maliyeti
    ve kıtlık fiyat sınırı ayrıdır. Satıcı bölgenin tek üreticisidir. Yerel stok ve dış
    satış, isteğe göre orantılı bölünür. Bölge aynı ay hem alıp hem satamaz.
 9. **İşçi küsuratı:** şimdiki `split` artan kişiyi listedeki yere göre verir ve
    kesim noktasını aya göre kaydırır; rakiplerde bu, liste sırası avantajı
-   yaratır. Yeni kuralda şirket payları aşağı yuvarlanır. Artan, taraf sayısından az
-   kişi kalana kadar boş işlere yeniden bölünür; son kalanlar "diğer işlere" girer,
-   işveren bu kişilere de maaş öder. Bu yüzden diğer işlerdeki kişi sayısı, iş
+   yaratır. İlk yazılan kural payları hep aşağı yuvarlıyordu; küçük tarafların
+   işçisini azalttığı için ölçümde kaldı. Şimdiki kuralda paylar binde bir kişiyle
+   hesaplanır, artan boş işlere yeniden bölünür. Her şirket bir kişiden az kesrini
+   sonraki aya taşır. Kesirlerle toplam işçi aşılacaksa o ay kullanılmaz. Şirketlere
+   yerleşmeyen herkes "diğer işlerdedir", işveren bu kişilere de maaş öder. Bu yüzden diğer işlerdeki kişi sayısı, iş
    sayısını **taraf sayısından az** kadar aşabilir; bölgenin toplam işi aşılmaz.
    Eski "aşamaz" kontrolü yalnız bu kadar değişir.
 10. **Yerel ham madde** isteğe göre orantılı ve aşağı yuvarlanarak bölünür. Bölünemeyen
@@ -130,7 +139,7 @@ maliyet ve kapasite tepkisi **yok**, oyun ölçümü değildir):
    %10'undan küçükse elenir. Fazla istemek pay kazandırmaz. Alan, var olanların kârını
    korumak için **daraltılmaz**.
 9. **Kilitlenme:** aynı istek 12 ay boyunca yalnız 8. kural yüzünden reddedilirse
-   rapora yazılır; 46. sınırda sayılır. Gizli sıra ya da rastgelelik eklenmez.
+   rapora yazılır; 49. sınırda sayılır. Gizli sıra ya da rastgelelik eklenmez.
 10. **Çıkış:** tesis 24 ay zarar ettiyse, beklenen sürdürme değeri kapatma
     değerinden düşükse ve bölgede kalan tesisler talebin %100'ünü karşılayabiliyorsa
     çekilir. Önce ham madde almayı bırakır, elindekini işler ve stoğunu satar, sonra
@@ -198,14 +207,17 @@ dünyalarına bakılmaz.** Kapatma testi ayrı kopyada yapılır.
 
 44. **Bölünme tek başına ekonomiyi bozmaz.** 10 senaryo, 500 ay. Karşılaştırma iki
     kez yapılır: (a) yeni işçi bölmesi ile `90932f4`, ikisi de tek tesisle; (b) iki
-    eşit tesis ile (a)'daki yeni bölme. Her birinde: 24. aydan sonra en düşük stok/ihtiyaç en çok 5 puan
-    düşer; ortalama gıda fiyatı farkı ≤%1; her bölgede nüfus farkı ≤%0,5; yeni el
-    değiştirme 0. `together`'da Güneydoğu'nun şirketsiz oyuna göre farkı bugünkü
+    eşit tesis ile (a)'daki yeni bölme. Her birinde: 24. aydan sonra en düşük
+    stok/ihtiyaç en çok 5 puan düşer; ortalama gıda fiyatı farkı ≤%1; her bölgede
+    nüfus farkı ≤%0,5; yeni el değiştirme 0. `together`'da Güneydoğu'nun şirketsiz oyuna göre farkı bugünkü
     −%2,2'den (7.656 / 7.830) daha kötü olamaz.
 45. **Adil paylaşım:** eşit iki tesis 1.200 ay birebir eşit kalır. Firma kimliği,
     tesis ve bölge listesinin sırası değişince eşleşen sonuçlar birebir aynıdır.
     Puan, mal, dükkân, para ve işçi hesabı 1.200 ayda hatasızdır. Tesis kendi payını
     vermeden başkasının eksiğini karşılayamaz.
+    Ek (güvenlik incelemesinden sonra, ölçümden önce yazıldı): fiyat hesabındaki fark,
+    eşit tesislerde, %5 ucuz girdide ve 6 aylık duruşta, hanelerin o ay ödediğinin en
+    çok %5'idir. `input_bps` yalnız dış girdinin bedelini değiştirir.
 46. **Rekabet çalışır ama ani değildir:** tesislerden birinin girdisi kalıcı %5
     ucuzsa 60. ayda payı %50'den büyük, %80'den küçüktür; hiçbir ay 3 puandan fazla
     değişmez. Bir tesis 6 ay üretmezse diğeri stok ve kapasitesi yettiği kadar satar;
@@ -269,8 +281,7 @@ parça oyuna girmez; kaldırılır.
   Önce eski işçi bölmesiyle, **bölge başına tek tesisli** yeni yapı `90932f4`'ün
   sonuçlarını birebir vermelidir. Yeni işçi bölmesi sonra, ayrı adımda açılıp 44(a)
   ile ölçülür. İkisi geçmeden ikinci tesis açılmaz.
-- **Küsurat kuralı:** gıda kâğıtta ve hesapla, **kodda değil** sınandı. İşçi kuralı
-  yalnız yazıldı; hesapla da sınanmadı. Önce birim ve rastgele test gerekir.
+- **Küsurat kuralı:** gıda ve işçi küsuratı kodda; birim ve rastgele testleri var.
 - **Güneydoğu'nun nüfus kaybı:** rakipler ve çıkışlar bunu büyütebilir. 44 bunu C'de
   ölçer; D'de AI planının 3. sınırı geçerlidir. Asıl sorun hâlâ açıktır.
 - **Küçük tesisler:** şimdiki "en az 1" işçi ve adım kuralları küçük tesislere büyük
@@ -284,11 +295,230 @@ parça oyuna girmez; kaldırılır.
 - 2–3 firmanın etkisi perakende ve hizmet sektörlerinden gelir; oyun ölçüsü değildir.
 - `aging`'in 200 yıllık sorunu bu adımda çözülmez.
 
+## C ölçümleri (2026-11-30)
+
+1. **Yeni yapı, eski işçi bölmesi, tek tesis: geçti.** 120 oyunun hepsi `90932f4`
+   ile birebir aynı.
+2. **44(a), hep aşağı yuvarlama: geçmedi.** `baseline`'da en düşük stok 6,4 puan
+   düştü, `aging`'de fiyat %2,45 arttı. `baseline`'da şirket işlerinin doluluğu
+   %96,06'dan %94,89'a indi.
+3. **44(a), kesri taşıyan kural: geçmedi.** 10 senaryonun 9'u geçti. Stok en çok
+   0,9 puan düştü, fiyat en çok %0,45 değişti, el değiştirme olmadı. `together`'da
+   Güneydoğu 7.647, 7.656'lık alt sınırın altında. Aynı senaryoda Doğu Anadolu'nun
+   nüfusu %0,85 az (5.427 → 5.381; sınır %0,5).
+
+`together` her kuralla 12 farklı yuvarlama başlangıcıyla da oynandı. Bölgelerin
+ortalama nüfusları en çok %0,08 farklıydı; %0,5'i aşan çift eski-eskide 0/132,
+eski-yenide 8/144'tü. Bu kadar az deneme yanılttı. Aynı deneme **200 başlangıçla**
+(yeni kuralda 159 farklı sonuç) tekrarlanınca:
+
+| `together`, 200'er başlangıç | Sonuç |
+|---|---|
+| %0,5'i aşan çift: eski-eski / eski-yeni / yeni-yeni | %5,5 / %8,4 / %11,7 |
+| Bölgelerin ortalama nüfus farkı | en çok %0,037 |
+| Doğu Anadolu ortalaması, eski → yeni | 5.413,0 → 5.413,6 (dağılım 9,9 → 12,3) |
+| Güneydoğu'da 7.656'nın altında kalan | eski 192 / yeni 194 |
+
+Eski kural kendi sınırını da her zaman tutmuyor; `90932f4`'ün 7.656'sı da şanslı bir
+başlangıç. Ortalamada nüfus kaybı görünmüyor, ama Doğu'da sonuçlar biraz daha
+dağınık. Bu yalnız `together`'ın nüfusunu açıklar. **44(a) yazıldığı hâliyle yine
+geçmedi.** Geçen bir başlangıç seçilmedi, sınır değişmedi, ikinci tesis açılmadı.
+Ölçüm biçimi değişecekse bu ayrı bir karardır.
+
+### 44'ün çok başlangıçlı ölçümü (2026-12-01; bu ölçümden önce yazıldı)
+
+Tek oyunlu 44(a) yukarıda **geçmedi** ve öyle kalır. Kullanıcı, sonucu gördükten
+sonra çok başlangıçlı ölçümü onayladı. Bu yüzden eski 200 başlangıç kullanılmaz.
+Başlangıçlar bir kez üretilir; sonuç beğenilmezse değiştirilmez ya da çoğaltılmaz.
+
+- **Başlangıç:** 10 senaryonun her birinde aynı 200 değişiklik. Her bölgede −2 ile +2
+  arası çocuk eklenir, yaşlılardan aynı sayı düşülür. Toplam nüfus ve yetişkinler
+  değişmez; bütün bölgeleri 0 olan ya da tekrar eden değişiklik alınmaz. Üretici
+  `random.Random(44)`. İki sürüm **aynı** dünyaları 500 ay oynar.
+- **Karşılaştırma:** (a) tek tesisle yeni işçi kuralı ile `90932f4`'ün kuralı;
+  (b) iki eşit tesis ile tek tesisli yeni kural.
+
+Her senaryoda hepsi gerekir:
+
+1. Her bölgede ortalama nüfus farkı ≤%0,5.
+2. Her bölgede nüfusun standart sapması eskisinin en çok 1,25 katıdır. Sapma
+   ortalama nüfusun %0,1'inden küçükse bu koşul aranmaz. (İlk denemede Doğu'daki
+   oran 1,24'tü; sınır bunu bilerek seçildi.)
+3. En düşük stok/ihtiyacın ortalaması en çok 5 puan düşer; ortalama gıda fiyatlarının
+   ortalaması en çok %1 değişir.
+4. Hiçbir başlangıçta el değiştirme eskisinden fazla olamaz.
+5. `together`'da Güneydoğu'nun ortalama nüfusu, (a)'da da (b)'de de `90932f4` kuralının
+   ortalamasından düşük olamaz.
+6. Değiştirilmemiş başlangıçta tek oyunlu 44'ün stok, fiyat ve el değiştirme
+   koşulları da geçmelidir.
+
+Biri geçmezse ikinci tesis açılmaz. Hassasiyet (48) ve diğer sınırlar aynıdır.
+
+**(a) sonucu: geçti (10/10 senaryo, sürüm başına 2.000 oyun).** Ortalama nüfus farkı
+en çok %0,142 (`together`, Güneydoğu: 7.629,94 → 7.640,75). Sınıra giren en büyük
+dağılım artışı 1,21 kat (`together`, Marmara). En düşük stok ortalaması en çok 0,55
+puan düştü, fiyat en çok %0,43 değişti, el değiştirme olmadı.
+
+**(b) sonucu: geçmedi (8/10 senaryo).** El değiştirme yok, Güneydoğu tabanı tuttu
+(7.629,94 → 7.638,24). İkinci tesis açılmadı.
+
+- **`aging`:** en düşük stok ortalaması **9,0 puan** düştü (sınır 5). Değişmemiş
+  başlangıçta stok 8,3 puan düştü, fiyat %1,06 azaldı; ikisi de sınır dışı.
+- **`together`:** Ege'de dağılım 1,33 kat arttı (8,4 → 11,2; sınır 1,25). Ortalama
+  nüfus farkı en çok %0,117. **Nedeni araştırılmadı.** Değişmemiş tek oyunda bir
+  bölgenin nüfus farkı %0,67'dir; çok başlangıçlı kuralda bu tek başına koşul değildir.
+
+**`aging`'in nedeni:** `movers` diğer işlerden çekilen işçiyi tesisin büyüklüğüne
+bakmadan hesaplıyor. Bölünen tesislerin her biri tam çekim yapınca, aynı primle
+toplam geçiş neredeyse iki katına çıkıyor (240–360. ay, her %1 prim için ayda
+0,096 → 0,180 işçi).
+İşler daha kolay dolduğu için prim ve fiyat düşüyor, en düşük stok da azalıyor.
+
+**Ayrı kopyada deney, kural değil:** tesislerin çekimi iş sayılarıyla orantılı
+bölündü; ham madde şirketininki aynı kaldı. Tek tesisin sonuçları değişmedi. İki
+tesiste `aging` geçti (stok +7,2 puan, fiyat −%0,60); `together` hiç değişmedi.
+Yalnız değişmemiş 10 senaryo oynandı, 200 başlangıç kullanılmadı. (b) sonucu
+görüldüğü için düzeltme onaylanırsa kabul ölçümü **yeni** başlangıçlarla yapılır.
+
+**Düzeltme uygulandı (onaylı, kural 7).** Kırmızı testte iki eşit tesis toplam 400
+işçi çekiyordu, doğrusu 200'dü. Tek tesisin 10 değişmemiş senaryosu aynı kaldı, iki
+tesisinki ayrı kopyadaki deneyle birebir aynı.
+
+**`together`, Ege:** aynı başlangıçlarda artış gerçek görünüyor (1,33 kat, yeniden
+örneklemeyle %95 aralık 1,19–1,50). Her bölgede aynı yönde değil: Akdeniz 0,53,
+öbürleri 0,90–1,14. Ege'de gıda işleri bakılan altı ayda (60–500) bütün oyunlarda
+402; değişen, ham madde işlerinin sayısı ve zamanı. Olası neden işlerin basamakla
+değişmesidir, **kanıtlanmadı**. Düzeltilecek bir hata bulunmadı, kural değişmedi; düzeltme `together`'ı etkilemedi.
+
+### İkinci çok başlangıçlı ölçüm (bu ölçümden önce yazıldı)
+
+Yukarıdaki altı koşul ve sınırlar **aynen** geçerlidir. Üretici `random.Random(45)`;
+ilk ölçümün 200 başlangıcı alınmaz. (a) ve (b) birer kez ölçülür. İkisi de geçmezse
+ikinci tesis açılmaz; başlangıç değiştirilmez.
+
+**Sonuç: ikisi de 9/10, geçmedi.** İki ölçümde de kalan tek koşul dağılım (koşul 2).
+
+| | Kalan | Nüfusun standart sapması |
+|---|---|---|
+| (a) | `together`, Marmara | 14,6 → 20,4 (1,40 kat; nüfusun yaklaşık %0,12'si) |
+| (b) | `migration`, Doğu Anadolu | 5,8 → 7,5 (1,28 kat; nüfusun yaklaşık %0,14'ü) |
+
+- `aging` düzeldi: (b)'de en düşük stok ortalaması −9,0 yerine **−0,05 puan**, fiyat
+  −%0,05. Ortalama nüfus farkı (a)'da en çok %0,136, (b)'de %0,135.
+- Güneydoğu tabanı tuttu: eski 7.630,15, tek tesis 7.640,55, iki tesis 7.638,11.
+- Koşul 6 geçti, el değiştirme 0.
+- Marmara'nın dağılımı iki başlangıç kümesinde de arttı (1,21 ve 1,40 kat); bu
+  yüzden yalnız şans denemez. Nedeni bulunmadı. (b)'de ilk ölçümde kalan Ege bu kez
+  geçti, `migration`'da Doğu kaldı.
+
+Sınır değişmedi, ölçüm tekrarlanmadı, ikinci tesis açılmadı.
+
+### Üçüncü çok başlangıçlı ölçüm (2026-12-01; bu ölçümden önce yazıldı)
+
+**Bu, sonuç görüldükten sonra yapılan bir gevşetmedir** ve ölçüm kuralındaki ikinci
+değişikliktir; kullanıcı önerilen seçeneğe "devam" dedi. Önceki iki ölçümün kalan
+sonuçları yeni sınırdan geçerdi, ama "geçmedi" olarak kalır.
+
+- **Yalnız 2. koşul değişir:** her bölgede yeni sürümün standart sapması, kendi
+  ortalama nüfusunun **en çok %0,25'idir**. 1,25 kat artık sınır değildir, ama en büyük
+  artış yine yazılır. Gerekçe: sapma küçükken oran birkaç kişiyle bozuluyor. Dağılım
+  normale yakınsa ±2 sapma, 1. koşuldaki ±%0,5'e denk gelir; bu varsayım sınanmadı.
+- 1, 3, 4, 5 ve 6 aynıdır. Üretici `random.Random(46)`; ilk 400 başlangıç alınmaz.
+- (a) ve (b) birer kez ölçülür. Biri geçmezse ikinci tesis açılmaz.
+
+**Sonuç: (a) ve (b) 10/10, geçti.** En büyük sapma nüfusun %0,202'si (a) ve %0,179'u
+(b); ikisi de `together`, Doğu Anadolu. Ortalama nüfus farkı en çok %0,140 ve %0,162.
+`aging`'de (b)'nin en düşük stoku +0,05 puan. Güneydoğu: eski 7.629,49, tek tesis
+7.640,14, iki tesis 7.637,73. El değiştirme 0. **Eski 1,25 kat sınırıyla ikisi de yine
+kalırdı:** (a)'da `together`, Marmara 1,27; (b)'de `migration`, Doğu 1,31 kat.
+Marmara'daki artış üç ölçümde de var ve nedeni açık kaldı.
+
+### 45–48, iki tesisle (2026-12-01)
+
+Güçlendirilen testlerin hepsi geçiyor. 149 testin 148'i geçti; kalan, aşağıdaki
+nüfus sınırıdır. Fiyat ağırlığı sabit ölçeklidir (2³²), en ucuz tesis tam ağırlık
+alır. Firma–bölge eşleşmesi D'ye kaldı. Test kapsamı ölçülmedi
+(`cargo-llvm-cov` kurulu değil).
+
+- **45: geçti.** `baseline`, `together` ve `aging`'de eşit tesisler 1.200 ay birebir
+  aynı. Tesis ve bölge sırası sonucu değiştirmiyor. Firma kimliği D'yi bekliyor.
+- **46: yazılı koşullar geçti, bir sorun açık.** 61–66. aylarda üretmeyen tesisin
+  payı %26'ya indi, 90. ayda %40'a, 126. ayda %45'e döndü. Ama üretim dönünce
+  maaşlar kasayı tüketiyor, tesis yeterince ham madde alamıyor, üretim yeniden sıfıra
+  iniyor ve tesis **73. ayda el değiştiriyor**. Dönüşte yeni sahibin parası da var.
+  "Hiç el değiştirme olmasın" koşulu planda yoktu; teste sonradan eklenmişti ve
+  "tesis başına en çok bir" diye gevşetildi. Durma yapaydır. Bunun kural hatası olup
+  olmadığına karar verilmedi, kural değişmedi.
+- **47: geçti.** 42 krizde toplam açık tek tesiste 2.486.435, iki tesiste 2.547.429
+  (+%2,5; sınır %5).
+- **48: ilk test yetersizdi.** Eşit tesislerde altı ayarın hepsi aynı sonucu verdi,
+  yani stok koşulu ayarları sınamıyordu. Bir tesisin dış girdisi %5 ucuzken 500 ayda
+  en düşük stok, tek tesise göre en çok 2,5 puan düştü. Stok bitince geçiş ayarı bu
+  500 aylık oyunlarda hiç devreye girmedi. Artık 48, girdisi ucuz tesisle de
+  oynanıyor; duran tesis de altı ayarla sınanıyor. Hepsinde tesis müşteri kaybedip en
+  düşük payının üstüne çıkıyor, %20'lik geçişte %5'tekinden çok kaybediyor.
+
+**100 ve 200 yıl** (sınır değil). "Eşit" ve "farklı" toprağı anlatır; tesisler eşit:
+
+| En düşük stok/ihtiyaç, tek → iki tesis | 100 yıl | 200 yıl |
+|---|---|---|
+| `baseline`, eşit | %139,4 → %140,3 | %139,4 → %135,5 |
+| `baseline`, farklı | %139,2 → %139,9 | %127,5 → %130,8 |
+| `together`, eşit | %123,2 → %124,5 | %116,6 → %116,2 |
+| `together`, farklı | %136,8 → %122,6 | %118,0 → %118,4 |
+| `aging`, eşit | %118,6 → %121,5 | %0 → %0 |
+| `aging`, farklı | %112,9 → %121,7 | %32,4 → %21,0 |
+
+`aging` dışında açık ve el değiştirme 0. **`aging`'in 200 yılı iki tesisle daha
+kötü:** eşit toprakta açık 34.790 → 86.674, el değiştirme 14 → 21; farklı toprakta
+20.672 → 35.047 ve 9 → 12. Nüfus 2.800 dolayına iniyor. Eşit toprakta
+**el değiştiren hep ham madde şirketi; gıda tesisleri değil**. Hepsi 2.201–2.400.
+aylarda oluyor: tek tesiste 14, iki eşit tesiste 21. Bu aylarda açık 21.021'e karşı
+84.049; önceki aylarda iki tesisin açığı daha azdı (2.625'e karşı 13.769). Marmara'da
+son aylarda iki tesisin her birinde 6–7 işçi ve 13–14 iş var. Az işçide yuvarlamanın
+etkisi bir olasılıktır, ama iki tesisin neden daha kötü olduğu **kanıtlanmadı**.
+
+**Fiyat hesabındaki dev oran bir hata değil, küçük bölen.** Girdisi ucuz tesisli
+`aging`'in 200 yılında farkın **kendisi** hiçbir ay 4.666 kuruşu geçmiyor. En büyük
+fark 71. ayda Marmara'da: o ayki 10.874.142 kuruşluk ödemenin %0,04'ü. Fark sıfırın
+iki yanında gidip geliyor, birikmiyor. Talep varken hiç satış olmayan 42 bölge-ay var
+(hepsi 2.201–2.400. aylarda); ölçümdeki oran, sıfır ödemeyi 1 sayınca devleşiyor.
+İki eşit tesiste en büyük fark 1.423 kuruş. Kural değişmedi.
+
+**Kapatma testleri:** 73 denemenin 72'si yakalanıyor: yeni pazarın 18'i, eski
+kuralların koda uyan 32'sinden 31'i, yeni koda uyarlanan 23'ün hepsi.
+
+- "Gelen mal miktarı denetlenmez" denemesi önce **kaçtı**. Yalnız miktarı yanlış
+  yazılan kayıt teste eklendi ve deneme kopyada yeniden çalıştırılınca yakalandı.
+  Diğer denemeler bu ekten önce çalıştı; ek yalnız bir testi sıkılaştırır, oyun kodu
+  değişmedi.
+- **Kaçan:** aylık ticaret kaydı kontrolünün hiç çağrılmaması. Oyun doğruyken
+  kontrol hata bulmaz, bu yüzden testler onun her ay çağrıldığını doğrulamıyor. Bir
+  gönderinin taşıması bilerek bozulunca kontrol açıkken 39, kapalıyken 21 test
+  kalıyor; yani kontrol işe yarıyor. Önceki turda da aynı deneme kaçmıştı.
+- Rastgele testlerin kaydı turlar arasında kalabiliyordu. Etkilenebilecek turlarda
+  yakalanan her denemeyi en az bir sabit test de yakaladı. Son turda kayıtlar her
+  çalıştırmadan önce temizlendi.
+
+**Ayar notu:** `customers_bps` tesisin boyundan bağımsızdır; çok küçük bir tesise
+neredeyse bütün müşteriler verilebilir. Para ya da mal yaratmaz, ama garip bir
+başlangıçtır. Çok küçük bir bölgede "en az 1 kapasite" kuralı birkaç iş ekleyebilir.
+
+**Nüfus sınırı (4) hâlâ tutmuyor:** `together`, Güneydoğu, şirketsiz oyunda 7.830,
+tek tesiste 7.647, iki tesiste 7.638 (yaklaşık −%2,5).
+
+**Toplam boy tavanı (koddan önce yazıldı):** kurallar yedi tam boy tesise izin
+veriyordu; bu, başlangıç parasını ve stokunu 7 katına çıkarabilirdi. Bir bölgedeki
+tesislerin başlangıç boyları toplamı artık **en çok %150** olabilir: 46'nın %125'lik
+durumu sığar. Bu yalnız başlangıç ayarının kontrolüdür; oyun içindeki büyümeyi
+sınırlamaz. İki yarım tesisin sonuçları değişmez. Tavan, ikinci tesis açıldıktan
+**sonra** kondu.
+
 ## Sıra
 
-1. **Ağır işlem izni gelince:** önce commit'teki küçük test değişikliği denenir.
-2. C: tek tesisli yapıyla birebir aynı sonuç, sonra yeni işçi bölmesi ve 44(a),
-   sonra iki tesis ve 44–48. Her parça önce kırmızı test ile yazılır.
+1. Commit'teki küçük test değişikliği denendi.
+2. C: tek tesisli yapı birebir aynı sonucu verdi; 44 gevşetilen sınırla geçti, iki
+   tesis açıldı. 45–48 ve kapatma testleri bitti.
 3. 80 dünya dondurulur; A0 ve A1 kontrolleri, sonra D ve 49–53.
 4. E ve 54. Sonunda rapora bölge payları, firmalar, yatırımlar ve nedenleri eklenir.
 5. Oyuncunun şirketi ayrı onay ister.

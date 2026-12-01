@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use moneywar_society::{History as SocietyHistory, Region};
 
 use crate::{
-    CompanyReport, History, MonthReport,
+    CompanyReport, History, MarketReport, MonthReport, PlantReport,
     chart::{Line, Unit, line_chart},
 };
 
@@ -34,8 +34,8 @@ pub fn render_html(sections: &[Section]) -> String {
 </head>
 <body>
 <header>
-<h1>Her bölgede iki şirket</h1>
-<p>Bir şirket ham madde üretir, diğeri onu gıdaya çevirip halka satar. Şirketler bölgedeki işçileri çalıştırır, stok tutar, maaş öder; kâr ederlerse büyür, zarar ederlerse küçülür. İşçi bulamayınca maaşı artırırlar. Ham madde başka bölgede taşımayla birlikte daha ucuzsa ya da yerelde yetmiyorsa oradan da alınır. Kararların hepsi otomatiktir.</p>
+<h1>Aynı müşteriler için yarışan şirketler</h1>
+<p>Bir şirket ham madde üretir, iki gıda tesisi onu gıdaya çevirip aynı halka satar. Ucuz olan tesis yavaşça müşteri kazanır, malı biten kaybeder. Şirketler bölgedeki işçileri çalıştırır, stok tutar, maaş öder; kâr ederlerse büyür, zarar ederlerse küçülür. İşçi bulamayınca maaşı artırırlar. Ham madde başka bölgede taşımayla birlikte daha ucuzsa ya da yerelde yetmiyorsa oradan da alınır. Kararların hepsi otomatiktir.</p>
 <p class="muted">Sayılar oyun değeridir, gerçek istatistik değildir. Grafiklerin üstüne gelince yaklaşık 25 örnek aydaki değerler görünür. Dikey eksenler sıfırdan başlamaz.</p>
 </header>
 <main>
@@ -49,7 +49,7 @@ pub fn render_html(sections: &[Section]) -> String {
 <li>Yalnız ham madde taşınır, gıda taşınmaz. Alınan mal aynı ayın sonunda gelir; taşıma ücreti sabittir.</li>
 <li>Yedi bölgenin de toprağı hazır kurallarda eşittir. Farklı toprak bölümündeki verimler denemedir, gerçek veri değildir.</li>
 <li>Dışarıdan alınan diğer girdi, taşıma, yapım ve kâr payı ödemeleri kayıtlıdır ama simülasyonun dışına gider. Ekonomi henüz kapalı değildir.</li>
-<li>Her bölgede her işten tek şirket vardır; fiyatın maliyete göre bir tavanı vardır.</li>
+<li>Her bölgede iki gıda tesisi müşteri için yarışır, ham maddeyi tek şirket üretir; fiyatın maliyete göre bir tavanı vardır.</li>
 </ul>
 </section>
 </main>
@@ -61,14 +61,14 @@ pub fn render_html(sections: &[Section]) -> String {
 }
 
 /// Ay başı stokunun gıda ihtiyacını karşılama oranı.
-fn coverage(report: &CompanyReport) -> u64 {
-    (report.opening_stock.saturating_mul(10_000))
-        .checked_div(report.needed)
+fn coverage(market: &MarketReport) -> u64 {
+    (market.available.saturating_mul(10_000))
+        .checked_div(market.needed)
         .unwrap_or(10_000)
 }
 
-fn foods(history: &History, region: Region) -> impl Iterator<Item = &CompanyReport> {
-    (history.reports().iter()).map(move |r| &r.food[region.index()])
+fn markets(history: &History, region: Region) -> impl Iterator<Item = &MarketReport> {
+    (history.reports().iter()).map(move |r| &r.regions[region.index()].market)
 }
 
 fn escape(text: &str) -> String {
@@ -91,14 +91,16 @@ fn render_section(section: &Section) -> String {
 }
 
 fn render_facts(history: &History) -> String {
-    let all = || (Region::ALL.into_iter()).flat_map(|region| foods(history, region));
+    let all = || (Region::ALL.into_iter()).flat_map(|region| markets(history, region));
     let stock = all().map(coverage).min().unwrap_or(0);
-    let short = all().filter(|r| r.opening_stock < r.needed).count();
-    let owners = |companies: fn(&MonthReport) -> &[CompanyReport]| {
-        let reports = history.reports().iter().flat_map(companies);
-        reports.filter(|r| r.injection > 0).count().to_string()
+    let short = all().filter(|r| r.available < r.needed).count();
+    let owners = |companies: &mut dyn Iterator<Item = &CompanyReport>| {
+        companies.filter(|r| r.injection > 0).count().to_string()
     };
-    let total = |value: fn(&CompanyReport) -> u64| all().map(value).sum::<u64>();
+    let reports = || history.reports().iter();
+    let mut plants = (reports().flat_map(|r| r.plants.iter().flatten())).map(|r| &r.company);
+    let mut raws = reports().flat_map(|r| &r.raw);
+    let total = |value: fn(&MarketReport) -> u64| all().map(value).sum::<u64>();
     let (demand, sold) = (total(|r| r.demand), total(|r| r.sold));
     let unmet = ((demand - sold).saturating_mul(10_000))
         .checked_div(demand)
@@ -108,8 +110,8 @@ fn render_facts(history: &History) -> String {
         ("En düşük stok / ihtiyaç", Unit::Percent.show(stock)),
         ("Stokun ihtiyaca yetmediği ay*", short.to_string()),
         ("Karşılanmayan gıda talebi", show_percent(unmet)),
-        ("Gıda şirketi el değiştirdi", owners(|r| &r.food)),
-        ("Ham madde şirketi el değiştirdi", owners(|r| &r.raw)),
+        ("Gıda tesisi el değiştirdi", owners(&mut plants)),
+        ("Ham madde şirketi el değiştirdi", owners(&mut raws)),
         (
             "Başka bölgeye giden ham madde",
             show_percent(traded(history)),
@@ -140,40 +142,76 @@ fn show_percent(bps: u64) -> String {
 
 type Chart = (&'static str, Unit, Vec<Line>);
 
+/// Bir bölgedeki tesislerin toplamı.
+fn sum(plants: &[PlantReport], value: fn(&PlantReport) -> u64) -> u64 {
+    plants.iter().map(value).sum()
+}
+
+fn mean(plants: &[PlantReport], value: fn(&PlantReport) -> u64) -> u64 {
+    let count = u64::try_from(plants.len()).unwrap_or(u64::MAX);
+    sum(plants, value).checked_div(count).unwrap_or(0)
+}
+
+/// Bölgedeki ilk tesisin müşteri payı.
+fn first_share(plants: &[PlantReport]) -> u64 {
+    let first = plants.first().map_or(0, |plant| plant.points);
+    let all = sum(plants, |plant| plant.points);
+    (first.saturating_mul(10_000)).checked_div(all).unwrap_or(0)
+}
+
 fn food_charts(history: &History, region: Region) -> Vec<Chart> {
-    let line = |name, class, value: fn(&CompanyReport) -> u64| Line {
+    let i = region.index();
+    let line = |name, class, value: fn(&[PlantReport]) -> u64| Line {
         name,
         class,
-        values: foods(history, region).map(value).collect(),
+        values: (history.reports().iter())
+            .map(|r| value(&r.plants[i]))
+            .collect(),
     };
-    vec![
+    let market = |name, class, value: fn(&MarketReport) -> u64| Line {
+        name,
+        class,
+        values: markets(history, region).map(value).collect(),
+    };
+    let mut charts = vec![
         (
-            "Gıda şirketinin işleri",
+            "Gıda tesislerinin işleri",
             Unit::Count,
             vec![
-                line("Açılan iş", "a", |r| r.jobs),
-                line("Çalışan", "b", |r| r.staff),
+                line("Açılan iş", "a", |plants| {
+                    sum(plants, |r| r.company.jobs)
+                }),
+                line("Çalışan", "b", |plants| sum(plants, |r| r.company.staff)),
             ],
         ),
         (
             "Ay başı gıda stoğu / ihtiyaç",
             Unit::Percent,
-            vec![line("Stok", "a", coverage)],
+            vec![market("Stok", "a", coverage)],
         ),
         (
             "Gıdanın birimi (lira)",
             Unit::Money,
             vec![
-                line("Fiyat", "a", |r| r.price),
-                line("Maliyet", "b", |r| r.unit_cost),
+                market("Ortalama fiyat", "a", |r| r.price),
+                line("Ortalama maliyet", "b", |plants| {
+                    mean(plants, |r| r.company.unit_cost)
+                }),
             ],
         ),
         (
-            "Gıda şirketinde fazla maaş",
+            "Gıda tesislerinde ortalama fazla maaş",
             Unit::Percent,
-            vec![line("Fazla maaş", "a", |r| u64::from(r.premium_bps))],
+            vec![line("Fazla maaş", "a", |plants| {
+                mean(plants, |r| r.company.premium_bps.into())
+            })],
         ),
-    ]
+    ];
+    if history.first().plants(region).len() > 1 {
+        let shares = vec![line("1. tesis", "a", first_share)];
+        charts.push(("1. tesisin müşteri payı", Unit::Percent, shares));
+    }
+    charts
 }
 
 fn material_charts(history: &History, region: Region) -> Vec<Chart> {
@@ -189,8 +227,8 @@ fn material_charts(history: &History, region: Region) -> Vec<Chart> {
             Unit::Count,
             vec![
                 line("Üreticide", "a", |r, i| r.raw[i].opening_stock),
-                line("Gıda şirketinde", "b", |r, i| {
-                    r.regions[i].materials.opening
+                line("Gıda tesislerinde", "b", |r, i| {
+                    sum(&r.plants[i], |r| r.materials.opening)
                 }),
             ],
         ),
@@ -198,8 +236,10 @@ fn material_charts(history: &History, region: Region) -> Vec<Chart> {
             "Bölgeler arası ham madde",
             Unit::Count,
             vec![
-                line("Alınan", "a", |r, i| r.regions[i].materials.imported),
-                line("Satılan", "b", |r, i| r.regions[i].materials.exported),
+                line("Alınan", "a", |r, i| {
+                    sum(&r.plants[i], |r| r.materials.imported)
+                }),
+                line("Satılan", "b", |r, i| r.regions[i].exported),
             ],
         ),
     ]
@@ -240,33 +280,50 @@ fn render_legend(lines: &[Line]) -> String {
     })
 }
 
-/// Son ay; toplum değerleri "şirketli / şirketsiz" olarak yazılır.
+/// Son ay; toplum değerleri "şirketli / şirketsiz" olarak yazılır. Kararlar
+/// her tesis için ayrı satırdadır.
 fn render_table(section: &Section) -> String {
+    let rows = (section.regions.iter())
+        .flat_map(|region| render_rows(section, *region))
+        .collect::<String>();
+    format!(
+        r#"<div class="scroll" tabindex="0" role="region" aria-label="Son ay: {title}"><table>
+<caption>Son ay. Nüfus, işsizlik ve refah: şirketli / gıdanın senaryodan geldiği şirketsiz oyun. Her satır bir gıda tesisidir; bölgenin ve ham madde şirketinin sayıları her tesiste aynıdır. Kasa, o ay ödenen maaşın kaç katı olduğudur.</caption>
+<thead><tr><th scope="col">Bölge ve tesis</th><th scope="col">Nüfus</th><th scope="col">İşsizlik %</th><th scope="col">Refah (0–100)</th><th scope="col">Gıda: çalışan / iş</th><th scope="col">Ham madde: çalışan / iş</th><th scope="col">Kasa</th><th scope="col">Kadro kararı</th><th scope="col">Fazla maaş</th><th scope="col">Maaş kararı</th><th scope="col">Dışarıdan ham madde</th></tr></thead>
+<tbody>{rows}</tbody></table></div>"#,
+        title = escape(section.title),
+    )
+}
+
+fn render_rows(section: &Section, region: Region) -> Vec<String> {
     let (with, without) = (section.history.last().society(), section.control.last());
-    let rows = section.regions.iter().fold(String::new(), |mut html, region| {
-        let region = *region;
-        let Some(month) = section.history.reports().last() else {
-            return html;
-        };
-        let i = region.index();
-        let (r, raw) = (&month.food[i], &month.raw[i]);
-        let percent = |value: u64| format!("{},{:02}", value / 100, value % 100);
-        let people = |s: &moneywar_society::State| s.region(region).total();
-        let jobless = |s: &moneywar_society::State| percent(s.labor(region).unemployment_bps());
-        let wellbeing = |s: &moneywar_society::State| percent(u64::from(s.wellbeing(region)));
+    let Some(month) = section.history.reports().last() else {
+        return Vec::new();
+    };
+    let i = region.index();
+    let raw = &month.raw[i];
+    let percent = |value: u64| format!("{},{:02}", value / 100, value % 100);
+    let people = |s: &moneywar_society::State| s.region(region).total();
+    let jobless = |s: &moneywar_society::State| percent(s.labor(region).unemployment_bps());
+    let wellbeing = |s: &moneywar_society::State| percent(u64::from(s.wellbeing(region)));
+    let society = format!(
+        "<td>{} / {}</td><td>{} / {}</td><td>{} / {}</td>",
+        people(with),
+        people(without),
+        jobless(with),
+        jobless(without),
+        wellbeing(with),
+        wellbeing(without),
+    );
+    let row = |(number, plant): (usize, &PlantReport)| {
+        let r = &plant.company;
         let cash = (r.closing_cash.saturating_mul(10))
             .checked_div(r.wages)
             .map_or_else(|| "–".to_owned(), |c| format!("{},{} ay", c / 10, c % 10));
-        let _ = write!(
-            html,
-            r#"<tr><th scope="row">{}</th><td>{} / {}</td><td>{} / {}</td><td>{} / {}</td><td>{} / {}</td><td>{} / {}</td><td>{cash}</td><td>{}</td><td>%{}</td><td>{}</td><td>{}</td></tr>"#,
+        format!(
+            r#"<tr><th scope="row">{} {}</th>{society}<td>{} / {}</td><td>{} / {}</td><td>{cash}</td><td>{}</td><td>%{}</td><td>{}</td><td>{}</td></tr>"#,
             region.name(),
-            people(with),
-            people(without),
-            jobless(with),
-            jobless(without),
-            wellbeing(with),
-            wellbeing(without),
+            number + 1,
             r.staff,
             r.jobs,
             raw.staff,
@@ -274,17 +331,10 @@ fn render_table(section: &Section) -> String {
             r.decision.name(),
             percent(u64::from(r.premium_bps)),
             r.pay_decision.name(),
-            month.regions[i].materials.reason.name(),
-        );
-        html
-    });
-    format!(
-        r#"<div class="scroll" tabindex="0" role="region" aria-label="Son ay: {title}"><table>
-<caption>Son ay. Nüfus, işsizlik ve refah: şirketli / gıdanın senaryodan geldiği şirketsiz oyun. Kasa, kadro ve maaş sütunları gıda şirketinindir; kasa, o ay ödenen maaşın kaç katı olduğudur.</caption>
-<thead><tr><th scope="col">Bölge</th><th scope="col">Nüfus</th><th scope="col">İşsizlik %</th><th scope="col">Refah (0–100)</th><th scope="col">Gıda: çalışan / iş</th><th scope="col">Ham madde: çalışan / iş</th><th scope="col">Kasa</th><th scope="col">Kadro kararı</th><th scope="col">Fazla maaş</th><th scope="col">Maaş kararı</th><th scope="col">Dışarıdan ham madde</th></tr></thead>
-<tbody>{rows}</tbody></table></div>"#,
-        title = escape(section.title),
-    )
+            plant.materials.reason.name(),
+        )
+    };
+    month.plants[i].iter().enumerate().map(row).collect()
 }
 
 #[cfg(test)]

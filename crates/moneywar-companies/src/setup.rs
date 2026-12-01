@@ -6,9 +6,11 @@ use moneywar_society::{
 
 use crate::{
     Company, CompanyError, FoodRules, Materials,
-    company::{Local, PROFIT_MONTHS, Streaks, fill_rate, jobs_for, normal_price, unit_cost},
-    math::{BPS, add, mul, ratio, share, split},
+    company::{Local, PROFIT_MONTHS, Plant, Streaks, fill_rate, jobs_for, normal_price, unit_cost},
+    math::{BPS, add, mul, portions, ratio, share},
     month::Opening,
+    rules::PlantRules,
+    shop::ALL_POINTS,
 };
 
 const KURUS: u64 = 100;
@@ -102,8 +104,9 @@ pub(crate) struct Conditions {
     pub has_materials: bool,
     /// Ham maddenin yerel fiyatı; ham madde şirketinde sıfır.
     pub material_price: u64,
-    /// Yeni sahip şirketi çalıştırabilir mi? Gıda için bölgede en az yarım
-    /// aylık ham madde, ham madde için hasat gerekir.
+    /// Yeni sahip şirketi çalıştırabilir mi? Gıda için yarım aylık ham madde
+    /// gerekir: elindeki ve yerel stoktan beklenen talebe göre payı. Ham madde
+    /// için hasat gerekir.
     pub can_restart: bool,
 }
 
@@ -128,15 +131,23 @@ pub(crate) fn start_local(
     let (raw, raw_cost) = found(demand, wage, rules.raw.input_cost, fill, &rules.raw)?;
     let input_cost = add(rules.food.input_cost, raw.price)?;
     let (food, food_cost) = found(demand, wage, input_cost, fill, &rules.food)?;
-    let other_posts = (general_posts.checked_sub(add(food.jobs, raw.jobs)?))
+    let plants = (rules.food.market.plants.iter())
+        .map(|plant| open_plant(&food, &raw, demand, plant, &rules.food))
+        .collect::<Result<Vec<_>, _>>()?;
+    let jobs = plants.iter().map(|plant| plant.company.jobs);
+    let jobs: Vec<u64> = jobs.chain([raw.jobs]).collect();
+    let other_posts = (jobs.iter())
+        .try_fold(0, |sum, jobs| add(sum, *jobs))
+        .map(|jobs| general_posts.checked_sub(jobs))?
         .ok_or_else(|| error("şirketlerin işleri genel işlerden fazla"))?;
     let essentials_rest = (economy.essentials_cost.checked_sub(food.price))
         .ok_or_else(|| error("gıda fiyatı temel ihtiyaçlardan pahalı"))?;
     if food.price == 0 {
         return Err(error("gıda fiyatı sıfır olamaz"));
     }
-    let staff = split(workers, [food.jobs, raw.jobs, other_posts], 0)?;
-    let local = open_local(&food, &raw, staff, demand, &rules.food)?;
+    let sides: Vec<u64> = jobs.into_iter().chain([other_posts]).collect();
+    let staff = portions(workers, &sides)?;
+    let local = open_local(plants, &raw, &staff, &rules.food)?;
     let place = mul(wage, u64::from(rules.food.place_cost_wages))?;
     let setup = Setup {
         general_posts,
@@ -157,29 +168,68 @@ pub(crate) fn start_local(
     Ok((setup, local))
 }
 
-/// İşçileri ve ilk ham maddesiyle bölgenin iki şirketi. Ayın kullanımından
-/// sonra tam istenen ham madde yedeği kalır.
-fn open_local(
-    food: &Company,
+/// `whole`, bölgenin bütün talebine yeten tesistir. Her sayı tesisin
+/// büyüklüğüne göre aşağı yuvarlanır; yoksa tesisler birlikte ondan büyük olurdu.
+/// Ayın kullanımından sonra tam istenen ham madde yedeği kalır.
+fn open_plant(
+    whole: &Company,
     raw: &Company,
-    staff: [u64; 3],
     demand: u64,
+    plant: &PlantRules,
+    rules: &FoodRules,
+) -> Result<Plant, CompanyError> {
+    let part = |value| share(value, plant.size_bps);
+    let materials = add(demand, share(demand, rules.raw.spare_bps)?)?;
+    Ok(Plant {
+        company: Company {
+            cash: part(whole.cash)?,
+            stock: part(whole.stock)?,
+            jobs: part(whole.jobs)?,
+            capacity: part(whole.capacity)?.max(1),
+            expected_demand: part(whole.expected_demand)?,
+            ..whole.clone()
+        },
+        materials: Materials {
+            stock: part(materials)?,
+            cost: raw.price,
+        },
+        points: 0,
+        input_bps: plant.input_bps,
+        was_short: false,
+    })
+}
+
+/// Bölgenin işçileri ve müşterileri paylaştırılmış ilk hâli.
+fn open_local(
+    plants: Vec<Plant>,
+    raw: &Company,
+    staff: &[u64],
     rules: &FoodRules,
 ) -> Result<Local, CompanyError> {
-    let materials = Materials {
-        stock: add(demand, share(demand, rules.raw.spare_bps)?)?,
-        cost: raw.price,
-    };
+    let customers = || (rules.market.plants.iter()).map(|p| u64::from(p.customers_bps));
+    let all = customers().sum();
+    let raw_staff = staff[plants.len()];
+    let plants = (plants.into_iter().zip(customers()).zip(staff))
+        .map(|((plant, customers), staff)| {
+            let company = Company {
+                staff: *staff,
+                ..plant.company
+            };
+            Ok(Plant {
+                company,
+                points: ratio(ALL_POINTS, customers, all)?,
+                ..plant
+            })
+        })
+        .collect::<Result<_, CompanyError>>()?;
     Ok(Local {
-        food: Company {
-            staff: staff[0],
-            ..food.clone()
-        },
+        plants,
         raw: Company {
-            staff: staff[1],
+            staff: raw_staff,
             ..raw.clone()
         },
-        materials,
+        shop: 0,
+        price_balance: 0,
         pay_balance: 0,
     })
 }
@@ -208,6 +258,7 @@ fn found(
         expected_fill_bps: fill_bps,
         premium_bps: 0,
         move_carry: 0,
+        staff_part: 0,
         streaks: Streaks::default(),
         profits: [0; PROFIT_MONTHS],
         last_takeover: None,
@@ -216,7 +267,8 @@ fn found(
 }
 
 impl Setup {
-    /// Bölgenin ve iki şirketin koşulları. `calm`, aynı ayın olaysız
+    /// Bölgenin, tesislerin ve ham madde şirketinin koşulları. `price`,
+    /// hanelerin ödediği ortalama gıda fiyatıdır. `calm`, aynı ayın olaysız
     /// girdisidir; yalnız hasadı ölçmek için gerekir. Hasat yalnız ham maddeyi
     /// etkiler. Fiyat olayları, gıda dışı sepeti ve dış girdileri değiştirir.
     /// Şirketlerin maaş primi sonra eklenir.
@@ -224,14 +276,13 @@ impl Setup {
         &self,
         input: &RegionInput,
         calm: &RegionInput,
-        local: &Local,
+        (local, price): (&Local, u64),
         rules: &Rulebook,
-    ) -> Result<(Shared, [Conditions; 2]), CompanyError> {
+    ) -> Result<(Shared, Vec<Conditions>, Conditions), CompanyError> {
         let economy = &input.economy;
         let index = |value| ratio(value, economy.basket, self.basket);
         let posts = economy.posts[GENERAL];
         let wage = economy.wages[GENERAL];
-        let price = local.food.price;
         let shared = Shared {
             other_posts: match self.general_posts {
                 0 => posts,
@@ -246,29 +297,53 @@ impl Setup {
             (_, 0) => full,
             (now, normal) => ratio(now, full, normal)?,
         };
-        let outside = [index(rules.food.input_cost)?, index(rules.raw.input_cost)?];
-        let supply = add(local.materials.stock, local.raw.stock)?;
-        let food = Conditions {
+        let outside_cost = index(rules.raw.input_cost)?;
+        let raw = Conditions {
             wage,
             other_wage: wage,
-            input_cost: add(outside[0], local.materials.cost)?,
-            outside_cost: outside[0],
-            harvest_bps: full,
-            has_materials: local.materials.stock >= local.food.expected_demand,
-            material_price: local.raw.price,
-            can_restart: supply >= local.food.expected_demand / 2,
-        };
-        let raw = Conditions {
-            input_cost: outside[1],
-            outside_cost: outside[1],
+            input_cost: outside_cost,
+            outside_cost,
             harvest_bps,
             has_materials: true,
             material_price: 0,
             can_restart: harvest_bps > 0,
-            ..food
         };
-        Ok((shared, [food, raw]))
+        let outside_cost = index(rules.food.input_cost)?;
+        let all = (local.plants.iter())
+            .try_fold(0, |sum, plant| add(sum, plant.company.expected_demand))?;
+        let plants = (local.plants.iter())
+            .map(|plant| plant_conditions(plant, (outside_cost, wage), &local.raw, all))
+            .collect::<Result<_, _>>()?;
+        Ok((shared, plants, raw))
     }
+}
+
+/// `expected`, bölgedeki tesislerin beklediği toplam taleptir.
+fn plant_conditions(
+    plant: &Plant,
+    (outside_cost, wage): (u64, u64),
+    raw: &Company,
+    expected: u64,
+) -> Result<Conditions, CompanyError> {
+    let Plant {
+        company, materials, ..
+    } = plant;
+    let demand = company.expected_demand;
+    let local = match expected {
+        0 => raw.stock,
+        all => ratio(raw.stock, demand, all)?,
+    };
+    let outside_cost = share(outside_cost, plant.input_bps)?;
+    Ok(Conditions {
+        wage,
+        other_wage: wage,
+        input_cost: add(outside_cost, materials.cost)?,
+        outside_cost,
+        harvest_bps: BPS.into(),
+        has_materials: materials.stock >= demand,
+        material_price: raw.price,
+        can_restart: add(materials.stock, local)? >= demand / 2,
+    })
 }
 
 /// Toplumun bu ayki girdisi: gıdayı, genel işlerin bir kısmını, ortalama maaşı
@@ -279,13 +354,15 @@ pub(crate) fn connect(
 ) -> Result<MonthInput, CompanyError> {
     let mut result = input.clone();
     for (region, opening) in result.regions.iter_mut().zip(openings) {
-        let (shared, food) = (&opening.shared, &opening.food);
-        let jobs = add(food.plan.jobs, opening.raw.plan.jobs)?;
+        let shared = &opening.shared;
+        let jobs = (opening.plants.iter()).try_fold(opening.raw.plan.jobs, |sum, plant| {
+            add(sum, plant.desk.plan.jobs)
+        })?;
         region.economy.posts[GENERAL] = add(shared.other_posts, jobs)?;
         region.economy.wages[GENERAL] = opening.average_wage;
         region.economy.basket = shared.basket;
         region.economy.essentials_cost = shared.essentials;
-        region.living.supplies[FOOD] = food.company.stock.min(MAX_REGION_POPULATION);
+        region.living.supplies[FOOD] = opening.food.min(MAX_REGION_POPULATION);
     }
     Ok(result)
 }

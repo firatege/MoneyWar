@@ -8,6 +8,15 @@
     "speed_bps": 2500
   },
   "land_bps": [10000, 10000, 10000, 10000, 10000, 10000, 10000],
+  "market": {
+    "plants": [
+      { "size_bps": 5000, "customers_bps": 5000, "input_bps": 10000 },
+      { "size_bps": 5000, "customers_bps": 5000, "input_bps": 10000 }
+    ],
+    "choose_bps": 200,
+    "short_bps": 1000,
+    "price_power": 8
+  },
   "trade": {
     "neighbors": [
       ["marmara", "ege"],

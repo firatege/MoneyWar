@@ -7,7 +7,7 @@ use moneywar_society::{
 use serde::Serialize;
 
 use crate::{
-    Company, CompanyError, FoodRules, History, Materials, MonthReport, Route, TradeRules, books,
+    Company, CompanyError, FoodRules, History, MonthReport, Plant, Route, TradeRules, books,
     company::Local,
     market,
     math::add,
@@ -31,18 +31,23 @@ impl World {
         &self.society
     }
 
-    /// Gıda şirketi.
-    pub fn company(&self, region: Region) -> &Company {
-        &self.locals[region.index()].food
+    /// Gıda tesisleri.
+    pub fn plants(&self, region: Region) -> &[Plant] {
+        &self.locals[region.index()].plants
     }
 
     pub fn raw_company(&self, region: Region) -> &Company {
         &self.locals[region.index()].raw
     }
 
-    /// Gıda şirketinin elindeki ham madde.
-    pub fn materials(&self, region: Region) -> &Materials {
-        &self.locals[region.index()].materials
+    /// Dükkânda kalan gıda.
+    pub fn shop(&self, region: Region) -> u64 {
+        self.locals[region.index()].shop
+    }
+
+    /// Fiyat hesabı: hanelerin ödediği − tesislere ödenen.
+    pub fn price_balance(&self, region: Region) -> i64 {
+        self.locals[region.index()].price_balance
     }
 
     /// Maaş hesabı: hanelere ödenen − bütün işverenlerin borcu.
@@ -176,7 +181,7 @@ impl Simulation {
         books::check_trade(&sellers, &closings, &routes, &self.freights, month)?;
         let report = MonthReport {
             society: report,
-            food: closings.each_ref().map(|c| c.food.clone()),
+            plants: closings.each_ref().map(|c| c.plants.clone()),
             raw: closings.each_ref().map(|c| c.raw.clone()),
             regions: closings.map(|c| c.region),
             routes,
@@ -224,7 +229,7 @@ fn count_workers(
     let before = general_workers(&world.society, region);
     let after = general_workers(society, region);
     Workers::new(
-        [local.food.staff, local.raw.staff],
+        &local.staff(),
         (before.0, after.0),
         (before.1, after.1),
         report.labor[region.index()].hires[GENERAL],
@@ -266,10 +271,103 @@ mod tests {
             .run(300)
             .unwrap();
         let carries: Vec<u64> = (history.worlds().iter())
-            .map(|w| w.company(Region::Ege).move_carry)
+            .map(|w| w.plants(Region::Ege)[0].company.move_carry)
             .collect();
         assert!(carries.iter().any(|carry| *carry > 0));
         assert!(carries.iter().all(|carry| *carry < 100_000_000));
+    }
+
+    /// Dünyayı ilerletir; `is_stopped` olan aylarda ilk tesisin ham maddesi
+    /// maliyetine geri verilir, yani üretemez.
+    fn play_with_stop(
+        months: u32,
+        change: impl Fn(&mut FoodRules),
+        is_stopped: impl Fn(u32) -> bool,
+    ) -> Vec<(World, MonthReport)> {
+        let json = include_str!("../../moneywar-society/scenarios/baseline.json");
+        let plant = crate::PlantRules {
+            size_bps: 5_000,
+            customers_bps: 5_000,
+            input_bps: 10_000,
+        };
+        let mut rules = FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap();
+        rules.market.plants = vec![plant; 2];
+        change(&mut rules);
+        let game = Simulation::new(&Scenario::from_json(json).unwrap(), &rules).unwrap();
+        let mut world = game.start();
+        (1..=months)
+            .map(|month| {
+                let plant = &mut world.locals[Region::Ege.index()].plants[0];
+                if is_stopped(month) {
+                    plant.company.cash += plant.materials.stock * plant.materials.cost;
+                    plant.materials.stock = 0;
+                }
+                let (next, report) = game.step(&world).unwrap();
+                world = next;
+                (world.clone(), report)
+            })
+            .collect()
+    }
+
+    /// Sınır 46: duran tesisin müşterileri diğerine geçer. Diğeri stoğu yettikçe
+    /// satar; üretim dönünce müşterilerin payı 60 ay içinde %40–60'a döner.
+    #[test]
+    fn customers_come_back_after_a_plant_stops_for_six_months() {
+        const STOP: std::ops::RangeInclusive<u32> = 61..=66;
+        let history = play_with_stop(126, |_| (), |month| STOP.contains(&month));
+        let i = Region::Ege.index();
+        let share = |month: usize| {
+            let plants = &history[month - 1].1.plants[i];
+            plants[0].points * 100 / (plants[0].points + plants[1].points)
+        };
+        let mut sold_out = 0;
+        for (month, (_, report)) in (1..).zip(&history) {
+            let (market, plants) = (&report.regions[i].market, &report.plants[i]);
+            if STOP.contains(&month) {
+                assert_eq!(plants[0].company.produced, 0, "ay {month}");
+            }
+            if market.sold < market.demand {
+                sold_out += 1;
+                let other = &plants[1].company;
+                assert_eq!(other.sold, other.opening_stock, "ay {month}");
+            }
+            let balance = market.balance.unsigned_abs();
+            assert!(balance * 20 <= market.paid, "ay {month}: {balance}");
+        }
+        // Duran tesis toparlanırken batabilir; ama aynı tesis iki kez batmaz.
+        for plant in 0..2 {
+            let reports = history.iter().map(|(_, r)| &r.plants[i][plant].company);
+            assert!(reports.filter(|c| c.injection > 0).count() <= 1, "{plant}");
+        }
+        let lowest = (61..=126).map(share).min().unwrap();
+        assert!(sold_out > 0 && lowest < 35, "{sold_out} {lowest}");
+        assert!((40..=60).contains(&share(126)), "{}", share(126));
+    }
+
+    /// Sınır 48: ayarlar yarıya inse de iki katına çıksa da duran tesis müşteri
+    /// kaybeder, sonra geri kazanır. Stok bitince geçiş gerçekten işe yarar.
+    #[test]
+    fn customers_leave_and_return_for_all_market_settings() {
+        type Change = fn(&mut FoodRules);
+        let shares = |change: Change| {
+            let history = play_with_stop(126, change, |month| (61..=66).contains(&month));
+            let share = |month: usize| {
+                let plants = &history[month - 1].1.plants[Region::Ege.index()];
+                plants[0].points / ((plants[0].points + plants[1].points) / 10_000)
+            };
+            let lowest = (61..=126).map(share).min().unwrap();
+            assert!(lowest < 5_000 && share(126) > lowest, "{lowest}");
+            lowest
+        };
+        shares(|r| r.market.choose_bps = 100);
+        shares(|r| r.market.choose_bps = 400);
+        shares(|r| r.market.price_power = 4);
+        shares(|r| r.market.price_power = 16);
+        let (slow, fast) = (
+            shares(|r| r.market.short_bps = 500),
+            shares(|r| r.market.short_bps = 2_000),
+        );
+        assert!(fast < slow, "{fast} {slow}");
     }
 
     /// Zarar eden aylar sayılır, kârlı ay sayacı sıfırlar.
@@ -286,10 +384,10 @@ mod tests {
         let history = Simulation::new(&scenario, &rules).unwrap().run(30).unwrap();
 
         let worlds = history.worlds();
-        let streaks = |month: usize| worlds[month].company(Region::Ege).streaks.loss;
+        let streaks = |month: usize| worlds[month].plants(Region::Ege)[0].company.streaks.loss;
         let mut longest = 0;
         for (i, report) in history.reports().iter().enumerate() {
-            let is_loss = report.food[Region::Ege.index()].profit < 0;
+            let is_loss = report.plants[Region::Ege.index()][0].company.profit < 0;
             let expected = if is_loss { streaks(i) + 1 } else { 0 };
             assert_eq!(streaks(i + 1), expected, "ay {}", i + 1);
             longest = longest.max(expected);

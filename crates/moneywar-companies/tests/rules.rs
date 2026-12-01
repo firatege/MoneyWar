@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{check_books, closed, food, play, raw, rules, scenario, shared};
+use common::{check_books, closed, food, plants, play, raw, rules, scenario, shared, with_plants};
 use moneywar_companies::{
     CompanyError, CompanyReport, Decision, FoodRules, RawRules, Simulation, TradeRules, in_kurus,
 };
@@ -16,20 +16,24 @@ fn company_jobs_replace_general_jobs_and_prices_start_unchanged() {
         let world = Simulation::new(&s, &rules()).unwrap().start();
         let h = play(&s, &rules(), 1);
         for region in Region::ALL {
-            let (c, r) = (world.company(region), food(&h, 1, region));
+            let mut food_jobs = 0;
+            for (plant, r) in world.plants(region).iter().zip(plants(&h, 1, region)) {
+                let (c, r) = (&plant.company, &r.company);
+                assert!(c.jobs > 0 && c.staff <= c.jobs, "{name}");
+                // İlk kadro kararı beklediği için iş sayısı ilk ay değişmez.
+                assert_eq!(r.jobs, c.jobs, "{name}");
+                assert_eq!(r.opening_stock, c.stock, "{name}");
+                food_jobs += r.jobs;
+            }
             let economy = &s.input(1).regions[region.index()].economy;
             let total = economy.posts[Job::General as usize];
-            assert!(c.jobs > 0 && c.staff <= c.jobs, "{name}");
-            // İlk kadro kararı beklediği için iş sayısı ilk ay değişmez.
-            assert_eq!(r.jobs, c.jobs, "{name}");
             let (other, all) = (raw(&h, 1, region), shared(&h, 1, region));
             assert!(other.jobs > 0 && other.staff <= other.jobs, "{name}");
             assert_eq!(other.jobs, world.raw_company(region).jobs, "{name}");
-            let jobs = r.jobs + other.jobs + all.other_posts;
+            let jobs = food_jobs + other.jobs + all.other_posts;
             assert!(jobs.abs_diff(total) <= 2, "{name}");
             assert_eq!(all.essentials, economy.essentials_cost * 100, "{name}");
             assert_eq!(all.basket, economy.basket * 100, "{name}");
-            assert_eq!(r.opening_stock, c.stock, "{name}");
         }
     }
 }
@@ -62,9 +66,9 @@ fn same_input_gives_the_same_result_and_names_do_not_matter() {
                 _ => i,
             };
             let other = Region::ALL[j];
-            assert_eq!(a.company(region), b.company(other));
+            assert_eq!(a.plants(region), b.plants(other));
             assert_eq!(a.raw_company(region), b.raw_company(other));
-            assert_eq!(a.materials(region), b.materials(other));
+            assert_eq!(a.shop(region), b.shop(other));
         }
     }
 }
@@ -77,7 +81,7 @@ fn an_empty_region_does_not_break_the_company() {
     empty.economy.start_workers = [0; 6];
     let h = play(&s, &rules(), 60);
     check_books(&h);
-    assert_eq!(h.last().company(Region::Marmara).jobs, 0);
+    assert_eq!(h.last().plants(Region::Marmara)[0].company.jobs, 0);
     assert_eq!(h.last().raw_company(Region::Marmara).jobs, 0);
     assert!((1..=60).all(|m| food(&h, m, Region::Marmara).injection == 0));
 }
@@ -108,7 +112,7 @@ fn a_company_without_harvest_gets_a_recorded_new_owner() {
 fn new_places_take_time() {
     let h = play(&scenario("growing"), &rules(), 500);
     let region = Region::Ege;
-    let capacity = |m: usize| h.worlds()[m].company(region).capacity;
+    let capacity = |m: usize| h.worlds()[m].plants(region)[0].company.capacity;
     let starts: Vec<usize> = (1..=490)
         .filter(|m| food(&h, *m, region).construction > 0)
         .collect();
@@ -128,9 +132,19 @@ fn a_worker_shortage_is_shown() {
         ..rules()
     };
     let h = play(&scenario("aging"), &fixed_wage, 1_200);
-    let decision = |month| food(&h, month, Region::Ege).decision;
-    assert_eq!(decision(12), Decision::Steady);
-    assert_eq!(decision(1_200), Decision::NoWorkers);
+    assert_eq!(food(&h, 12, Region::Ege).decision, Decision::Steady);
+    let mut shown = 0;
+    for month in 1..=1_200 {
+        for plant in plants(&h, month, Region::Ege) {
+            let r = &plant.company;
+            let limit = r.jobs * u64::from(fixed_wage.min_fill_bps) / 10_000;
+            let is_short = r.staff < limit;
+            assert!(!is_short || r.decision != Decision::Steady, "ay {month}");
+            assert!(is_short || r.decision != Decision::NoWorkers, "ay {month}");
+            shown += usize::from(r.decision == Decision::NoWorkers);
+        }
+    }
+    assert!(shown > 0);
 }
 
 /// Boş iş yerleri küçük adımlarla kapanır; her adımdan sonra yeniden beklenir.
@@ -169,10 +183,41 @@ fn trade(rules: &mut FoodRules) -> &mut TradeRules {
     rules.trade.as_mut().unwrap()
 }
 
+/// Tesislerin toplam boyu başlangıç parasını ve stokunu katlayamaz.
+#[test]
+fn plants_start_at_most_one_and_a_half_times_the_old_size() {
+    let start = |sizes: &[u32]| {
+        let plants: Vec<_> = sizes.iter().map(|size| (*size, 1_000, 10_000)).collect();
+        let rules = with_plants(rules(), &plants);
+        Simulation::new(&scenario("baseline"), &rules).map(|_| ())
+    };
+    assert!(start(&[5_000, 5_000, 2_500]).is_ok());
+    assert!(start(&[10_000, 5_000]).is_ok());
+    for sizes in [&[10_000, 5_001][..], &[10_000; 7]] {
+        let error = start(sizes).unwrap_err();
+        assert!(matches!(error, CompanyError::InvalidRules(_)), "{error}");
+    }
+}
+
 #[test]
 fn bad_rules_are_rejected() {
     type Change = fn(&mut FoodRules);
-    let changes: [Change; 24] = [
+    let changes: [Change; 33] = [
+        |r| r.market.plants.clear(),
+        |r| {
+            r.market.plants = vec![r.market.plants[0]; 8];
+            r.market.plants.iter_mut().for_each(|p| p.size_bps = 1_000);
+        },
+        |r| r.market.plants[0].size_bps = 0,
+        |r| {
+            r.market.plants.truncate(1);
+            r.market.plants[0].size_bps = 10_001;
+        },
+        |r| r.market.plants.iter_mut().for_each(|p| p.customers_bps = 0),
+        |r| r.market.plants[0].input_bps = u32::MAX,
+        |r| r.market.choose_bps = 0,
+        |r| r.market.short_bps = 9_801,
+        |r| r.market.price_power = 33,
         |r| trade(r).neighbors.push((Region::Ege, Region::Ege)),
         |r| trade(r).freight = u64::MAX,
         |r| trade(r).gap_use_bps = u32::MAX,

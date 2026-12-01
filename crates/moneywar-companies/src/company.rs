@@ -54,6 +54,8 @@ pub struct Company {
     pub premium_bps: u32,
     /// İşten işe geçişin bir sonraki aya kalan kesri.
     pub(crate) move_carry: u64,
+    /// İşçi payının bir sonraki aya kalan, bir kişiden az kısmı.
+    pub(crate) staff_part: u64,
     pub(crate) streaks: Streaks,
     /// Son ayların kârı; en yeni ay başta.
     pub(crate) profits: [i64; PROFIT_MONTHS],
@@ -69,14 +71,43 @@ pub struct Materials {
     pub cost: u64,
 }
 
+/// Bir bölgedeki gıda tesisi. Aynı bölgedekiler müşteri ve işçi için yarışır.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Plant {
+    pub company: Company,
+    pub materials: Materials,
+    /// Müşteri payı puanı; yalnız bölgedeki toplama oranı anlamlıdır.
+    pub points: u64,
+    /// Dış girdisinin bedeli, normale göre.
+    pub input_bps: u32,
+    /// Geçen ay stoğu kendi payına yetmedi.
+    pub(crate) was_short: bool,
+}
+
 /// Bir bölgenin şirketleri ve ortak hesapları.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Local {
-    pub food: Company,
+    pub plants: Vec<Plant>,
     pub raw: Company,
-    pub materials: Materials,
+    /// Dükkânda kalan gıda.
+    pub shop: u64,
+    /// Fiyat hesabı: hanelerin ödediği − tesislere ödenen.
+    pub price_balance: i64,
     /// Maaş hesabı: hanelere ödenen − bütün işverenlerin borcu.
     pub pay_balance: i64,
+}
+
+impl Local {
+    /// Hanelerin bu ay alabileceği gıda.
+    pub(crate) fn food(&self) -> Result<u64, CompanyError> {
+        (self.plants.iter()).try_fold(self.shop, |sum, plant| add(sum, plant.company.stock))
+    }
+
+    /// Tesislerin, sonra ham madde şirketinin işçileri.
+    pub(crate) fn staff(&self) -> Vec<u64> {
+        let plants = self.plants.iter().map(|plant| plant.company.staff);
+        plants.chain([self.raw.staff]).collect()
+    }
 }
 
 impl Company {
