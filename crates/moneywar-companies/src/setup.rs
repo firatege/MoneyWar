@@ -207,6 +207,7 @@ fn open_plant(
         },
         points: 0,
         input_bps: plant.input_bps,
+        base_input_bps: plant.input_bps,
         was_short: false,
     })
 }

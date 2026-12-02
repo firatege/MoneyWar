@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{equal, play, rules, scenario};
+use common::{equal, old_start, play, rules, scenario};
 use moneywar_companies::{Closed, EntryRules, FirmRules, FoodRules, History};
 use moneywar_society::Region;
 
@@ -148,9 +148,9 @@ fn growth_keeps_up_with_the_old_rule() {
 /// D2b: firmanın verimi her tesisinin dış girdisini ucuzlatır ya da pahalılaştırır.
 #[test]
 fn a_firms_efficiency_follows_its_plants() {
-    let input_bps = [9_100, 9_400, 9_700, 10_000, 10_300, 10_600, 10_900];
+    let input_bps = common::OLD_SPREAD;
     let firms = FirmRules {
-        input_bps,
+        input_bps: input_bps.to_vec(),
         ..equal().firms.unwrap()
     };
     let rules = FoodRules {
@@ -193,7 +193,7 @@ fn entry_rules() -> EntryRules {
 
 fn with_entry(input_bps: [u32; 7]) -> FoodRules {
     let firms = FirmRules {
-        input_bps,
+        input_bps: input_bps.to_vec(),
         entry: Some(entry_rules()),
         ..equal().firms.unwrap()
     };
@@ -210,7 +210,7 @@ fn check_entries(history: &History) {
         for (id, firm) in report.firms.iter().enumerate() {
             assert_eq!(
                 firm.opening + firm.kept + firm.returned + firm.sold + firm.recovered,
-                firm.invested + firm.entered + firm.excess + firm.closing
+                firm.invested + firm.entered + firm.bought + firm.excess + firm.closing
             );
             assert_eq!(after.firms()[id].fund, firm.closing);
             let paid: u64 = (report.entries.started.iter())
@@ -239,7 +239,7 @@ fn check_entries(history: &History) {
         for entry in &report.entries.started {
             let firm = &report.firms[entry.firm];
             assert!(entry.paid <= entry.full_paid);
-            assert!(entry.full_paid <= firm.closing + firm.entered - firm.sold);
+            assert!(entry.full_paid <= firm.closing + firm.entered + firm.bought - firm.sold);
         }
         for region in Region::ALL {
             let i = region.index();
@@ -355,8 +355,9 @@ fn competition_does_not_hurt_people() {
         let lowest = markets().map(common::coverage).min().unwrap();
         (paid * 10_000 / sold, lowest)
     };
+    // Eski başlangıçla: verimli firmalar pahalı rakiplerin bölgesine girer.
     for name in ["baseline", "together", "aging"] {
-        let (price, stock) = measure(&play(&scenario(name), &rules(), 500));
+        let (price, stock) = measure(&play(&scenario(name), &old_start(), 500));
         let base = FoodRules {
             core_crew: rules().core_crew,
             ..equal()
@@ -374,8 +375,9 @@ fn competition_does_not_hurt_people() {
 /// tesis 24 ay üst üste zarar etmez, el değiştirmez; gıda eksilmez.
 #[test]
 fn losing_plants_shrink_without_failing() {
+    // Eski başlangıçla: ilk tesisler firmalarındır ve rakip firmalar girer.
     for name in ["baseline", "aging"] {
-        let history = play(&scenario(name), &rules(), 500);
+        let history = play(&scenario(name), &old_start(), 500);
         let mut shrunk = 0;
         for region in Region::ALL {
             let i = region.index();
@@ -407,24 +409,37 @@ fn losing_plants_shrink_without_failing() {
     }
 }
 
-/// Gerçek kurallar (verim farkı ve giriş) bütün senaryolarda bağımsız hesap
-/// kontrolünden geçer.
+const SCENARIOS: [&str; 10] = [
+    "aging",
+    "away",
+    "baseline",
+    "craft",
+    "crisis",
+    "growing",
+    "migration",
+    "mixed",
+    "price_crisis",
+    "together",
+];
+
+/// Gönderilen kurallar (bağımsız başlangıç, 5 firma, giriş ve satın alma) bütün
+/// senaryolarda bağımsız hesap kontrolünden geçer.
+#[test]
+fn the_shipped_rules_keep_the_books_in_every_scenario() {
+    for name in SCENARIOS {
+        let history = play(&scenario(name), &rules(), 300);
+        common::check_books(&history);
+        check_entries(&history);
+        check_purchases(name, &history, &rules());
+    }
+}
+
+/// Eski başlangıçtaki kurallar (verim farkı ve giriş) bütün senaryolarda bağımsız
+/// hesap kontrolünden geçer ve her senaryoda giriş olur.
 #[test]
 fn the_real_rules_keep_the_books_in_every_scenario() {
-    let names = [
-        "aging",
-        "away",
-        "baseline",
-        "craft",
-        "crisis",
-        "growing",
-        "migration",
-        "mixed",
-        "price_crisis",
-        "together",
-    ];
-    for name in names {
-        let history = play(&scenario(name), &rules(), 300);
+    for name in SCENARIOS {
+        let history = play(&scenario(name), &old_start(), 300);
         common::check_books(&history);
         check_entries(&history);
         let entries: usize = (history.reports().iter())
@@ -571,15 +586,17 @@ fn sale_months(rules: &FoodRules) -> u32 {
 fn broke_plants_close_and_their_regions_keep_food() {
     let mut closed = 0;
     assert_eq!(sale_months(&rules()), 0);
+    assert_eq!(sale_months(&old_start()), 0);
+    // Eski başlangıçla: kapananlar rakip firmaların yeni tesisleridir.
     for name in ["baseline", "together", "aging", "growing", "migration"] {
-        let history = play(&scenario(name), &rules(), 500);
+        let history = play(&scenario(name), &old_start(), 500);
         common::check_books(&history);
         check_entries(&history);
         closed += check_closings(name, &history);
         assert_eq!(check_sales(name, &history, 0), (0, 0), "{name}");
         let off = FoodRules {
             closes_broke: false,
-            ..rules()
+            ..old_start()
         };
         let open = play(&scenario(name), &off, 500);
         assert!(open.reports().iter().all(|r| r.closed.is_empty()), "{name}");
@@ -594,7 +611,7 @@ fn broke_plants_close_and_their_regions_keep_food() {
 fn vacant_places_stay_on_sale_for_the_set_months() {
     let mut open = 0;
     for name in ["together", "growing", "migration"] {
-        let mut rules = rules();
+        let mut rules = old_start();
         let entry = rules.firms.as_mut().and_then(|f| f.entry.as_mut()).unwrap();
         entry.sale_months = 24;
         let history = play(&scenario(name), &rules, 500);
@@ -604,4 +621,187 @@ fn vacant_places_stay_on_sale_for_the_set_months() {
         open += check_sales(name, &history, 24).1;
     }
     assert!(open > 0, "hiç satılık yer yok");
+}
+
+/// Satın almalar, oyunun kendi kontrolünden bağımsız olarak: parası yalnız
+/// alıcının kasasından çıkar ve kayıtlı fiyata eşittir; satıcı hiçbir firma
+/// değildir (para oyundan çıkar); `rules` oyunun kurallarıdır. Sahip listeleri
+/// tesislerle adım adım tutar:
+/// firmanın tesis sayısı = önceki − kapanan − devredilen + açılan + satın aldığı.
+/// Hiçbir firmanın bir bölgede iki tesisi ya da tesisi olan bölgede yapımı yoktur.
+/// Bağımsız tesis hiçbir şey almaz: alıcı her zaman bir firmadır. Satın almaların
+/// sayısını döner.
+fn check_purchases(name: &str, history: &History, rules: &FoodRules) -> usize {
+    let input_bps = &rules.firms.as_ref().unwrap().input_bps;
+    let mut count = 0;
+    let firms = history.first().firms().len();
+    for (month, report) in history.reports().iter().enumerate() {
+        let (before, after) = (&history.worlds()[month], &history.worlds()[month + 1]);
+        let at = format!("{name}, ay {}", month + 1);
+        for (id, firm) in report.firms.iter().enumerate() {
+            let price: u64 = (report.purchases.iter())
+                .filter(|p| p.firm == id)
+                .map(|p| p.price)
+                .sum();
+            assert_eq!(firm.bought, price, "{at}: firma {id}");
+            assert!(
+                report.purchases.iter().filter(|p| p.firm == id).count() <= 1,
+                "{at}: firma {id} iki tesis aldı"
+            );
+        }
+        let spent: u64 = report.firms.iter().map(|f| f.bought).sum();
+        let prices: u64 = report.purchases.iter().map(|p| p.price).sum();
+        assert_eq!(spent, prices, "{at}: satın alma parası");
+        let owned = |world: &moneywar_companies::World, firm: usize| -> usize {
+            (Region::ALL.iter())
+                .map(|r| {
+                    world
+                        .owners(*r)
+                        .iter()
+                        .filter(|o| **o == Some(firm))
+                        .count()
+                })
+                .sum()
+        };
+        for firm in 0..firms {
+            let closed = (report.closed.iter())
+                .filter(|c| c.firm == Some(firm))
+                .count();
+            let taken = (Region::ALL.iter())
+                .map(|r| {
+                    let played = &report.plants[r.index()];
+                    (before.owners(*r).iter().zip(played))
+                        .filter(|(o, p)| **o == Some(firm) && p.company.injection > 0)
+                        .count()
+                })
+                .sum::<usize>();
+            let opened = (report.entries.opened.iter())
+                .filter(|e| e.firm == firm)
+                .count();
+            let bought = (report.purchases.iter()).filter(|p| p.firm == firm).count();
+            assert_eq!(
+                owned(after, firm) + closed + taken,
+                owned(before, firm) + opened + bought,
+                "{at}: firma {firm} tesis sayısı"
+            );
+        }
+        for purchase in &report.purchases {
+            assert!(purchase.firm < firms, "{at}: firma olmayan alıcı");
+            let region = Region::ALL[purchase.region];
+            assert_eq!(
+                after.owners(region)[purchase.plant],
+                Some(purchase.firm),
+                "{at}"
+            );
+            let plant = &after.plants(region)[purchase.plant];
+            let efficiency = input_bps[purchase.firm];
+            assert_eq!(
+                u64::from(plant.input_bps),
+                u64::from(plant.base_input_bps) * u64::from(efficiency) / 10_000,
+                "{at}: alıcının verimi"
+            );
+            assert!(purchase.price > 0 && purchase.gain > 0, "{at}");
+            assert!(purchase.payback <= 96, "{at}: geri ödeme");
+            assert!(month + 1 >= 12, "{at}: kâr geçmişi dolmadan");
+            count += 1;
+        }
+        for region in Region::ALL {
+            let owners = after.owners(region);
+            assert_eq!(owners.len(), after.plants(region).len(), "{at}");
+            for firm in 0..firms {
+                let mine = owners.iter().filter(|o| **o == Some(firm)).count();
+                let building = (after.entries().iter())
+                    .filter(|e| e.firm == firm && e.region == region.index())
+                    .count();
+                assert!(mine + building <= 1, "{at}: firma {firm} bölgede iki kez");
+            }
+        }
+    }
+    count
+}
+
+/// Yeni başlangıç: bütün ilk tesisler bağımsızdır ve normal verimle çalışır;
+/// 5 firmanın yalnız başlangıç parası vardır.
+#[test]
+fn every_plant_starts_independent_and_firms_start_with_money_only() {
+    let rules = rules();
+    let firms = rules.firms.as_ref().unwrap();
+    assert_eq!(firms.input_bps.len(), 5);
+    assert!(firms.shift.is_none() && firms.start_fund > 0);
+    let world = moneywar_companies::Simulation::new(&scenario("baseline"), &rules)
+        .unwrap()
+        .start();
+    assert_eq!(world.firms().len(), 5);
+    assert!(world.firms().iter().all(|f| f.fund == firms.start_fund));
+    for region in Region::ALL {
+        assert!(world.owners(region).iter().all(Option::is_none));
+        for (plant, start) in world.plants(region).iter().zip(&rules.market.plants) {
+            assert_eq!(plant.input_bps, start.input_bps);
+            assert_eq!(plant.base_input_bps, start.input_bps);
+        }
+    }
+}
+
+/// Gönderilen kurallarla, ama bir bölgenin iki tesisi eşit değil (%60 / %40).
+/// Eşit ikiz tesisler arasında seçim sırasız yapılamaz; gönderilen kurallarla
+/// hiç satın alma olmaz. Mekanizma bu yüzden ikizsiz dünyada sınanır.
+fn uneven_twins() -> FoodRules {
+    common::with_plants(rules(), &[(6_000, 6_000, 10_000), (4_000, 4_000, 10_000)])
+}
+
+/// Satın alma: para yalnız alıcının kasasından çıkar ve kayıtlı fiyattır, sahip
+/// listeleri tesislerle tutar, firma bir bölgede iki tesise sahip olmaz, bağımsız
+/// tesis hiçbir şey almaz; hesaplar bağımsız kontrolden geçer.
+#[test]
+fn firms_buy_independent_plants_and_the_books_follow() {
+    let mut bought = 0;
+    for name in ["together", "aging", "migration"] {
+        let rules = uneven_twins();
+        let history = play(&scenario(name), &rules, 300);
+        common::check_books(&history);
+        bought += check_purchases(name, &history, &rules);
+        check_entries(&history);
+    }
+    assert!(bought > 0, "hiç satın alma yok");
+}
+
+/// Gönderilen kurallarla eşit ikiz tesisler: hiçbir firma ikizden birini seçemez,
+/// satın alma olmaz (eşitlik sırayla bozulmaz).
+#[test]
+fn identical_twin_plants_are_never_bought() {
+    for name in ["baseline", "together"] {
+        let history = play(&scenario(name), &rules(), 120);
+        assert_eq!(check_purchases(name, &history, &rules()), 0, "{name}");
+    }
+}
+
+/// Kabul ölçütü: satın alan firmalar gıdayı pahalılaştırmaz. Ortalama gıda fiyatı,
+/// firmaların ne alıp ne girebildiği oyundan en çok %1 yüksektir.
+#[test]
+fn buying_firms_do_not_make_food_dearer() {
+    let price = |history: &History| -> u128 {
+        let markets = || {
+            (common::SETTLED + 1..=history.reports().len())
+                .flat_map(|m| Region::ALL.map(|region| common::market(history, m, region)))
+        };
+        let paid: u128 = markets().map(|m| u128::from(m.paid)).sum();
+        let sold: u128 = markets().map(|m| u128::from(m.sold)).sum();
+        paid * 10_000 / sold
+    };
+    let still = {
+        let rules = rules();
+        let firms = rules.firms.map(|firms| FirmRules {
+            entry: None,
+            purchase: None,
+            ..firms
+        });
+        FoodRules { firms, ..rules }
+    };
+    for name in ["baseline", "together", "aging"] {
+        let (new, old) = (
+            price(&play(&scenario(name), &rules(), 500)),
+            price(&play(&scenario(name), &still, 500)),
+        );
+        assert!(new * 100 <= old * 101, "{name}: fiyat {new} {old}");
+    }
 }

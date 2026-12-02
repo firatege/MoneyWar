@@ -16,6 +16,7 @@ fn plant(cash: u64) -> Plant {
         materials: Materials { stock: 5, cost: 1 },
         points: 40,
         input_bps: 10_000,
+        base_input_bps: 10_000,
         was_short: false,
     }
 }
@@ -126,6 +127,7 @@ const fn book(closing: u64) -> FirmReport {
         invested: 0,
         projects: 0,
         entered: 0,
+        bought: 0,
         sold: 0,
         recovered: 0,
         excess: 0,

@@ -89,8 +89,11 @@ pub struct Plant {
     pub materials: Materials,
     /// Müşteri payı puanı; yalnız bölgedeki toplama oranı anlamlıdır.
     pub points: u64,
-    /// Dış girdisinin bedeli, normale göre.
+    /// Dış girdisinin bedeli, normale göre; sahibi firmaysa firmanın verimi dahil.
     pub input_bps: u32,
+    /// Tesisin kendi dış girdi bedeli, firma verimi uygulanmadan. Satın alan
+    /// firmanın verimi buna uygulanır; verim böylece bir kez sayılır.
+    pub base_input_bps: u32,
     /// Geçen ay stoğu kendi payına yetmedi.
     pub(crate) was_short: bool,
 }

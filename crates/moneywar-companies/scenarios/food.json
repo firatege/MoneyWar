@@ -38,11 +38,12 @@
     "reserve_bps": 3000
   },
   "firms": {
-    "shift": 1,
+    "shift": null,
+    "start_fund": 30814292,
     "keep_bps": 7500,
     "cap_months": 12,
     "cap_payout_months": 12,
-    "input_bps": [9100, 9400, 9700, 10000, 10300, 10600, 10900],
+    "input_bps": [9100, 9325, 9550, 9775, 10000],
     "entry": {
       "size_bps": 5000,
       "build_months": 6,
@@ -54,7 +55,8 @@
       "scrap_bps": 5000,
       "handover_months": 1,
       "sale_months": 0
-    }
+    },
+    "purchase": { "price_bps": 10000 }
   },
   "normal_margin_bps": 875,
   "min_margin_bps": 250,

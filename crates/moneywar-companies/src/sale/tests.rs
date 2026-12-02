@@ -14,6 +14,7 @@ fn gone(region: usize, capacity: u64, firm: Option<usize>) -> Closed {
             materials: Materials { stock: 0, cost: 0 },
             points: 0,
             input_bps: 10_000,
+            base_input_bps: 10_000,
             was_short: false,
         },
         to_outside: 0,

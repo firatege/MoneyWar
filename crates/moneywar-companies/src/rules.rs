@@ -4,7 +4,7 @@ use moneywar_society::Region;
 use serde::Deserialize;
 
 use crate::{
-    CompanyError, EntryRules,
+    CompanyError, EntryRules, PurchaseRules,
     math::{BPS, share},
 };
 
@@ -22,6 +22,11 @@ const MAX_CORE_CREW: u64 = 1_000;
 /// olduğundan bir firmanın tesisleri hep ayrı bölgelere düşer.
 const MAX_SHIFT: u32 = 6;
 const _: () = assert!(MAX_SHIFT as usize + 1 == Region::COUNT);
+/// En çok firma sayısı ve bir firmanın en çok başlangıç kasası (kuruş).
+const MAX_FIRMS: usize = 16;
+const MAX_FUND: u64 = 1_000_000_000_000_000;
+/// Satın alma fiyatı, defter değerinin en çok bu katı.
+const MAX_PRICE_BPS: u32 = 3 * BPS;
 
 /// Ham madde şirketinin gıda şirketinden farkı ve ham madde siparişi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -37,24 +42,31 @@ pub struct RawRules {
     pub speed_bps: u32,
 }
 
-/// Tesislerin sahibi olan firmalar ve yatırım kasaları.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+/// Tesislerin sahibi olan firmalar ve yatırım kasaları. Firma sayısı
+/// `input_bps` listesinin uzunluğudur.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FirmRules {
-    /// Firma `i`, her bölgenin `k` numaralı tesislerinden `(i + k × kayma) mod 7`
-    /// numaralı bölgedekinin sahibidir.
-    pub shift: u32,
+    /// Eski başlangıç: firma `i`, her bölgenin `k` numaralı tesislerinden
+    /// `(i + k × kayma) mod 7` numaralı bölgedekinin sahibidir (tam 7 firma).
+    /// `None`: ilk tesislerin hepsi bağımsızdır.
+    pub shift: Option<u32>,
+    /// Her firmanın başlangıç kasası (kuruş). Kasa sınırı bunun altına inmez.
+    pub start_fund: u64,
     /// Tesisin kâr payından firma kasasında kalan kısım.
     pub keep_bps: u32,
     /// Kasa, tesislerin aylık bütün giderinin bu katını aşarsa fazlası sahibine gider…
     pub cap_months: u32,
     /// …her ay bu kadarda biri.
     pub cap_payout_months: u32,
-    /// Firmaların verimi: tesislerinin dış girdi bedeli bununla çarpılır
-    /// (10.000 = normal). Verim tesisle kalır, tesis el değiştirse de.
-    pub input_bps: [u32; Region::COUNT],
+    /// Firmaların verimi, firma başına bir değer: tesislerinin dış girdi bedeli
+    /// bununla çarpılır (10.000 = normal). Bağımsız sahibin devraldığı tesiste
+    /// verim kalır; firmanın satın aldığı tesis alıcının verimine geçer.
+    pub input_bps: Vec<u32>,
     /// Firmalar olmadıkları bölgelere girer mi?
     pub entry: Option<EntryRules>,
+    /// Firmalar bağımsız tesis satın alır mı? Giriş kuralı da olmalıdır.
+    pub purchase: Option<PurchaseRules>,
 }
 
 /// Bölgeler arası ham madde ticareti.
@@ -324,8 +336,13 @@ impl FoodRules {
     }
 
     fn validate_firms(&self) -> Result<(), CompanyError> {
-        let is_valid = self.firms.is_none_or(|firms| {
-            (1..=MAX_SHIFT).contains(&firms.shift)
+        let is_valid = self.firms.as_ref().is_none_or(|firms| {
+            let count = firms.input_bps.len();
+            (1..=MAX_FIRMS).contains(&count)
+                && firms
+                    .shift
+                    .is_none_or(|shift| (1..=MAX_SHIFT).contains(&shift) && count == Region::COUNT)
+                && firms.start_fund <= MAX_FUND
                 && firms.keep_bps <= BPS
                 && firms.cap_months <= MAX_MONTHS
                 && (1..=MAX_MONTHS).contains(&firms.cap_payout_months)
@@ -341,12 +358,15 @@ impl FoodRules {
                         && (1..=MAX_MONTHS).contains(&entry.handover_months)
                         && entry.sale_months <= MAX_MONTHS
                 })
+                && firms.purchase.is_none_or(|purchase| {
+                    firms.entry.is_some() && (1..=MAX_PRICE_BPS).contains(&purchase.price_bps)
+                })
         });
         if is_valid {
             Ok(())
         } else {
             Err(CompanyError::InvalidRules(
-                "firma kayması 1–6, kalan pay en çok %100, süreler en çok 120 ay, verim %50–200 olmalı; giriş: büyüklük %0–100, yapım ve tahmin 1–120 ay, satış en çok 120 ay",
+                "1–16 firma; eski başlangıçta kayma 1–6 ve tam 7 firma; kalan pay en çok %100, süreler en çok 120 ay, verim %50–200 olmalı; giriş: büyüklük %0–100, yapım ve tahmin 1–120 ay, satış en çok 120 ay; satın alma giriş kuralı ister, fiyat değerin en çok 3 katı",
             ))
         }
     }

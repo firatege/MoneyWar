@@ -24,6 +24,7 @@ mod math;
 mod month;
 mod pay;
 mod plan;
+mod purchase;
 mod report;
 mod rules;
 mod sale;
@@ -41,6 +42,7 @@ pub use firm::{Firm, FirmReport};
 pub use html::{Section, render_html};
 pub use pay::PayDecision;
 pub use plan::Decision;
+pub use purchase::{Purchase, PurchaseRules};
 pub use report::{
     CompanyReport, History, MarketReport, MaterialsReport, MonthReport, PlantReport, RegionReport,
 };

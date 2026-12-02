@@ -16,6 +16,7 @@ use crate::{
     market,
     math::add,
     month::{Closing, Midmonth, Office, Opening, stall},
+    purchase::{self, Book, Sides},
     sale::{self, Vacancy},
     setup::{Rulebook, Setup, connect, in_kurus, start_local},
     staff::Workers,
@@ -113,16 +114,14 @@ impl Simulation {
     pub fn new(scenario: &Scenario, rules: &FoodRules) -> Result<Self, CompanyError> {
         rules.validate()?;
         let trade = rules.trade.clone();
-        let firm_rules = rules.firms;
+        let firm_rules = rules.firms.clone();
         let owners = firm::first_owners(firm_rules.as_ref(), rules.market.plants.len());
-        let firms = vec![
-            Firm { fund: 0 };
-            if firm_rules.is_some() {
-                Region::COUNT
-            } else {
-                0
-            }
-        ];
+        let firms = firm_rules.as_ref().map_or_else(Vec::new, |firms| {
+            let start = Firm {
+                fund: firms.start_fund,
+            };
+            vec![start; firms.input_bps.len()]
+        });
         let freights = match &trade {
             Some(trade) => trade::freights(trade)?,
             None => Freights::default(),
@@ -257,7 +256,14 @@ impl Simulation {
             idle: society.labor(Region::ALL[i]).unemployed_total(),
             sale: sale::in_region(&pools, i),
         });
+        let funds = firms.clone();
         let entered = self.enter(&waiting, (firms, firm_reports), &owners, &sites, month)?;
+        let sides = Sides {
+            locals: &locals,
+            owners: &owners,
+        };
+        let handed = self.buy(sides, (&funds, &waiting), &entered, &sites, month)?;
+        let (locals, owners) = handed.unwrap_or((locals, owners));
         let for_sale = sale::after_entries(&pools, &entered.started)?;
         let entries = EntryReport {
             started: entered.started.clone(),
@@ -271,6 +277,7 @@ impl Simulation {
             society: report,
             plants,
             entries,
+            purchases: entered.bought,
             closed,
             firms: entered.reports,
             raw: closings.each_ref().map(|c| c.raw.clone()),
@@ -367,21 +374,36 @@ impl Simulation {
                 firms,
                 reports,
                 started: Vec::new(),
+                bought: Vec::new(),
                 ties: 0,
                 to_outside: 0,
             });
+        };
+        let purchases = match &firm_rules.purchase {
+            Some(buying) => purchase::offers(
+                (&firms, building),
+                owners,
+                (sites, &self.books()),
+                (firm_rules, rules, buying),
+                month,
+            )?,
+            None => Vec::new(),
         };
         let neighbors = self.trade.as_ref().map_or(&[][..], |t| &t.neighbors);
         let foods = self.rules.each_ref().map(|r| &r.food);
         let decided = entry::decide(
             (&firms, &reports),
             owners,
-            building,
+            (building, &purchases),
             sites,
             (&foods, firm_rules, rules),
             neighbors,
         )?;
-        let chosen = (building, decided.started.as_slice());
+        let chosen = (
+            building,
+            decided.started.as_slice(),
+            decided.bought.as_slice(),
+        );
         let funds = (firms.as_slice(), decided.firms.as_slice());
         entry::check(
             funds,
@@ -392,6 +414,55 @@ impl Simulation {
             month,
         )?;
         Ok(decided)
+    }
+
+    /// Satın alınan tesisler alıcılarına geçer; satın alma yoksa `None`. Devir,
+    /// karar kodundan bağımsız olarak yeniden kurulur (`purchase::check`).
+    fn buy(
+        &self,
+        before: Sides,
+        (funds, building): (&[Firm], &[Entry]),
+        decided: &Decided,
+        sites: &[Site; Region::COUNT],
+        month: u32,
+    ) -> Result<Option<([Local; Region::COUNT], Owners)>, CompanyError> {
+        let bought = decided.bought.as_slice();
+        let firms = self.firms.as_ref();
+        let entry = firms.and_then(|f| f.entry.as_ref());
+        let buying = firms.and_then(|f| f.purchase.as_ref());
+        let (Some(firms), Some(entry), Some(buying)) = (firms, entry, buying) else {
+            return if bought.is_empty() {
+                Ok(None)
+            } else {
+                Err(CompanyError::Inconsistent("satın alma kuralı yok"))
+            };
+        };
+        if bought.is_empty() {
+            return Ok(None);
+        }
+        let (locals, owners) =
+            purchase::apply(before.locals.clone(), before.owners, bought, firms)?;
+        let after = Sides {
+            locals: &locals,
+            owners: &owners,
+        };
+        purchase::check(
+            (before, after),
+            (funds, building, &decided.started),
+            bought,
+            (sites, &self.books()),
+            ((firms, entry, buying), month),
+        )?;
+        Ok(Some((locals, owners)))
+    }
+
+    /// Defter değerinin birim değerleri; hesap kontrolüyle aynı bölge sabitleri.
+    fn books(&self) -> [Book; Region::COUNT] {
+        self.setups.each_ref().map(|setup| Book {
+            stock: setup.food.stock,
+            material: setup.material_value,
+            place: setup.food.place,
+        })
     }
 
     /// Bütün siparişler aynı anda, ay başındaki fiyat ve stoklarla karşılanır.
@@ -499,8 +570,9 @@ mod tests {
         rules.market.plants = vec![plant; 2];
         // Bu testler iki tesisli, eşit firmalı dünyayı ölçer.
         if let Some(firms) = rules.firms.as_mut() {
-            firms.input_bps = [10_000; 7];
-            firms.entry = None;
+            (firms.shift, firms.start_fund) = (Some(1), 0);
+            firms.input_bps = vec![10_000; 7];
+            (firms.entry, firms.purchase) = (None, None);
         }
         (rules.core_crew, rules.closes_broke) = (0, false);
         change(&mut rules);

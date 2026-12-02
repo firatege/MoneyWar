@@ -1115,6 +1115,161 @@ batan tesisini kurtarması, iflas kaydı. İleride çok oyunculu oyunda oyuncula
 kurup tesis alacak; bu yüzden sahiplik devri genel kalmalı (satıcı bir firma,
 bağımsız sahip ya da ileride oyuncu olabilir).
 
+### Bağımsız tesisler ve tesis satın alan firmalar (2026-12-02; koddan önce yazıldı)
+
+**Sahiplik modeli (oyunun sahibi istedi).** Tesisler kendi kendine çalışan sıradan
+işletmelerdir. Oyun başında **bütün tesisler bağımsızdır** (sahibi `None`). Yalnız
+**5 özel firma** vardır; başta yalnız paraları vardır, tesisleri yoktur. Tesis
+satın alabilen ya da yeni tesis kurabilen yalnız firmalardır; bağımsız tesis hiçbir
+şey satın almaz. Bir tesis ya bağımsızdır ya da bir firmanın kurduğu ya da satın
+aldığı tesistir. İleride tesis sayısı artacak (yeni mallar) ve oyuncular firma
+yönetecek ya da firmaya yatırım yapacak; bu yüzden sahiplik devri genel yazılır
+(eski sahip, yeni sahip, verim ve kayıt tek yerde değişir). Devlet tesisi kapsam dışı.
+
+**Kurallar (yazılacak hâliyle):**
+
+1. **Başlangıç.** Firma sayısı `firms.input_bps` listesinin uzunluğudur (her firmaya
+   bir verim; gönderilen 5). `firms.start_fund`, her firmanın başlangıç kasasıdır
+   (kuruş). `firms.shift: null` iken ilk tesislerin hepsi bağımsızdır ve normal
+   verimle çalışır (`PlantRules.input_bps`; firma verimi uygulanmaz).
+   Firma kasasının sınırı (kasa, aylık giderlerin `cap_months` katını aşarsa fazlası
+   sahibine gider) tesissiz firmanın başlangıç parasını birkaç yılda eritirdi; bu
+   yüzden sınır **en az `start_fund`** kadardır. `start_fund: 0` iken kural eskisiyle
+   aynıdır.
+2. **Eski başlangıç testler için kalır.** `firms.shift` bir sayıysa (1–6) eskisi
+   gibi ilk tesisler kaymayla 7 firmaya dağıtılır; bu durumda tam 7 firma olmalıdır.
+   D0/D1 kasa testleri, simetri testleri ve `tests/common::equal()` bu eski başlangıçla
+   (`tests/common::old_start()`) ölçmeye devam eder. `food.json` yeni başlangıçla gelir.
+3. **Çalışan tesisi satın alma** (`firms.purchase`, yoksa satın alma yok; giriş
+   kuralı da olmalıdır, çünkü sınırlar oradadır):
+   - Her ay, yapımı süren girişi olmayan firma ya bir satın alma ya bir giriş yapar,
+     hangisi daha iyiyse.
+   - **Hedef:** firmanın tesisi ve yapımı olmayan bir bölgedeki bağımsız tesis
+     (firma başına bölgede bir tesis, girişteki gibi). Bu ay kapanan tesis zaten
+     listeden çıkmıştır. **Yapımı (`project`) ya da firma payı süren tesis alınmaz**:
+     yapımın parası eski sahibin kasasından ödenmiştir ve iş yeri değeri ikiye
+     bölünürdü; bekleyen tesis yapım bitince alınabilir. Oyunun ilk 12 ayında satın
+     alma yoktur: kazanç 12 aylık kâr geçmişinden tahmin edilir, geçmiş dolmadan sıfır
+     aylar kazancı yanlış küçültürdü.
+   - **Fiyat:** tesisin defter değeri × `purchase.price_bps`. Defter değeri = kasa +
+     mal × stok birim değeri + ham madde × ham madde birim değeri + (iş yerleri +
+     yapımdaki iş yerleri) × iş yeri değeri; değerler hesap kontrolünün kullandığı
+     bölge sabitleridir. Bağımsız sahip bu fiyata her zaman satar. Para firma
+     kasasından çıkar, eski sahibe gider (oyundan çıkar) ve kaydedilir.
+   - **Aylık kazanç** = tesisin son 12 aylık kârının ortalaması (sahibin payı: kâr ya
+     dağıtılır ya tesiste kalıp değerine eklenir) + verim kazancı. Verim kazancı =
+     (bugünkü birim dış girdi bedeli − alıcının verimiyle birim dış girdi bedeli) ×
+     tesisin beklediği aylık satış (`expected_demand`; bu ayın üretimi kararda henüz yok); verimsiz alıcıda eksidir. Kazancı sıfır ya da eksi olan
+     tesis alınmaz.
+   - **Geri ödeme** = fiyat ÷ aylık kazanç (yukarı yuvarlanır); girişin sınırlarını
+     geçmelidir: normalde ≤ `payback_months`, kötü durumda ≤ `bad_payback_months`.
+     **Kötü durum:** kazanç `bad_demand_bps` kadarına iner (%90). Yapım süresi yoktur.
+     Kasa fiyata yetmelidir.
+   - **Satın almadan sonra** tesis müşterileri, işçileri, malı ve kasasıyla çalışmaya
+     devam eder; firmanın olur (sahip listesi ve `by_firm`), büyümesinin parasını
+     firma verir ve dış girdi bedeli gelecek aydan alıcının verimiyle hesaplanır
+     (tesisin kendi bedeli × firma verimi). Tesisin kendi bedeli ayrıca tutulur
+     (`Plant::base_input_bps`), böylece verim bir kez uygulanır.
+   - **Seçim:** firma en iyi satın almasını ve en iyi girişini geri ödemeyle
+     karşılaştırır (`best`: kısa geri ödeme; eşitse komşu bölgede tesisi olan; eşitse
+     daha az para — girişte tam bedel, satın almada fiyat; yine eşitse kimse).
+     Bir bölgede ayda en çok bir yeni firma işi (giriş ya da satın alma) olur; aynı
+     kurallarla seçilir, çözülemeyen eşitlikte o ay kimse almaz. Böylece bir tesis
+     ayda en çok bir kez satılır.
+   - **Kayıt:** ay kaydında `purchases` (firma, bölge, tesis, defter değeri, fiyat,
+     aylık kazanç, geri ödeme); firma kaydında `bought` (satın almaya giden para).
+     Firma hesabı `opening + kept + returned + sold + recovered = invested + entered +
+     bought + excess + closing`. Motorun kontrolü (`purchase::check`) karar kodunu
+     kullanmadan yeniden kurar: tesis bağımsızdı ve yapımsızdı, firmanın bölgede tesisi
+     ve hiç yapımı yoktu, fiyat = değer × prim, kazanç ve geri ödeme sınırlar içinde,
+     kasa yetiyordu, para yalnız alıcının kasasından çıktı, bölgede ve firmada ayda tek
+     iş var, tesis artık alıcınındır ve verimi doğrudur.
+4. Giriş, çekirdek kadro (6), kapanış ve satılık iş yerleri (`sale_months: 0`) aynı
+   kalır. Bütün tesislerini kaybeden firma sonra yine alabilir ya da girebilir.
+5. **Firma verimleri:** iki küme ölçülür, başkası denenmez.
+   - S (hepsi en az bağımsız kadar iyi): `[9100, 9325, 9550, 9775, 10000]`
+   - W (simetrik): `[9100, 9550, 10000, 10450, 10900]`
+
+**Ölçüm:** 50 oyun × 500 ay, çekirdek kadro 6, kapanış açık, yeni başlangıç, 5 firma;
+{S, W} × `price_bps` {10.000, 11.000, 12.500} × başlangıç parası {ortalama 1, 2, 3
+tesise `price_bps` fiyatıyla yeten}. Ayrıca firmaların ne alıp ne girebildiği
+karşılaştırma oyunu (bütün tesisler bağımsız kalır).
+
+**Kabul ölçütleri (ölçümden önce yazıldı; geçsin diye başka sayı ayarlanmaz):**
+
+- Hiçbir oyunda motor hata satırı yok; bütün testler yeşil; bu crate için clippy ve
+  fmt temiz; `cargo check --workspace --all-targets` geçer.
+- 24. aydan sonra en düşük stok karşılama ≥ %125.
+- Hiçbir oyunda son 60 ayda hiçbir firma satışların %50'sini geçmez.
+- 50 oyunun en az 40'ında, 240. ayda 5 firmanın en az 4'ünün tesisi var.
+- 500. ayda tesislerin ortalama en az %20'si hâlâ bağımsız.
+- Satın almaların en çok yarısı ilk 24 ayda.
+- Ortalama gıda fiyatı `baseline`, `together` ve `aging`'de karşılaştırma oyunundan en
+  çok %1 yüksek.
+- Eski bağımsız sahip kuralıyla devir olabilir ama 50 oyunda 5'i geçmez.
+
+Tercih sırası: önce S sonra W, önce düşük `price_bps`, önce az başlangıç parası;
+bütün ölçütleri geçen ilk birleşim gönderilir. Hiçbiri geçmezse `food.json` en iyi
+adayla kalır ve hangi ölçütün ne kadar kaldığı yazılır.
+
+**Eski başlangıç aynı kaldı:** `firms.shift: 1`, 7 firma, `start_fund: 0`, satın alma
+yok ile 50 oyun × 500 ay, değişiklikten önceki kodla **oyun oyun birebir aynı**
+(her oyunun bütün tesis, firma, giriş ve kapanış sayılarının özeti aynı; 382 giriş,
+25 oyunda 49 kapanış).
+
+**Ölçüm (2026-12-02; 50 oyun × 500 ay, çekirdek kadro 6, kapanış açık).** Ortalama
+tesisin 12. aydaki defter değeri 308.143 TL; başlangıç parası = k × bu × prim.
+
+| Verim | Prim | k | Satın alma | Giriş | Kapanış | Bağımsız 120/240/500 | 240'ta ≥4 firması tesisli oyun | En büyük pay | En düşük stok |
+|---|---|---|---|---|---|---|---|---|---|
+| karşılaştırma | – | – | 0 | 0 | 0 | %100 / %100 / %100 | 0 | – | %124,0 |
+| S | 10.000 | 1 | 0 | 143 | 0 | %85 / %83 / %83 | 6 | %22,8 | %124,0 |
+| S | 10.000 | 2, 3 | 0 | 47 | 0 | %94 / %94 / %94 | 0 | %8,7 | %124,0 |
+| S | 11.000 | 1 | 0 | 146 | 0 | %85 / %83 / %83 | 6 | %23,1 | %124,0 |
+| S | 11.000 | 2, 3 | 0 | 47 | 0 | %94 / %94 / %94 | 0 | %8,7 | %124,0 |
+| S | 12.500 | 1 | 0 | 149 | 3 | %84 / %83 / %83 | 8 | %23,5 | %124,0 |
+| S | 12.500 | 2, 3 | 0 | 52 | 0 | %94 / %93 / %93 | 0 | %8,7 | %124,0 |
+| W | 10.000 | 1 | 0 | 138 | 3 | %86 / %84 / %84 | 5 | %22,8 | %124,0 |
+| W | 10.000 | 2, 3 | 0 | 51 | 0 | %94 / %93 / %93 | 0 | %8,7 | %124,0 |
+| W | 11.000 | 1 | 0 | 139 | 2 | %85 / %83 / %84 | 5 | %23,1 | %124,0 |
+| W | 11.000 | 2, 3 | 0 | 56 | 0 | %93 / %93 / %93 | 1 | %8,7 | %124,0 |
+| W | 12.500 | 1 | 0 | 142 | 3 | %85 / %83 / %83 | 5 | %23,5 | %124,0 |
+| W | 12.500 | 2, 3 | 0 | 56 | 0 | %93 / %93 / %93 | 1 | %8,7 | %124,0 |
+
+Hiçbir oyunda hata satırı yok, devir 0. Ortalama gıda fiyatı karşılaştırmaya göre
+`baseline` ve `aging`'de aynı, `together`'da +%0,03.
+
+**Hiç satın alma olmamasının sebebi: eşit ikiz tesisler.** Teklifler sınırları geçiyor
+(ör. fiyat 304.560 TL, aylık kazanç 5.917 TL, geri ödeme 52 ay; bütün bağımsız
+tesislerin geri ödemesi 49–68 ay). Ama her bölgenin iki ilk tesisi her bakımdan
+aynıdır (aynı boy, aynı müşteri, aynı geçmiş) ve `baseline`'da yedi bölge de aynıdır.
+Firmanın en iyi teklifi hep ikiziyle eşit kalır; eşitlik sırayla bozulamadığı için
+kimse alınmaz. Bu kod hatası değil, kural ile başlangıcın çatışmasıdır.
+
+Bilgi için, **yalnız kopyada ve gönderilemez** bir deneme: bir bölgede önceki
+tesisle birebir aynı tesis teklif dışı bırakıldı (bu liste sırası kullanır). S,
+prim 10.000:
+
+| k | Satın alma (oyun) | İlk 24 ayda | Giriş | Bağımsız 120/240/500 | 240'ta ≥4 firma | En büyük pay | En düşük stok | Gerçek geri ödeme (tahmin) |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 522 (46) | %27 | 199 | %50 / %25 / %20,1 | 42 | %42,1 | %124,0 | ort. 75, en çok 92 (63,6) |
+| 2 | 555 (46) | %50 | 95 | %24 / %23 / %18 | 38 | %35,6 | %124,0 | ort. 72, en çok 88 (61,8) |
+
+Bu denemede k = 1 stok dışındaki bütün ölçütleri geçer; `baseline` yine satın
+almasızdır (bölgeler de eşit).
+
+**Sonuç: hiçbir birleşim ölçütleri geçmiyor.** `food.json` tercih sırasındaki ilk aday
+olan S, prim 10.000, k = 1 (`start_fund` 30.814.292 kuruş) ile kaldı. Kalan ölçütler:
+
+- En düşük stok %124,0 (sınır %125; 1 puan eksik). Karşılaştırma oyununda da
+  %124,0: sebep satın alma değil, bütün tesislerin bağımsız başlamasıdır.
+- 240. ayda 5 firmanın en az 4'ünün tesisli olduğu oyun 6 (sınır 40).
+- Diğerleri geçiyor: hata yok, en büyük pay %22,8, 500. ayda bağımsız %83, ilk 24
+  ayda satın alma yok (hiç yok), fiyat farkı ≤ %0,03, devir 0.
+
+Karar kullanıcıda: ikizler arasında sırasız seçim kuralı (ya da ikizsiz başlangıç)
+ve stok sınırı.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.

@@ -14,7 +14,7 @@ use moneywar_society::Region;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Company, CompanyError, Firm, FirmReport, FirmRules, FoodRules, Materials, Plant,
+    Company, CompanyError, Firm, FirmReport, FirmRules, FoodRules, Materials, Plant, Purchase,
     company::{Local, PROFIT_MONTHS, Streaks, core_cost, jobs_for, normal_price, unit_cost},
     firm::Owners,
     math::{BPS, add, approach, mul, ratio, share},
@@ -152,8 +152,80 @@ pub(crate) struct Decided {
     pub firms: Vec<Firm>,
     pub reports: Vec<FirmReport>,
     pub started: Vec<Entry>,
+    /// Bu ay satın alınan tesisler.
+    pub bought: Vec<Purchase>,
     pub ties: u32,
     pub to_outside: u64,
+}
+
+/// Seçimin baktığı: kimin, nereye, kaç ayda döneceği ve ne kadar parayla.
+pub(crate) trait Bid {
+    fn firm(&self) -> usize;
+    fn region(&self) -> usize;
+    fn payback(&self) -> u32;
+    /// Girişte tam bedel (satılık yer seçimi değiştirmez), satın almada fiyat.
+    fn money(&self) -> u64;
+}
+
+impl Bid for Entry {
+    fn firm(&self) -> usize {
+        self.firm
+    }
+    fn region(&self) -> usize {
+        self.region
+    }
+    fn payback(&self) -> u32 {
+        self.payback
+    }
+    fn money(&self) -> u64 {
+        self.full_paid
+    }
+}
+
+impl Bid for Purchase {
+    fn firm(&self) -> usize {
+        self.firm
+    }
+    fn region(&self) -> usize {
+        self.region
+    }
+    fn payback(&self) -> u32 {
+        self.payback
+    }
+    fn money(&self) -> u64 {
+        self.price
+    }
+}
+
+/// Firmanın bir ayda yapabileceği tek yeni iş.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Move {
+    Enter(Box<Entry>),
+    Buy(Purchase),
+}
+
+impl Move {
+    fn bid(&self) -> &dyn Bid {
+        match self {
+            Self::Enter(entry) => entry.as_ref(),
+            Self::Buy(purchase) => purchase,
+        }
+    }
+}
+
+impl Bid for Move {
+    fn firm(&self) -> usize {
+        self.bid().firm()
+    }
+    fn region(&self) -> usize {
+        self.bid().region()
+    }
+    fn payback(&self) -> u32 {
+        self.bid().payback()
+    }
+    fn money(&self) -> u64 {
+        self.bid().money()
+    }
 }
 
 /// Yapımı bir ay ilerletir: süren yapımlar ve bu ay açılacak tesisler.
@@ -316,6 +388,8 @@ fn first_plant(
         },
         points: 0,
         input_bps,
+        // Yeni tesisin kendi bedeli normaldir; `input_bps` firmanın verimidir.
+        base_input_bps: BPS,
         was_short: false,
     };
     Ok((plant, add(mul(stock, cost)?, mul(materials, material)?)?))
@@ -489,25 +563,22 @@ fn is_near(firm: usize, region: usize, owners: &Owners, neighbors: &[(Region, Re
 }
 
 /// Geri ödemesi en kısa olan; eşitlikte komşuda tesisi olan; yine eşitlikte
-/// en az parayla giren (tam fiyatla; satılık yer seçimi değiştirmez). Eşitlik sürerse kimse seçilmez (`Err`); sıra ve numara
-/// kullanılmaz.
-fn best<'a>(
-    offers: &[&'a Entry],
-    is_near: impl Fn(&Entry) -> bool,
-) -> Result<Option<&'a Entry>, ()> {
-    let Some(shortest) = offers.iter().map(|entry| entry.payback).min() else {
+/// en az parayla gelen (girişte tam fiyatla; satılık yer seçimi değiştirmez).
+/// Eşitlik sürerse kimse seçilmez (`Err`); sıra ve numara kullanılmaz.
+fn best<'a, T: Bid>(offers: &[&'a T], is_near: impl Fn(&T) -> bool) -> Result<Option<&'a T>, ()> {
+    let Some(shortest) = offers.iter().map(|offer| offer.payback()).min() else {
         return Ok(None);
     };
-    let first: Vec<&Entry> = (offers.iter().copied())
-        .filter(|entry| entry.payback == shortest)
+    let first: Vec<&T> = (offers.iter().copied())
+        .filter(|offer| offer.payback() == shortest)
         .collect();
-    let near: Vec<&Entry> = (first.iter().copied())
-        .filter(|entry| is_near(entry))
+    let near: Vec<&T> = (first.iter().copied())
+        .filter(|offer| is_near(offer))
         .collect();
     let rivals = if near.is_empty() { first } else { near };
-    let cheapest = rivals.iter().map(|entry| entry.full_paid).min();
-    let cheap: Vec<&Entry> = (rivals.iter().copied())
-        .filter(|entry| Some(entry.full_paid) == cheapest)
+    let cheapest = rivals.iter().map(|offer| offer.money()).min();
+    let cheap: Vec<&T> = (rivals.iter().copied())
+        .filter(|offer| Some(offer.money()) == cheapest)
         .collect();
     match cheap.as_slice() {
         [one] => Ok(Some(one)),
@@ -515,47 +586,81 @@ fn best<'a>(
     }
 }
 
-/// Bu ayın giriş kararları. Yapımı süren ya da kasası tam bedele yetmeyen firma
-/// girmez; bir bölgeye ayda en çok bir firma girer.
+/// Bu ayın kararları. Yapımı süren firma hiçbir şey yapmaz; diğerleri en iyi
+/// girişlerini ve en iyi satın almalarını (`purchases`, kasaya yetenler) geri
+/// ödemeyle karşılaştırır, birini seçer. Bir bölgede ayda en çok bir yeni iş olur.
 pub(crate) fn decide(
     (firms, reports): (&[Firm], &[FirmReport]),
     owners: &Owners,
-    building: &[Entry],
+    (building, purchases): (&[Entry], &[Purchase]),
     sites: &[Site; Region::COUNT],
     rules: Rules,
     neighbors: &[(Region, Region)],
 ) -> Result<Decided, CompanyError> {
-    let near = |entry: &Entry| is_near(entry.firm, entry.region, owners, neighbors);
+    let near = |offer: &Move| is_near(offer.firm(), offer.region(), owners, neighbors);
     let mut ties = 0;
     let mut choices = Vec::new();
     for (firm, state) in firms.iter().enumerate() {
         if building.iter().any(|entry| entry.firm == firm) {
             continue;
         }
-        let offers = (0..Region::COUNT)
+        let entries = (0..Region::COUNT)
             .filter(|region| !owners[*region].contains(&Some(firm)))
             .map(|region| offer((firm, region), &sites[region], building, rules))
             .collect::<Result<Vec<_>, _>>()?;
-        let offers: Vec<&Entry> = (offers.iter().flatten())
+        let entries = (entries.into_iter().flatten())
             .filter(|entry| entry.full_paid <= state.fund)
-            .collect();
-        match best(&offers, near) {
+            .map(|entry| Move::Enter(Box::new(entry)));
+        let buys = (purchases.iter())
+            .filter(|purchase| purchase.firm == firm)
+            .map(|purchase| Move::Buy(purchase.clone()));
+        let offers: Vec<Move> = entries.chain(buys).collect();
+        match best(&offers.iter().collect::<Vec<_>>(), near) {
             Ok(choice) => choices.extend(choice.cloned()),
             Err(()) => ties += 1,
         }
     }
-    let mut started = Vec::new();
+    let (mut started, mut bought) = (Vec::new(), Vec::new());
     for region in 0..Region::COUNT {
-        let rivals: Vec<&Entry> = choices.iter().filter(|e| e.region == region).collect();
+        let rivals: Vec<&Move> = choices.iter().filter(|m| m.region() == region).collect();
         match best(&rivals, near) {
-            Ok(winner) => started.extend(winner.cloned()),
+            Ok(Some(Move::Enter(entry))) => started.push(entry.as_ref().clone()),
+            Ok(Some(Move::Buy(purchase))) => bought.push(purchase.clone()),
+            Ok(None) => {}
             Err(()) => ties += 1,
         }
     }
+    let (firms, reports) = pay(firms, reports, &started, &bought)?;
+    let to_outside = (started.iter())
+        .filter(|entry| entry.seller.is_none())
+        .try_fold(0, |sum, entry| add(sum, entry.to_seller))?;
+    Ok(Decided {
+        firms,
+        reports,
+        started,
+        bought,
+        ties,
+        to_outside,
+    })
+}
+
+/// Girişin ve satın almanın parası firma kasasından çıkar; devralınan yerlerin
+/// parası satıcı firmaya girer.
+fn pay(
+    firms: &[Firm],
+    reports: &[FirmReport],
+    started: &[Entry],
+    bought: &[Purchase],
+) -> Result<(Vec<Firm>, Vec<FirmReport>), CompanyError> {
     let paid = |firm: usize| {
         (started.iter())
-            .find(|entry| entry.firm == firm)
-            .map_or(0, |entry| entry.paid)
+            .filter(|entry| entry.firm == firm)
+            .try_fold(0, |sum, entry| add(sum, entry.paid))
+    };
+    let spent = |firm: usize| {
+        (bought.iter())
+            .filter(|purchase| purchase.firm == firm)
+            .try_fold(0, |sum, purchase| add(sum, purchase.price))
     };
     let sold = |firm: usize| {
         (started.iter())
@@ -565,28 +670,21 @@ pub(crate) fn decide(
     let mut funds = Vec::with_capacity(firms.len());
     let mut books = Vec::with_capacity(reports.len());
     for (firm, (state, report)) in firms.iter().zip(reports).enumerate() {
-        let (paid, sold) = (paid(firm), sold(firm)?);
+        let (paid, spent, sold) = (paid(firm)?, spent(firm)?, sold(firm)?);
+        let out = add(paid, spent)?;
+        let short = || CompanyError::Inconsistent("kasa yetmedi");
         funds.push(Firm {
-            fund: add(state.fund - paid, sold)?,
+            fund: add(state.fund.checked_sub(out).ok_or_else(short)?, sold)?,
         });
         books.push(FirmReport {
             entered: paid,
+            bought: spent,
             sold,
-            closing: add(report.closing - paid, sold)?,
+            closing: add(report.closing.checked_sub(out).ok_or_else(short)?, sold)?,
             ..report.clone()
         });
     }
-    let (firms, reports) = (funds, books);
-    let to_outside = (started.iter())
-        .filter(|entry| entry.seller.is_none())
-        .try_fold(0, |sum, entry| add(sum, entry.to_seller))?;
-    Ok(Decided {
-        firms,
-        reports,
-        started,
-        ties,
-        to_outside,
-    })
+    Ok((funds, books))
 }
 
 /// Devralma kaydı tutarlı mı? Devralınan iş yerleri bölgenin satılık yerlerini
@@ -611,7 +709,8 @@ fn is_fair_sale(entry: &Entry, site: &Site, rules: &EntryRules) -> bool {
 }
 
 /// Giriş kayıtlarını `decide` kullanmadan yeniden kurar: para yalnız firma
-/// kasasından çıkar ve iş yeri bedeli, ilk mal ve tesisin kasasına tam bölünür;
+/// kasasından çıkar (giriş ve satın alma) ve iş yeri bedeli, ilk mal ve tesisin
+/// kasasına tam bölünür;
 /// devralınan yerlerin parası ya satıcı firmanın kasasına ya da (bağımsız
 /// sahipse) `to_outside` ile oyundan çıkar; kasa tam bedele yetmelidir;
 /// firma zaten olduğu ya da yapımı süren bir yere girmez. Bir bölgeye ayda en
@@ -620,7 +719,7 @@ pub(crate) fn check(
     (before, after): (&[Firm], &[Firm]),
     (reports, to_outside): (&[FirmReport], u64),
     owners: &Owners,
-    (building, started): (&[Entry], &[Entry]),
+    (building, started, bought): (&[Entry], &[Entry], &[Purchase]),
     (sites, rules): (&[Site; Region::COUNT], &EntryRules),
     month: u32,
 ) -> Result<(), CompanyError> {
@@ -628,6 +727,12 @@ pub(crate) fn check(
         (started.iter())
             .filter(|entry| entry.firm == firm)
             .map(|entry| u128::from(entry.paid))
+            .sum()
+    };
+    let spent = |firm: usize| -> u128 {
+        (bought.iter())
+            .filter(|purchase| purchase.firm == firm)
+            .map(|purchase| u128::from(purchase.price))
             .sum()
     };
     let sold = |firm: usize| -> u128 {
@@ -646,9 +751,10 @@ pub(crate) fn check(
     let funds = before.len() == after.len()
         && before.len() == reports.len()
         && (before.iter().zip(after).zip(reports).enumerate()).all(|(firm, ((old, new), r))| {
-            u128::from(old.fund) + sold(firm) == u128::from(new.fund) + paid(firm)
+            u128::from(old.fund) + sold(firm) == u128::from(new.fund) + paid(firm) + spent(firm)
                 && r.closing == new.fund
                 && u128::from(r.entered) == paid(firm)
+                && u128::from(r.bought) == spent(firm)
                 && u128::from(r.sold) == sold(firm)
         });
     let places = started.iter().enumerate().all(|(at, entry)| {
@@ -693,4 +799,4 @@ pub(crate) fn check(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

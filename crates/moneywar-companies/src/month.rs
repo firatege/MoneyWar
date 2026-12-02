@@ -41,6 +41,7 @@ pub(crate) struct PlantDesk {
     /// Bu ayki seçimden sonraki pay.
     points: u64,
     input_bps: u32,
+    base_input_bps: u32,
 }
 
 /// Bölgenin, toplum adımından önce belli olan ayı.
@@ -96,6 +97,7 @@ impl Office<'_> {
                     materials: plant.materials,
                     points,
                     input_bps: plant.input_bps,
+                    base_input_bps: plant.base_input_bps,
                 })
             })
             .collect::<Result<_, CompanyError>>()?;
@@ -244,6 +246,7 @@ impl Office<'_> {
             materials: closing,
             points: plant.points,
             input_bps: plant.input_bps,
+            base_input_bps: plant.base_input_bps,
             was_short: kitchen.was_short,
         };
         let report = PlantReport {

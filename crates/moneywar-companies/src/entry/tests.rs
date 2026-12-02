@@ -1,7 +1,16 @@
 use super::*;
 use crate::finance::tests::rules;
 
-fn entry(firm: usize, region: usize, payback: u32) -> Entry {
+/// Satın almadan önce gönderilen verimler (eski başlangıcın 7 firması); giriş
+/// testleri bu verimlerle ölçüldü.
+fn old_firms(food: &FoodRules) -> FirmRules {
+    FirmRules {
+        input_bps: vec![9_100, 9_400, 9_700, 10_000, 10_300, 10_600, 10_900],
+        ..food.firms.clone().unwrap()
+    }
+}
+
+pub(crate) fn entry(firm: usize, region: usize, payback: u32) -> Entry {
     Entry {
         firm,
         region,
@@ -23,6 +32,7 @@ fn entry(firm: usize, region: usize, payback: u32) -> Entry {
             materials: Materials { stock: 0, cost: 0 },
             points: 0,
             input_bps: 10_000,
+            base_input_bps: 10_000,
             was_short: false,
         },
     }
@@ -190,6 +200,7 @@ const fn report(closing: u64, entered: u64) -> FirmReport {
         invested: 0,
         projects: 0,
         entered,
+        bought: 0,
         sold: 0,
         recovered: 0,
         excess: 0,
@@ -225,7 +236,7 @@ fn the_check_catches_lost_money_and_double_entries() {
                 report(state.fund, entered.sum())
             })
             .collect();
-        let chosen = (building, started);
+        let chosen = (building, started, &[][..]);
         check(
             (&before, after),
             (&reports, 0),
@@ -274,7 +285,7 @@ fn the_check_catches_lost_money_and_double_entries() {
     }
     // Rapor kasayla aynı olmalı.
     let reports = [report(4_000, 999), report(5_000, 0)];
-    let chosen: (&[Entry], &[Entry]) = (&[], &started);
+    let chosen: (&[Entry], &[Entry], &[Purchase]) = (&[], &started, &[]);
     assert!(
         check(
             (&before, &paid),
@@ -359,7 +370,7 @@ fn a_firm_never_buys_its_own_places_and_builds_without_a_pool() {
 /// İki rakip tesisli bölgede, verilen iş yeri bedeli ve satılık yerle teklif.
 fn offer_at(local: &Local, place_value: u64, sale: Option<Vacancy>) -> Option<Entry> {
     let food = rules();
-    let firms = food.firms.unwrap();
+    let firms = old_firms(&food);
     let entry = firms.entry.unwrap();
     let foods = [&food; Region::COUNT];
     let site = site_with(local, place_value, sale);
@@ -532,7 +543,7 @@ fn the_check_follows_sale_money_to_its_seller() {
             })
             .collect();
         let started = [entry];
-        let chosen: (&[Entry], &[Entry]) = (&[], &started);
+        let chosen: (&[Entry], &[Entry], &[Purchase]) = (&[], &started, &[]);
         check(
             (&before, &after),
             (&reports, to_outside),
@@ -558,7 +569,7 @@ fn the_check_follows_sale_money_to_its_seller() {
 fn a_chosen_entry_pays_the_seller_firm_for_reused_places() {
     // Arrange: yalnız 3. bölgede tesis var; yerleri 2. firmanın kapanan tesisinin.
     let food = rules();
-    let firm_rules = food.firms.unwrap();
+    let firm_rules = old_firms(&food);
     let entry_rules = firm_rules.entry.unwrap();
     let foods = [&food; Region::COUNT];
     let (busy, empty) = (rivals(), local());
@@ -572,7 +583,7 @@ fn a_chosen_entry_pays_the_seller_firm_for_reused_places() {
     let reports = vec![report(u64::MAX / 4, 0); 3];
     let rules = (&foods, &firm_rules, &entry_rules);
     // Act
-    let decided = decide((&firms, &reports), &owners, &[], &sites, rules, &[]).unwrap();
+    let decided = decide((&firms, &reports), &owners, (&[], &[]), &sites, rules, &[]).unwrap();
     // Assert
     let [chosen] = decided.started.as_slice() else {
         panic!("tek giriş beklenirdi: {:?}", decided.started);
@@ -592,8 +603,98 @@ fn a_chosen_entry_pays_the_seller_firm_for_reused_places() {
     assert_eq!(funds, expected);
     assert_eq!(decided.reports[2].sold, chosen.to_seller);
     assert_eq!(decided.to_outside, 0);
-    let chosen = (&[][..], decided.started.as_slice());
+    let chosen = (&[][..], decided.started.as_slice(), &[][..]);
     let pair = (firms.as_slice(), decided.firms.as_slice());
     let books = (decided.reports.as_slice(), decided.to_outside);
     assert!(check(pair, books, &owners, chosen, (&sites, &entry_rules), 1).is_ok());
+}
+
+fn purchase(firm: usize, region: usize, payback: u32, price: u64) -> Purchase {
+    Purchase {
+        firm,
+        region,
+        plant: 0,
+        worth: price,
+        price,
+        gain: price.div_ceil(u64::from(payback)),
+        payback,
+    }
+}
+
+#[test]
+fn a_purchase_and_an_entry_compete_by_payback_then_neighbor_then_money() {
+    let nobody = |_: &Move| false;
+    let enter = Move::Enter(Box::new(entry(0, 3, 40)));
+    let buy = Move::Buy(purchase(0, 2, 39, 5_000));
+    assert_eq!(best(&[&enter, &buy], nobody), Ok(Some(&buy)));
+    let slow = Move::Buy(purchase(0, 2, 41, 500));
+    assert_eq!(best(&[&slow, &enter], nobody), Ok(Some(&enter)));
+    // Eşit geri ödemede komşu, sonra az para; yine eşitse kimse.
+    let even = Move::Buy(purchase(0, 2, 40, 5_000));
+    let near = |m: &Move| m.region() == 2;
+    assert_eq!(best(&[&enter, &even], near), Ok(Some(&even)));
+    assert_eq!(best(&[&enter, &even], nobody), Ok(Some(&enter)));
+    let same = Move::Buy(purchase(0, 2, 40, 1_000));
+    assert_eq!(best(&[&enter, &same], nobody), Err(()));
+}
+
+#[test]
+fn the_best_buyer_takes_the_plant_and_pays_only_from_its_fund() {
+    let food = rules();
+    let firm_rules = old_firms(&food);
+    let entry_rules = firm_rules.entry.unwrap();
+    let foods = [&food; Region::COUNT];
+    let empty = local();
+    let sites: [Site; Region::COUNT] = std::array::from_fn(|_| site_with(&empty, 1_000, None));
+    let owners: Owners = std::array::from_fn(|_| Vec::new());
+    let firms = vec![Firm { fund: 10_000 }; 4];
+    let reports = vec![report(10_000, 0); 4];
+    let rules = (&foods, &firm_rules, &entry_rules);
+    let offers = [
+        purchase(0, 1, 30, 4_000),
+        purchase(1, 1, 20, 6_000),
+        purchase(2, 4, 50, 3_000),
+        purchase(3, 4, 50, 3_000),
+    ];
+    let decided = decide(
+        (&firms, &reports),
+        &owners,
+        (&[], &offers),
+        &sites,
+        rules,
+        &[],
+    )
+    .unwrap();
+    // Bölge 1'i kısa geri ödemeli firma 1 alır; bölge 4'te eşitlik: kimse almaz.
+    assert_eq!(decided.bought, vec![offers[1].clone()]);
+    assert!(decided.started.is_empty());
+    assert_eq!(decided.ties, 1);
+    let funds: Vec<u64> = decided.firms.iter().map(|f| f.fund).collect();
+    assert_eq!(funds, vec![10_000, 4_000, 10_000, 10_000]);
+    assert_eq!(decided.reports[1].bought, 6_000);
+    assert_eq!(decided.reports[1].closing, 4_000);
+    // Motorun kontrolü: para alıcının kasasından tam fiyatla çıkmalı.
+    let pair = (firms.as_slice(), decided.firms.as_slice());
+    let books = (decided.reports.as_slice(), 0);
+    let chosen = (&[][..], &[][..], decided.bought.as_slice());
+    assert!(check(pair, books, &owners, chosen, (&sites, &entry_rules), 13).is_ok());
+    let unpaid = (firms.as_slice(), firms.as_slice());
+    let free: Vec<FirmReport> = (decided.reports.iter())
+        .map(|r| FirmReport {
+            bought: 0,
+            closing: 10_000,
+            ..r.clone()
+        })
+        .collect();
+    let books = (free.as_slice(), 0);
+    assert!(check(unpaid, books, &owners, chosen, (&sites, &entry_rules), 13).is_err());
+    // Bağımsız sahibe giden para hiçbir firmaya girmez.
+    let elsewhere: Vec<Firm> = (decided.firms.iter().enumerate())
+        .map(|(id, f)| Firm {
+            fund: if id == 0 { f.fund + 6_000 } else { f.fund },
+        })
+        .collect();
+    let books = (decided.reports.as_slice(), 0);
+    let pair = (firms.as_slice(), elsewhere.as_slice());
+    assert!(check(pair, books, &owners, chosen, (&sites, &entry_rules), 13).is_err());
 }

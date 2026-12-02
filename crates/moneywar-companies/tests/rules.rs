@@ -207,7 +207,7 @@ fn bad_rules_are_rejected() {
         rules.firms.as_mut().unwrap()
     }
     type Change = fn(&mut FoodRules);
-    let changes: [Change; 41] = [
+    let changes: [Change; 47] = [
         |r| firms(r).input_bps[3] = 4_999,
         |r| firms(r).input_bps[6] = 20_001,
         |r| r.market.plants.clear(),
@@ -249,8 +249,24 @@ fn bad_rules_are_rejected() {
         |r| r.payout_bps = 10_001,
         |r| r.input_cost = u64::MAX,
         |r| r.reserve_months = u32::MAX,
-        |r| firms(r).shift = 0,
-        |r| firms(r).shift = 7,
+        |r| firms(r).shift = Some(0),
+        |r| firms(r).shift = Some(7),
+        // Eski başlangıç tam 7 firma ister; firmasız firma kuralı olmaz.
+        |r| firms(r).input_bps.truncate(5),
+        |r| firms(r).input_bps.clear(),
+        |r| firms(r).start_fund = u64::MAX,
+        |r| {
+            r.firms = rules().firms;
+            firms(r).entry = None;
+        },
+        |r| {
+            r.firms = rules().firms;
+            firms(r).purchase.as_mut().unwrap().price_bps = 0;
+        },
+        |r| {
+            r.firms = rules().firms;
+            firms(r).purchase.as_mut().unwrap().price_bps = 30_001;
+        },
         |r| firms(r).keep_bps = 10_001,
         |r| firms(r).cap_months = 121,
         |r| firms(r).cap_payout_months = 0,

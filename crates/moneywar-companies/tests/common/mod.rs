@@ -16,12 +16,31 @@ pub fn rules() -> FoodRules {
     FoodRules::from_json(include_str!("../../scenarios/food.json")).unwrap()
 }
 
-/// Firmaları eşit verimli, girişsiz, çekirdek kadrosuz ve kapanışsız kurallar:
-/// yalnız firmalar eşitken doğru olan (simetri, kesin sayı) sınırlar bununla ölçülür.
-pub fn equal() -> FoodRules {
+/// Eski başlangıçtaki (D0–D3) yedi firmanın verimi.
+pub const OLD_SPREAD: [u32; 7] = [9_100, 9_400, 9_700, 10_000, 10_300, 10_600, 10_900];
+
+/// Eski başlangıç: ilk tesisler kaymayla 7 firmanındır, firmaların başlangıç
+/// kasası yoktur ve tesis satın almazlar; verim, giriş, çekirdek kadro ve kapanış
+/// bugünkü kurallarla aynıdır. Satın almadan önceki `food.json` ile birebir aynıdır.
+pub fn old_start() -> FoodRules {
     let rules = rules();
     let firms = rules.firms.map(|firms| FirmRules {
-        input_bps: [10_000; 7],
+        shift: Some(1),
+        start_fund: 0,
+        input_bps: OLD_SPREAD.to_vec(),
+        purchase: None,
+        ..firms
+    });
+    FoodRules { firms, ..rules }
+}
+
+/// Eski başlangıçta firmaları eşit verimli, girişsiz, çekirdek kadrosuz ve
+/// kapanışsız kurallar: yalnız firmalar eşitken doğru olan (simetri, kesin sayı)
+/// sınırlar bununla ölçülür.
+pub fn equal() -> FoodRules {
+    let rules = old_start();
+    let firms = rules.firms.map(|firms| FirmRules {
+        input_bps: vec![10_000; 7],
         entry: None,
         ..firms
     });

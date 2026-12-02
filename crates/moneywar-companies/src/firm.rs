@@ -1,7 +1,7 @@
 //! Firmalar: tesislerin sahibi ve yatırım kasası.
 //!
-//! D0'da kasa yalnız birikir; hiçbir şeye harcanmaz. Kâr payı bugün de
-//! ekonomiden çıktığı için firmalar oyunu değiştirmez.
+//! Kasa, tesislerin kâr payının bir kısmıyla ve başlangıç parasıyla dolar;
+//! tesislerin büyümesine, yeni bölgeye girişe ve tesis satın almaya harcanır.
 
 use moneywar_society::Region;
 use serde::Serialize;
@@ -26,7 +26,7 @@ pub struct Firm {
 pub(crate) type Owners = [Vec<Option<usize>>; Region::COUNT];
 
 /// Firmanın bir ayı.
-/// `opening + kept + returned + sold + recovered = invested + entered + excess + closing`.
+/// `opening + kept + returned + sold + recovered = invested + entered + bought + excess + closing`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FirmReport {
     /// Ay başındaki kasa.
@@ -46,6 +46,8 @@ pub struct FirmReport {
     pub projects: u32,
     /// Yeni bölgeye girişe ayrılan: iş yerleri, ilk mal ve yeni tesisin kasası.
     pub entered: u64,
+    /// Satın aldığı tesislere ödenen: eski sahiplerine gider.
+    pub bought: u64,
     /// Kapanan tesisinin iş yerlerini devralan firmadan gelen.
     pub sold: u64,
     /// Kapanan tesislerinin kalan kasası.
@@ -124,29 +126,40 @@ fn renew<T>(
         .map_err(|_| CompanyError::Inconsistent("bölge sayısı"))
 }
 
-/// Firmanın tesisleri büyümenin parasını firmadan bekler ve firmanın verimiyle
-/// çalışır.
+/// Tesisin, sahibi `owner` olunca hâli: firmanınsa büyümenin parasını firmadan
+/// bekler ve dış girdisi tesisin kendi bedeli × firmanın verimidir; bağımsız
+/// sahipteyse kendi bedeliyle çalışır. Sahiplik her devirde buradan değişir.
+pub(crate) fn owned_by(
+    plant: &Plant,
+    owner: Option<usize>,
+    rules: Option<&FirmRules>,
+) -> Result<Plant, CompanyError> {
+    let efficiency = match (owner, rules) {
+        (Some(firm), Some(rules)) => (rules.input_bps.get(firm).copied())
+            .ok_or(CompanyError::Inconsistent("verimi olmayan firma"))?,
+        (Some(_), None) => return Err(CompanyError::Inconsistent("firma kuralı yok")),
+        (None, _) => BPS,
+    };
+    let input_bps = u32::try_from(share(u64::from(plant.base_input_bps), efficiency)?)
+        .map_err(|_| CompanyError::Overflow)?;
+    Ok(Plant {
+        company: Company {
+            by_firm: owner.is_some(),
+            ..plant.company.clone()
+        },
+        input_bps,
+        ..plant.clone()
+    })
+}
+
+/// İlk tesisler sahiplerine göre işaretlenir.
 pub(crate) fn mark_owned(
     locals: [Local; Region::COUNT],
     owners: &Owners,
     rules: Option<&FirmRules>,
 ) -> Result<[Local; Region::COUNT], CompanyError> {
     renew(locals, owners, |plant, owner| {
-        let efficiency = match (owner, rules) {
-            (Some(firm), Some(rules)) => (rules.input_bps.get(*firm).copied())
-                .ok_or(CompanyError::Inconsistent("verimi olmayan firma"))?,
-            _ => BPS,
-        };
-        let input_bps = u32::try_from(share(u64::from(plant.input_bps), efficiency)?)
-            .map_err(|_| CompanyError::Overflow)?;
-        Ok(Plant {
-            company: Company {
-                by_firm: owner.is_some(),
-                ..plant.company
-            },
-            input_bps,
-            ..plant
-        })
+        owned_by(&plant, *owner, rules)
     })
 }
 
@@ -207,14 +220,16 @@ pub(crate) fn give(
     })
 }
 
-/// İlk sahipler: firma `i`, `k`. tesislerden `(i + k × kayma) mod 7`. bölgedekinin.
+/// İlk sahipler. Eski başlangıçta firma `i`, `k`. tesislerden `(i + k × kayma) mod 7`.
+/// bölgedekinin sahibidir; kayma yoksa bütün tesisler bağımsızdır.
 pub(crate) fn first_owners(rules: Option<&FirmRules>, plants: usize) -> Owners {
     const N: usize = Region::COUNT;
+    let shift = rules.and_then(|r| r.shift);
     std::array::from_fn(|region| {
         (0..plants)
             .map(|k| {
                 // Kayma 1–6 ve 7 asal olduğundan bir firmanın tesisleri ayrı bölgelerdedir.
-                rules.map(|r| (region + N - (k * r.shift as usize) % N) % N)
+                shift.map(|shift| (region + N - (k * shift as usize) % N) % N)
             })
             .collect()
     })
@@ -319,7 +334,8 @@ pub(crate) fn settle(
                 (0, 0)
             };
             let fund = kept - invested;
-            let cap = mul(income.costs, u64::from(rules.cap_months))?;
+            // Tesissiz firmanın başlangıç parası sahibine akmasın.
+            let cap = mul(income.costs, u64::from(rules.cap_months))?.max(rules.start_fund);
             let excess = fund.saturating_sub(cap) / u64::from(rules.cap_payout_months);
             Ok(FirmReport {
                 opening: firm.fund,
@@ -331,6 +347,7 @@ pub(crate) fn settle(
                 invested,
                 projects,
                 entered: 0,
+                bought: 0,
                 sold: 0,
                 recovered: 0,
                 excess,
@@ -370,7 +387,7 @@ fn rebuilt(firm: &Firm, mine: &[&PlantPay], returned: u128, rules: &FirmRules) -
         (0, 0)
     };
     let fund = opening + kept + returned - invested;
-    let cap = total(|p| p.costs) * u128::from(rules.cap_months);
+    let cap = (total(|p| p.costs) * u128::from(rules.cap_months)).max(rules.start_fund.into());
     let excess = fund.saturating_sub(cap) / u128::from(rules.cap_payout_months);
     let payouts = total(|p| p.payout);
     [
