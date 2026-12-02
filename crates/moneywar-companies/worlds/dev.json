@@ -1,0 +1,522 @@
+[
+ {
+  "scenario": "aging",
+  "children": [
+   0,
+   -2,
+   1,
+   2,
+   1,
+   2,
+   0
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "aging",
+  "children": [
+   2,
+   1,
+   1,
+   2,
+   -2,
+   1,
+   -2
+  ],
+  "shift": 1
+ },
+ {
+  "scenario": "aging",
+  "children": [
+   -2,
+   0,
+   1,
+   2,
+   -2,
+   0,
+   2
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "aging",
+  "children": [
+   -1,
+   -1,
+   2,
+   2,
+   0,
+   1,
+   -1
+  ],
+  "shift": 1
+ },
+ {
+  "scenario": "away",
+  "children": [
+   2,
+   0,
+   0,
+   2,
+   0,
+   2,
+   2
+  ],
+  "shift": 1
+ },
+ {
+  "scenario": "away",
+  "children": [
+   -1,
+   -2,
+   -1,
+   0,
+   -2,
+   0,
+   2
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "away",
+  "children": [
+   2,
+   2,
+   0,
+   -2,
+   -1,
+   0,
+   -1
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "away",
+  "children": [
+   -2,
+   1,
+   2,
+   0,
+   0,
+   -1,
+   2
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "baseline",
+  "children": [
+   0,
+   2,
+   2,
+   -2,
+   1,
+   0,
+   2
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "baseline",
+  "children": [
+   0,
+   2,
+   -1,
+   2,
+   -2,
+   -1,
+   1
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "baseline",
+  "children": [
+   0,
+   2,
+   2,
+   -1,
+   1,
+   -2,
+   -1
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "baseline",
+  "children": [
+   -2,
+   -2,
+   0,
+   2,
+   2,
+   2,
+   1
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "craft",
+  "children": [
+   0,
+   -2,
+   2,
+   0,
+   2,
+   2,
+   1
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "craft",
+  "children": [
+   0,
+   -2,
+   2,
+   -1,
+   -1,
+   0,
+   1
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "craft",
+  "children": [
+   -1,
+   -1,
+   1,
+   -1,
+   -1,
+   -2,
+   -1
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "craft",
+  "children": [
+   2,
+   0,
+   2,
+   1,
+   -2,
+   0,
+   1
+  ],
+  "shift": 1
+ },
+ {
+  "scenario": "crisis",
+  "children": [
+   -2,
+   1,
+   -2,
+   0,
+   -2,
+   0,
+   -2
+  ],
+  "shift": 1
+ },
+ {
+  "scenario": "crisis",
+  "children": [
+   -1,
+   2,
+   1,
+   -1,
+   1,
+   2,
+   1
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "crisis",
+  "children": [
+   2,
+   -2,
+   -2,
+   -1,
+   -1,
+   2,
+   0
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "crisis",
+  "children": [
+   -2,
+   2,
+   -1,
+   -2,
+   1,
+   -2,
+   -2
+  ],
+  "shift": 1
+ },
+ {
+  "scenario": "growing",
+  "children": [
+   0,
+   -2,
+   2,
+   0,
+   -1,
+   2,
+   2
+  ],
+  "shift": 1
+ },
+ {
+  "scenario": "growing",
+  "children": [
+   2,
+   2,
+   0,
+   2,
+   2,
+   -2,
+   2
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "growing",
+  "children": [
+   0,
+   2,
+   -2,
+   -2,
+   1,
+   1,
+   0
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "growing",
+  "children": [
+   2,
+   1,
+   2,
+   -1,
+   -2,
+   2,
+   -2
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "migration",
+  "children": [
+   1,
+   -2,
+   1,
+   2,
+   2,
+   -2,
+   0
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "migration",
+  "children": [
+   1,
+   2,
+   -2,
+   -1,
+   0,
+   0,
+   -1
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "migration",
+  "children": [
+   -2,
+   2,
+   -2,
+   1,
+   1,
+   0,
+   2
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "migration",
+  "children": [
+   -2,
+   2,
+   -1,
+   0,
+   -2,
+   0,
+   2
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "mixed",
+  "children": [
+   1,
+   -2,
+   -2,
+   2,
+   2,
+   2,
+   1
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "mixed",
+  "children": [
+   0,
+   2,
+   0,
+   1,
+   -1,
+   -2,
+   -2
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "mixed",
+  "children": [
+   0,
+   1,
+   0,
+   2,
+   0,
+   -2,
+   -2
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "mixed",
+  "children": [
+   1,
+   0,
+   -2,
+   0,
+   2,
+   -2,
+   1
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "price_crisis",
+  "children": [
+   0,
+   0,
+   -1,
+   0,
+   -1,
+   1,
+   0
+  ],
+  "shift": 2
+ },
+ {
+  "scenario": "price_crisis",
+  "children": [
+   1,
+   0,
+   -2,
+   -1,
+   2,
+   1,
+   -2
+  ],
+  "shift": 1
+ },
+ {
+  "scenario": "price_crisis",
+  "children": [
+   1,
+   1,
+   2,
+   1,
+   2,
+   0,
+   0
+  ],
+  "shift": 1
+ },
+ {
+  "scenario": "price_crisis",
+  "children": [
+   0,
+   -2,
+   -1,
+   1,
+   0,
+   1,
+   1
+  ],
+  "shift": 1
+ },
+ {
+  "scenario": "together",
+  "children": [
+   2,
+   2,
+   2,
+   0,
+   0,
+   2,
+   -2
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "together",
+  "children": [
+   1,
+   2,
+   2,
+   2,
+   2,
+   1,
+   2
+  ],
+  "shift": 3
+ },
+ {
+  "scenario": "together",
+  "children": [
+   -1,
+   1,
+   -2,
+   -1,
+   2,
+   -1,
+   2
+  ],
+  "shift": 1
+ },
+ {
+  "scenario": "together",
+  "children": [
+   1,
+   1,
+   -2,
+   -1,
+   1,
+   -1,
+   2
+  ],
+  "shift": 2
+ }
+]

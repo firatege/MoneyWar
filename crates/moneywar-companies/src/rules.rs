@@ -17,6 +17,10 @@ pub(crate) const MAX_PLANTS: usize = 7;
 /// Tesislerin başlangıçtaki toplam boyu, tek şirketin en çok 1,5 katıdır.
 const MAX_TOTAL_SIZE_BPS: u32 = BPS + BPS / 2;
 const MAX_POWER: u32 = 32;
+/// Firma kayması bölge sayısından küçük olmalıdır. Bölge sayısı (7) asal
+/// olduğundan bir firmanın tesisleri hep ayrı bölgelere düşer.
+const MAX_SHIFT: u32 = 6;
+const _: () = assert!(MAX_SHIFT as usize + 1 == Region::COUNT);
 
 /// Ham madde şirketinin gıda şirketinden farkı ve ham madde siparişi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -30,6 +34,21 @@ pub struct RawRules {
     /// göre; farkın bir ayda ne kadarı sipariş edilir?
     pub spare_bps: u32,
     pub speed_bps: u32,
+}
+
+/// Tesislerin sahibi olan firmalar ve yatırım kasaları.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FirmRules {
+    /// Firma `i`, her bölgenin `k` numaralı tesislerinden `(i + k × kayma) mod 7`
+    /// numaralı bölgedekinin sahibidir.
+    pub shift: u32,
+    /// Tesisin kâr payından firma kasasında kalan kısım.
+    pub keep_bps: u32,
+    /// Kasa, tesislerin aylık bütün giderinin bu katını aşarsa fazlası sahibine gider…
+    pub cap_months: u32,
+    /// …her ay bu kadarda biri.
+    pub cap_payout_months: u32,
 }
 
 /// Bölgeler arası ham madde ticareti.
@@ -87,6 +106,8 @@ pub struct FoodRules {
     pub market: MarketRules,
     /// Yoksa bölgeler arası ticaret kapalıdır.
     pub trade: Option<TradeRules>,
+    /// Yoksa bütün tesisler bağımsız sahiplidir.
+    pub firms: Option<FirmRules>,
     /// Kâr payları birim maliyete göredir. Fiyat `normal` ile başlar, stok
     /// normalken ona döner; hep `min` ile `max` arasına doğru gider.
     pub normal_margin_bps: u32,
@@ -208,6 +229,7 @@ impl FoodRules {
         self.validate_raw()?;
         self.validate_market()?;
         self.validate_trade()?;
+        self.validate_firms()?;
         self.validate_months()
     }
 
@@ -281,6 +303,22 @@ impl FoodRules {
         } else {
             Err(CompanyError::InvalidRules(
                 "ticaret sayıları sınırların dışında ya da bölge kendi komşusu",
+            ))
+        }
+    }
+
+    fn validate_firms(&self) -> Result<(), CompanyError> {
+        let is_valid = self.firms.is_none_or(|firms| {
+            (1..=MAX_SHIFT).contains(&firms.shift)
+                && firms.keep_bps <= BPS
+                && firms.cap_months <= MAX_MONTHS
+                && (1..=MAX_MONTHS).contains(&firms.cap_payout_months)
+        });
+        if is_valid {
+            Ok(())
+        } else {
+            Err(CompanyError::InvalidRules(
+                "firma kayması 1–6, kalan pay en çok %100, süreler en çok 120 ay olmalı",
             ))
         }
     }

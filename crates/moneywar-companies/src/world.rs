@@ -7,8 +7,10 @@ use moneywar_society::{
 use serde::Serialize;
 
 use crate::{
-    Company, CompanyError, FoodRules, History, MonthReport, Plant, Route, TradeRules, books,
+    Company, CompanyError, Firm, FirmRules, FoodRules, History, MonthReport, Plant, Route,
+    TradeRules, books,
     company::Local,
+    firm::{self, Owners},
     market,
     math::add,
     month::{Closing, Midmonth, Office, Opening, stall},
@@ -24,11 +26,24 @@ const GENERAL: usize = Job::General as usize;
 pub struct World {
     society: State,
     locals: [Local; Region::COUNT],
+    firms: Vec<Firm>,
+    /// Bölge başına, tesis sırasıyla sahibi olan firma.
+    owners: Owners,
 }
 
 impl World {
     pub fn society(&self) -> &State {
         &self.society
+    }
+
+    /// Firmalar; numarası listedeki sırasıdır.
+    pub fn firms(&self) -> &[Firm] {
+        &self.firms
+    }
+
+    /// Bölgedeki tesislerin sahibi olan firmalar; `None`, bağımsız sahip.
+    pub fn owners(&self, region: Region) -> &[Option<usize>] {
+        &self.owners[region.index()]
     }
 
     /// Gıda tesisleri.
@@ -67,6 +82,7 @@ pub struct Simulation {
     calm: Scenario,
     rules: [Rulebook; Region::COUNT],
     trade: Option<TradeRules>,
+    firms: Option<FirmRules>,
     freights: Freights,
     setups: [Setup; Region::COUNT],
     start: World,
@@ -77,6 +93,16 @@ impl Simulation {
     pub fn new(scenario: &Scenario, rules: &FoodRules) -> Result<Self, CompanyError> {
         rules.validate()?;
         let trade = rules.trade.clone();
+        let firm_rules = rules.firms;
+        let owners = firm::first_owners(firm_rules.as_ref(), rules.market.plants.len());
+        let firms = vec![
+            Firm { fund: 0 };
+            if firm_rules.is_some() {
+                Region::COUNT
+            } else {
+                0
+            }
+        ];
         let freights = match &trade {
             Some(trade) => trade::freights(trade)?,
             None => Freights::default(),
@@ -102,9 +128,15 @@ impl Simulation {
             scenario,
             rules,
             trade,
+            firms: firm_rules,
             freights,
             setups,
-            start: World { society, locals },
+            start: World {
+                society,
+                locals,
+                firms,
+                owners,
+            },
         })
     }
 
@@ -179,14 +211,31 @@ impl Simulation {
         }
         let sellers = world.locals.each_ref().map(|local| &local.raw);
         books::check_trade(&sellers, &closings, &routes, &self.freights, month)?;
+        let plants = closings.each_ref().map(|c| c.plants.clone());
+        let pays = firm::pays(&plants)?;
+        let owners = firm::after_takeovers(&world.owners, &pays)?;
+        let (firms, firm_reports) = match &self.firms {
+            Some(rules) => firm::settle(&world.firms, &owners, &pays, rules)?,
+            None => (Vec::new(), Vec::new()),
+        };
+        let sides = (&world.owners, &owners);
+        let rules = self.firms.as_ref();
+        firm::check(&world.firms, sides, &pays, &firm_reports, rules, month)?;
         let report = MonthReport {
             society: report,
-            plants: closings.each_ref().map(|c| c.plants.clone()),
+            plants,
+            firms: firm_reports,
             raw: closings.each_ref().map(|c| c.raw.clone()),
             regions: closings.map(|c| c.region),
             routes,
         };
-        Ok((World { society, locals }, report))
+        let next = World {
+            society,
+            locals,
+            firms,
+            owners,
+        };
+        Ok((next, report))
     }
 
     /// Bütün siparişler aynı anda, ay başındaki fiyat ve stoklarla karşılanır.
@@ -245,7 +294,7 @@ fn general_workers(society: &State, region: Region) -> (u64, u64) {
 }
 
 /// Bölgeleri sabit sırada işler; ilk hatada durur.
-fn try_regions<T>(
+pub(crate) fn try_regions<T>(
     mut make: impl FnMut(Region) -> Result<T, CompanyError>,
 ) -> Result<[T; Region::COUNT], CompanyError> {
     let items = (Region::ALL.into_iter())
@@ -307,6 +356,33 @@ mod tests {
                 (world.clone(), report)
             })
             .collect()
+    }
+
+    /// D0: bağımsız sahibin devraldığı tesis firmasından çıkar; firma diğer
+    /// tesisiyle sürer, kasası her ay `kalan − fazlası` kadar değişir.
+    #[test]
+    fn a_taken_over_plant_leaves_its_firm() {
+        let history = play_with_stop(126, |_| (), |month| (61..=66).contains(&month));
+        let i = Region::Ege.index();
+        let taken = (1..)
+            .zip(&history)
+            .find(|(_, (_, report))| report.plants[i][0].company.injection > 0)
+            .map(|(month, _)| month)
+            .expect("duran tesis el değiştirir");
+        let firm = history[0].0.owners(Region::Ege)[0].unwrap();
+        for (month, (world, report)) in (1..).zip(&history) {
+            let owner = world.owners(Region::Ege)[0];
+            assert_eq!(owner.is_none(), month >= taken, "ay {month}");
+            let plants = if month >= taken { 1 } else { 2 };
+            assert_eq!(report.firms[firm].plants, plants, "ay {month}");
+        }
+        let funds = history.iter().map(|(world, _)| world.firms()[firm].fund);
+        let changes = funds.clone().zip(funds.skip(1)).zip(&history[1..]);
+        for ((a, b), (_, report)) in changes {
+            let f = &report.firms[firm];
+            assert_eq!(a + f.kept, b + f.excess);
+        }
+        assert!(history[history.len() - 1].0.firms()[firm].fund > 0);
     }
 
     /// Sınır 46: duran tesisin müşterileri diğerine geçer. Diğeri stoğu yettikçe

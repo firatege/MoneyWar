@@ -147,3 +147,26 @@ teklifte bağımsız sahip ve karakter sayıları.
 
 **Ulaşılamayan:** K+S 2008 çalışma metni indirilemedi; sitenin güvenlik sertifikası
 doğrulanamadı, doğrulama kapatılmadı. Yerine aynı modelin başka bir makalesi okundu.
+
+# D araştırması: firma kasası, işçi, çıkış ve batan tesis (2026-12-02)
+
+İşaretler `company-ai-plan.md`'deki gibidir. ✔ ve ● yalnız adı geçen sayfalar içindir;
+hiçbir makale baştan sona okunmadı. Araştırmayı bir ajan yaptı; sayılar burada
+yeniden kontrol edilmedi.
+
+| Kaynak | Bulgu | Bize etkisi |
+|---|---|---|
+| ✔ [Michaely–Roberts 2006](https://rodneywhitecenter.wharton.upenn.edu/wp-content/uploads/2014/04/0618.pdf), s. 4–6 | İngiltere'de hedef dağıtım oranı: sahibi az kişi olan özel şirket 0,29, dağınık özel 0,15, halka açık 0,20. Sahibi az olanlar kâr şokunu hemen dağıtır | Payın %50'si sahibine yüksek; kanıt %15–29 |
+| ✔ [Bates–Kahle–Stulz](https://www.nber.org/system/files/working_papers/w12534/w12534.pdf), özet, s. 3 | ABD sanayisinde nakit/varlık 1980'de %10,5, 2004'te %24,0; ihtiyat güdüsü | Büyük şirket ölçüsü; bize doğrudan taşınmaz |
+| ● [Opler vd. 1999](https://bpb-us-w2.wpmucdn.com/u.osu.edu/dist/0/30211/files/2016/05/Determinants_cash-holdings-1w4ptsv.pdf), s. 8–11 | Riskli nakit akışı daha çok nakit; fazla nakitteki büyük değişimin asıl nedeni faaliyet zararı | |
+| ● [JPMorgan Chase Institute 2016](https://www.jpmorganchase.com/institute/all-topics/business-growth-and-entrepreneurship/report-cash-flows-balances-and-buffer-days) | Küçük işletmenin ortanca nakdi 27 günlük bütün gider; lokanta 16, perakende 19 gün; %25'i 13 günden az | Tesisin bir aylık maaşla yaşaması gerçekçi; 24 aylık maaş tavanı gerçeğin çok üstünde |
+| ○ [Hamermesh 1988](https://www.nber.org/papers/w2572), ● [Weingarden 2017](https://www.federalreserve.gov/econres/feds/files/2017040pap.pdf) giriş | Küçük şokta kadro tutulur, büyük şokta tek seferde kesilir | Ayda %5'lik yavaş kesinti kanıtla desteklenmiyor |
+| ○ [Fujita–Moscarini](https://www.nber.org/digest/mar14/recalls-unemployment), ○ [SF Fed 2020](https://www.frbsf.org/research-and-insights/publications/economic-letter/2020/11/temporary-layoffs-unemployment-pandemic) | İşsiz kalanların %40'ından fazlası eski işverenine döner; geçici çıkarma 6 aya kadar geri çağırma beklentisidir | Üretim durunca maaşı sürdürmek yerine geçici çıkarma |
+| ✔ [Eckbo–Thorburn, ECGI 68/2005](https://www.ecgi.global/sites/default/files/2026-10/fin-068-2005_creditor_financing_and_overbidding_in_bankruptcy_auctions_th.pdf), s. 1–6 | İsveç'te açık birinci fiyat ihalesi; ortalama 2 ay; firmaların ~3/4'ü işler hâlde satılır; tasfiye tahmini taban olur | Kapalı ikinci fiyat (teklif gerçek değer olur) + hurda değeri tabanı |
+| ○ [Bernard–Jensen](https://www.nber.org/papers/w9026), △ [222 kapanış](https://ideas.repec.org/a/eee/proeco/v168y2015icp197-210.html) | 5 yılda tesislerin %32'si kapanıyor; kapanıştan önceki 2 yılda satış ve kârlılık düşüyor | 24 ay zarar penceresi uygun |
+| ✔ [Graham–Harvey 2002](https://people.duke.edu/~charvey/Research/Published_Papers/P76_How_do_CFOs.pdf), s. 10–12 | Finans yöneticilerinin %56,7'si geri ödeme süresini kullanıyor; eşik verilmiyor. △ küçük işletmelerde ortalama en kısa geri ödeme 2,81 yıl | 48 ay biraz uzun; kanıt zayıf |
+| ○ Victoria 3 DD71, △ 1.3 yaması, △ DD119 | Özel yatırım temettünün %20'si; işgücü olmayan yere kurma hatası düzeltildi; şirket binalarının hiç küçülmemesi şikâyeti | İşçi kontrolü (kural 7) ve her sahip için kapanma kuralı gerekli |
+
+**Ulaşılamayan:** Paradox forumu (500), resmî günlük 110/119 sayfaları (404), steamdb
+(403), capitalismlab.com (zaman aşımı). Opler'in ortancası, LoPucki–Doherty sayıları ve
+Lintner 1956 kontrol edilmedi.

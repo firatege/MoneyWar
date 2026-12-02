@@ -37,6 +37,12 @@
     "max_cheap_bps": 2500,
     "reserve_bps": 3000
   },
+  "firms": {
+    "shift": 1,
+    "keep_bps": 7500,
+    "cap_months": 12,
+    "cap_payout_months": 12
+  },
   "normal_margin_bps": 875,
   "min_margin_bps": 250,
   "max_margin_bps": 1500,

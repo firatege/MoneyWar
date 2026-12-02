@@ -3,7 +3,7 @@
 use moneywar_society::{Region, StepReport};
 use serde::Serialize;
 
-use crate::{Decision, PayDecision, Route, TradeReason, World};
+use crate::{Decision, FirmReport, PayDecision, Route, TradeReason, World};
 
 /// Bir gıda ya da ham madde şirketinin bir ayı. Para kuruştur; her ödemenin
 /// alıcısı bellidir.
@@ -133,6 +133,7 @@ pub struct RegionReport {
 pub struct MonthReport {
     pub society: StepReport,
     pub plants: [Vec<PlantReport>; Region::COUNT],
+    pub firms: Vec<FirmReport>,
     pub raw: [CompanyReport; Region::COUNT],
     pub regions: [RegionReport; Region::COUNT],
     pub routes: Vec<Route>,

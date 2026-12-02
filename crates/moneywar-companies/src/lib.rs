@@ -15,6 +15,7 @@ mod chart;
 mod company;
 mod error;
 mod finance;
+mod firm;
 mod html;
 mod market;
 mod math;
@@ -31,13 +32,14 @@ mod world;
 
 pub use company::{Company, Materials, Plant, Project};
 pub use error::CompanyError;
+pub use firm::{Firm, FirmReport};
 pub use html::{Section, render_html};
 pub use pay::PayDecision;
 pub use plan::Decision;
 pub use report::{
     CompanyReport, History, MarketReport, MaterialsReport, MonthReport, PlantReport, RegionReport,
 };
-pub use rules::{FoodRules, MarketRules, PlantRules, RawRules, TradeRules};
+pub use rules::{FirmRules, FoodRules, MarketRules, PlantRules, RawRules, TradeRules};
 pub use setup::in_kurus;
 pub use trade::{Route, RouteKind, TradeReason};
 pub use world::{Simulation, World};

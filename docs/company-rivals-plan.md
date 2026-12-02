@@ -2,7 +2,8 @@
 
 **Durum: C yazıldı ve ölçüldü. İkinci tesis açık: 44, sonucu
 görüldükten sonra gevşetilen dağılım sınırıyla geçti; 45–48 geçti. Nüfus sınırı (4)
-tutmuyor, açık sorunlar "C ölçümleri"nde. D ve E yalnız plan.** Kurallar ve sınırlar ölçümden önce
+tutmuyor, açık sorunlar "C ölçümleri"nde. D0 (firma kasası) yazıldı ve oyunu
+değiştirmedi; D1–D4 ve E plan.** Kurallar ve sınırlar ölçümden önce
 yazıldı. Tek istisna 44'tür: ölçüm biçimi ve dağılım sınırı, kullanıcının onayıyla
 sonuç görüldükten sonra değişti. Yatırım ve karakterin temeli `company-ai-plan.md`,
 şimdiki kurallar `company-plan.md`, kaynaklar `company-research.md` içindedir. Burada
@@ -108,10 +109,10 @@ maliyet ve kapasite tepkisi **yok**, oyun ölçümü değildir):
 
 ### D: firma kasası, giriş, büyüme ve çıkış (herkes aynı karakterde)
 
-1. **Para:** bugün dışarı giden kâr payının %50'si firmanın yatırım kasasında kalır,
-   %50'si sahibine gider. Firma kasası, o ay onaylanan projeler dışında tesise para
-   aktarmaz; zarar eden tesis sürekli kurtarılmaz. Kredi yoktur. Kasa, tesislerin 24
-   aylık maaşını aşarsa fazlanın 1/12'si sahibine gider; para sınırsız birikmez.
+1. **Para:** bugün dışarı giden kâr payının %75'i firmanın yatırım kasasında kalır,
+   %25'i sahibine gider (D0'da güncellendi). Firma kasası, o ay onaylanan projeler dışında tesise para
+   aktarmaz; zarar eden tesis sürekli kurtarılmaz. Kredi yoktur. Kasa, tesislerin 12
+   aylık bütün giderini aşarsa fazlanın 1/12'si sahibine gider; para sınırsız birikmez.
 2. **Büyümeyi yalnız yatırım sistemi yapar.** Bugünkü %5'lik otomatik büyüme firma
    tesislerinde kapanır; yoksa aynı ihtiyaca iki kez yatırım yapılır. Bağımsız sahip
    ve ham madde üreticisi eski kuralla sürer. Boş iş yerlerini kapatmak günlük işte
@@ -541,6 +542,84 @@ tesislerin başlangıç boyları toplamı artık **en çok %150** olabilir: 46'n
 durumu sığar. Bu yalnız başlangıç ayarının kontrolüdür; oyun içindeki büyümeyi
 sınırlamaz. İki yarım tesisin sonuçları değişmez. Tavan, ikinci tesis açıldıktan
 **sonra** kondu.
+
+## D'nin bölünmesi (2026-12-02; koddan önce yazıldı)
+
+C'deki gibi her parça ayrı commit'tir, kendi sınırını geçmeden sonrakine geçilmez.
+D'nin 11 kuralı tek seferde yazılmaz; iş miktarı en büyük risktir.
+
+| Adım | Ne | Oyunu değiştirir mi? | Kabul |
+|---|---|---|---|
+| D0 | Firma, sahiplik ve yatırım kasası (kural 1) | Hayır: kâr payı bugün de ekonomiden çıkıyor | Aşağıda |
+| D1 | Var olan tesisi büyütme yatırımla (kural 2, 3, 6, 7) | Evet | AI planı 1, 4, 5; 53 |
+| D2 | Yeni bölgeye giriş ve ortak ölçek (4, 5, 8, 9) | Evet | 49; AI planı 4 |
+| D3 | Çıkış (10) | Evet | 50 |
+| D4 | Batan tesise teklif (11) | Evet | 51 |
+| Son | Hepsi birlikte | | 52, 53, AI planı 1–5, 7, 8 |
+
+**Dondurulan dünyalar:** `crates/moneywar-companies/worlds/make.py`. Dünya = senaryo
++ bölge başına çocuk/yaşlı kaydırması (44'teki gibi, 44–46 tohumlarındakiler hariç)
++ firma–bölge kayması (1–3). 40 geliştirme dünyası `dev.json`'dadır (tohum 47, SHA-256
+`1fee7f53…079a5b`). 40 test dünyası (tohum 48) yalnız son ölçümde üretilir; özeti
+`ed6cada3…046f72`. Test dünyalarına D bitene kadar bakılmaz.
+
+**Kontroller:** A0 = D'den önceki kural (`53bf94e`): %5'lik kendiliğinden büyüme,
+giriş ve çıkış yok, batan tesisi bağımsız sahip alır. A1 = aynı yapı, ama yatırım
+kararı "son 12 ayın en kârlı tesisi, kasası yetiyorsa büyür"; geri ödeme hesabı ve
+yapımdaki kapasite yok. N = D.
+
+### D0: firma ve yatırım kasası
+
+- Firma `i`, `i`. bölgedeki ilk tesisin ve `(i + kayma) mod 7`. bölgedeki ikinci
+  tesisin sahibidir. Kayma kurallarda verilir; 0 olamaz.
+- Tesis kâr payını bugünkü kuralla hesaplar. Firmanın tesisinde payın `%75`'i
+  (aşağı yuvarlanır) firma kasasına, kalanı sahibine gider. (İlk yazılan %50'ydi;
+  araştırmadan sonra, kullanıcının onayıyla değişti.)
+- Firma kasası, tesislerinin o ayki bütün giderinin (maaş, dış girdi, ham madde) 12
+  katını aşarsa fazlanın 1/12'si (aşağı yuvarlanır) aynı ay sahibine gider. (İlk
+  yazılan 24 aylık maaştı.)
+- Tesis el değiştirirse (bugünkü kural: bağımsız sahip) firmanın olmaktan çıkar.
+  Bağımsız sahibin tesisinde payın tamamı dışarı gider.
+- Firma kasası D0'da hiçbir şeye harcanmaz.
+
+**D0 kabulü:** (1) 10 senaryo × 1.200 ay ve 40 geliştirme dünyası × 500 ayda
+tesis, bölge ve toplum sonuçları `53bf94e` ile **birebir** aynı. (2) Her ay her
+firmada `önceki + kalan pay = sahibine + yeni`; tesis payı = firmada kalan +
+sahibine giden. (3) Firma numaraları karıştırılınca eşleşen firmaların sonuçları
+aynı. (4) Bozma denemesi: payın firmaya gitmemesi, 24 ay sınırının kapanması ve
+el değiştirince sahipliğin kalması testlerce yakalanır.
+
+**D0 sonucu (2026-12-02):** (1) 10 senaryo × 1.200 ay ve 40 geliştirme dünyası × 500
+ay, `53bf94e` ile özet karşılaştırmasında **birebir aynı** (50/50). (2) Kasa hesabı
+her ay `firm::check` ile tesis kayıtlarından yeniden kuruluyor; 300 ayda paylar,
+kalan ve sahibine giden tutuyor. (3) Firma numaraları ters çevrilince sonuçlar
+eşleşiyor. (4) Bozma: payın firmaya gitmemesi 3, 24 ay sınırının kapanması 1,
+devirde sahipliğin kalması 2 testte yakalandı. Bütün testler: yalnız bilinen nüfus
+sınırı kırmızı. Kod incelemesinden sonra `firm::check` kuralları ve sahipliği
+`settle`'dan bağımsız yeniden hesaplıyor; "kasanın tamamı dağıtılır" ve "payın tamamı
+kalır" hataları artık oyunun her adımında hata veriyor. Sahip ve tesis listelerinin
+boyu farklıysa adım hata döner.
+
+### D araştırmasının önerdiği değişiklikler (kullanıcı 2026-12-02'de altısını da onayladı)
+
+Kaynaklar `company-research.md` sonunda. 2. D0'a işlendi; 50 oyun yine birebir
+aynı. 1 sıradaki iştir; 3 onun sonucuna göre denenir.
+
+1. **Kâr payı:** sahibine %50 yerine %25 (kanıt %15–29). Kasa tavanı 24 aylık maaş
+   yerine 12 aylık bütün gider. D1'de kasa harcanmaya başlayınca önem kazanır.
+2. **Duruşta geçici çıkarma (73. ay sorunu):** üretim girdisizlik yüzünden durunca
+   işçiler geçici çıkarılır, maaş durur; 6 ay içinde ilk sırada geri çağrılır.
+   Bugün boşta maaş ödeniyor. Günlük kural değişikliği; bütün sınırlar yeniden ölçülür.
+3. **Toptan kesinti:** zarar sürerse ayda %5 yerine bir seferde talebe göre kesinti.
+   Kanıt bunu destekliyor ama kriz sınırlarını (43, 47) bozabilir; 2'den sonra, ayrı.
+4. **Batan tesis (D4):** kapalı **ikinci fiyat** ihalesi (kazanan ikinci teklifi
+   öder) ve hurda değeri tabanı. Teklif yoksa bugünkü gibi bağımsız sahip; parçalama
+   eklenmez (bölge gıdasız kalmasın).
+5. **Geri ödeme (D1–D2):** 48/72 ay yerine 36/60. Kanıt zayıf; E'deki karakter
+   tablosu da buna göre kaydırılır.
+6. **Çıkış (D3):** iki tesisli firmada tek tesisin kapanması için 12 ay zarar; bütün
+   firmanın çekilmesi 24 ay kalır. "Kalanlar talebin %100'ünü karşılar" ve 24 ay geri
+   dönüş yasağı kaynaktan gelmiyor, oyun kararı olarak kalır.
 
 ## Sıra
 

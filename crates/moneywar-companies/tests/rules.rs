@@ -201,8 +201,11 @@ fn plants_start_at_most_one_and_a_half_times_the_old_size() {
 
 #[test]
 fn bad_rules_are_rejected() {
+    fn firms(rules: &mut FoodRules) -> &mut moneywar_companies::FirmRules {
+        rules.firms.as_mut().unwrap()
+    }
     type Change = fn(&mut FoodRules);
-    let changes: [Change; 33] = [
+    let changes: [Change; 38] = [
         |r| r.market.plants.clear(),
         |r| {
             r.market.plants = vec![r.market.plants[0]; 8];
@@ -242,6 +245,11 @@ fn bad_rules_are_rejected() {
         |r| r.payout_bps = 10_001,
         |r| r.input_cost = u64::MAX,
         |r| r.reserve_months = u32::MAX,
+        |r| firms(r).shift = 0,
+        |r| firms(r).shift = 7,
+        |r| firms(r).keep_bps = 10_001,
+        |r| firms(r).cap_months = 121,
+        |r| firms(r).cap_payout_months = 0,
     ];
     let bad = changes.map(|change| {
         let mut rules = rules();
