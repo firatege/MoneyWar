@@ -447,8 +447,36 @@ alır. Firma–bölge eşleşmesi D'ye kaldı. Test kapsamı ölçülmedi
   maaşlar kasayı tüketiyor, tesis yeterince ham madde alamıyor, üretim yeniden sıfıra
   iniyor ve tesis **73. ayda el değiştiriyor**. Dönüşte yeni sahibin parası da var.
   "Hiç el değiştirme olmasın" koşulu planda yoktu; teste sonradan eklenmişti ve
-  "tesis başına en çok bir" diye gevşetildi. Durma yapaydır. Bunun kural hatası olup
-  olmadığına karar verilmedi, kural değişmedi.
+  "tesis başına en çok bir" diye gevşetildi. Durma yapaydır. Kural değişmedi.
+
+  **İnceleme (2026-12-02, yalnız ayrı kopyada):**
+  - Duruşta işçiler boşta maaş almaya devam ediyor. Kasa 12,2 milyondan 5,1 milyon
+    kuruşa iniyor; kadro ancak 64. aydan sonra ayda %5 azalıyor.
+  - Üretime dönülen ilk ayda satılacak mal yok, ama maaş, girdi ve ham madde
+    ödeniyor. Kasa bir aylık maaşa (1,6 milyon) iniyor.
+  - Sonra tesis kasası hep bir aylık maaş düzeyinde kalarak yaşıyor. Gelecek ayın
+    maaşından artan her kuruşa girdi ya da ham madde alıyor, yedek biriktiremiyor.
+  - **Bulunan tutarsızlık (`market.rs:48`):** üretimin parası hesaplanırken birim
+    başına dış girdi + depodaki ham maddenin bedeli isteniyor. Oysa ödenen yalnız
+    dış girdi (`month.rs:606`), ham madde önceden alınmış. 70. ayda kalan 431 bin
+    kuruş 739'luk tam maliyete bölünüp 583 birim çıkıyor, tesis 578 üretiyor;
+    yalnız dış girdiyle 1.300 civarı üretebilirdi. Hata ham madde eklenince
+    (`90932f4`) girdi bedelinin içine ham madde maliyeti girdiğinde oluştu.
+  - Kopyada düzeltilince bütün testler aynı sonucu verdi (148/149), ama tesis 73.
+    ay yerine **82. ayda** el değiştirdi. Asıl neden tutarsızlık değil, bir aylık
+    maaşla yaşamak. Kurallar kullanıcının kararı olmadan değişmedi.
+  - **Düzeltme (kullanıcı onayladı; koddan önce yazıldı):** üretimin parası yalnız
+    ödenecek dış girdiyle hesaplanır, depodaki ham madde bir daha sayılmaz. Ham madde
+    şirketinde iki bedel aynı olduğu için onun sonucu değişmez. Önce kırmızı test.
+    Kabul: bütün testler eskisi gibi (148/149, yalnız nüfus sınırı kırmızı) ve 44–48'in
+    tek oyunluk koşulları geçer; 6 aylık duruşta el değiştirme kalkmaz, yalnız
+    gecikir. Bozma denemesi yeni testi yakalamalıdır.
+  - **Sonuç:** `stored_materials_are_not_paid_for_twice` eski kodda kırmızıydı (2.800
+    yerine 1.258 birim), düzeltmeyle yeşil. Bütün testler 148/149, 1.500 örnekli
+    rastgele testler geçti, Clippy temiz. On senaryonun 500 ayında, `baseline`,
+    `together` ve `aging`'in 1.200 ve 2.400 ayında stok, açık, el değiştirme, fiyat
+    ve nüfus eskisiyle birebir aynı: hata yalnız kasa daraldığında devreye giriyor.
+    Duruş testinde el değiştirme 73'ten 82. aya kaydı.
 - **47: geçti.** 42 krizde toplam açık tek tesiste 2.486.435, iki tesiste 2.547.429
   (+%2,5; sınır %5).
 - **48: ilk test yetersizdi.** Eşit tesislerde altı ayarın hepsi aynı sonucu verdi,

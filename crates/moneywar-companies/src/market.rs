@@ -45,7 +45,8 @@ pub(crate) fn produce(
     let target = target_output(company.expected_demand, i128::from(left), rules)?;
     let full = mul(staff, rules.output_per_worker)?;
     let possible = ratio(full, now.harvest_bps, u64::from(BPS))?;
-    let affordable = cash.checked_div(now.input_cost).unwrap_or(u64::MAX);
+    // Ham madde önceden alındı; üretimde kasadan yalnız dış girdi çıkar.
+    let affordable = cash.checked_div(now.outside_cost).unwrap_or(u64::MAX);
     let wanted = target.min(possible).min(affordable);
     let made = wanted.min(materials);
     Ok(Output {
@@ -173,6 +174,48 @@ pub(crate) fn restart_price(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::company::{PROFIT_MONTHS, Streaks};
+
+    /// Ham maddesi depoda olan tesis yalnız dış girdiyi öder; parası da yalnız
+    /// onunla sınırlanır. Depodaki ham madde bir daha sayılmaz.
+    #[test]
+    fn stored_materials_are_not_paid_for_twice() {
+        let now = Conditions {
+            wage: 9_500,
+            other_wage: 9_500,
+            input_cost: 730,
+            outside_cost: 328,
+            harvest_bps: 10_000,
+            has_materials: true,
+            material_price: 402,
+            can_restart: true,
+        };
+        let company = Company {
+            cash: 0,
+            stock: 0,
+            jobs: 100,
+            staff: 100,
+            capacity: 120,
+            project: None,
+            price: 1_163,
+            expected_demand: 2_800,
+            expected_yield_bps: 10_000,
+            expected_fill_bps: 10_000,
+            streaks: Streaks::default(),
+            profits: [0; PROFIT_MONTHS],
+            premium_bps: 0,
+            move_carry: 0,
+            staff_part: 0,
+            last_takeover: None,
+        };
+        let made = |cash| {
+            let output = produce(&company, &now, 100, 0, cash, 5_000, &rules()).unwrap();
+            (output.made, output.missing)
+        };
+        assert_eq!(made(2_800 * 328), (2_800, 0));
+        assert_eq!(made(1_000 * 328), (1_000, 0));
+        assert_eq!(made(1_000 * 328 - 1), (999, 0));
+    }
 
     #[test]
     fn a_new_owner_drops_the_crisis_price_but_never_raises_it() {
