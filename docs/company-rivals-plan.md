@@ -728,6 +728,393 @@ ay "kullanılan + dönen" olarak tam karşılandığını denetler. (4) Bölge/t
 uyuşmazlığı hata verir. Sonuç yine 50/50 aynı. Bozmalar: "el değiştiren tesis payı
 harcıyor", "yedek korunmuyor", "dönen pay firmaya yazılmıyor" da yakalanıyor.
 
+## D2 araştırmasının önerileri (2026-12-02; onay bekliyor, kod yok)
+
+Kaynaklar ve ölçüm `company-research.md` sonundaki "D2 araştırması"nda. Bugünkü
+kurallarla (%25, 6 ay, 36/60) hiçbir giriş olmaz; geri ödeme 62–70 ay.
+
+1. **Müşteri büyüklüğe göre gelir.** Yeniden seçen müşterinin ağırlığı = fiyat
+   ağırlığı × tesisin kapasitesi (FHS: başlangıç talebi sermayeyle orantılı). Bugün
+   küçük tesis büyük kadar müşteri çeker; giriş her bölgeye 7 tesis kurdurur. Eşit
+   tesislerde (C'nin başlangıcı) sonuç değişmez; 44–48 yeniden ölçülür.
+2. **Yeni tesis bölge ortalamasının %50'si** (%25 yerine). Var olan firmanın yeni
+   tesisi kanıtta %64–87; %25 sıfırdan kurulan firmanın ölçüsü.
+3. **Yeni tesisin yapımı 12 ay.** Kanıt ~24 ay; var olanı büyütmek 6 ay kalır. 12 oyun
+   kararıdır.
+4. **Açılış fiyatı:** ilk 24 ay normal kâr payının yarısı, sonra normal. Kanıt:
+   yeni tesis %5'ten fazla ucuz, payı zamanla artar.
+5. **Girişte geri ödeme 48/72 ay** (iş yeri + işe başlama yedeği + ilk stok). 36/60
+   girişi tamamen kapatıyor; tek dış ölçü ~4 yıl (zayıf).
+6. **Kim girer:** ortak ölçek yerine bölgeye ayda en çok bir giriş; yapımdaki
+   tesisler bütün sonraki tahminlere girer. Seçim: en kısa geri ödeme → firmanın
+   kendi tesisine komşu bölge → en uzun süredir isteyen. Hepsi eşitse ortak ölçek
+   (eşit firmalar yarı büyüklükte birlikte girer). ID ya da liste sırası kullanılmaz.
+7. **49. sınır:** "tek tesisli pazar" yerine "talebi 12 aydır karşılanamayan, işçisi
+   olan bölge". Fiyat maliyet + sabit kâr olduğu için talebi karşılanan tekel pazarına
+   girmek kârlı değildir; giriş olmaması doğru sonuçtur.
+
+**Yeniden inceleme (2026-12-02, aynı gün; öneriler onaylanmadan):** yukarıdaki yedi
+öneri kendi içinde tutarsız çıktı ve asıl sorun daha derinde.
+
+- Deney (ayrı kopya): 1. öneri uygulandı. Var olan testlerin hepsi geçti, eşit
+  tesislerle 50 oyun birebir aynı. 70/30 başlayan tesisler bugün 120 ayda %52/48'e
+  eşitleniyor (küçük tesis bedava pay alıyor); yeni kuralda %69/31 kalıyor.
+- Ama maliyeti farklı tesislerde yeni kural **kendini besliyor**: girdisi %20 ucuz
+  olan tesis bugün %62 payda duruyor, yeni kuralda 500 ayda %80–83'e çıkıp sürüyor.
+- Kaba hesap (yeni kuralla): doymuş pazara giriş 70–120 ay; mal yetmeyen pazara %25
+  giriş yalnız iş yeri sayılırsa 34–40 ay, yedek ve girdi de sayılırsa 57–63 ay.
+  "Talep −%10" kötü durumu açığı sildiği için 70+ ay. 3., 4. ve 5. öneri birlikte
+  mal yetmeyen pazara girişi bile kapatıyor.
+- **50 oyun × 500 ayda gıda hiç eksik kalmadı (en düşük stok/ihtiyaç %129), el
+  değiştirme 0.** Tesisler %90 dolulukta büyüdüğü ve parası hep yettiği için açık
+  doğmuyor.
+- Girdisi %20 pahalı tesis bile **hiçbir ay zarar etmiyor**: fiyat maliyet + sabit
+  kâr olduğu için yalnız küçülüyor. 24 ay zarar şartlı çıkış (D3) ve batan tesis
+  ihalesi (D4) rekabetle hiç tetiklenmez.
+
+Sonuç: firmalar eşit, fiyat maliyet artı sabit kâr ve ölçek getirisi sabitken giriş,
+çıkış ve ihale için **ekonomik bir neden yok**; D2–D4 planlandığı gibi yazılırsa
+normal oyunda çalışmayan mekanik olur. Karar kullanıcıda.
+
+**Giriş deneyi (2026-12-02; kullanıcı "önce rekabete sebep" yolunu seçti):** kod
+değişmeden, bölgeye müşterisiz üçüncü tesis kuruldu (ortalamanın %25'i ya da %50'si,
+girdisi %0–20 ucuz), 500 ay oynandı. Üç müşteri kuralı ayrı kopyalarda denendi.
+Geri ödeme yalnız iş yeri bedeli içindir, yapım süresi hariçtir (`baseline`, %50 giriş):
+
+| Müşterinin ağırlığı | Verimsiz giren | %20 verimli giren | Uzun vadede pay (verimsiz → %20) | %20 pahalı eski tesis |
+|---|---|---|---|---|
+| Yalnız fiyat (bugün) | 39 ay | 32 ay | %33 → %45 | %38'de durur |
+| Fiyat × √kapasite | 45 ay | 37 ay | %27 → %48 | %35'te durur |
+| Fiyat × kapasite | 57 ay | 43 ay | %17 → %52, artıyor | %20, eriyor |
+
+Üç kuralda da var olan testler geçiyor, eşit tesislerle 50 oyun birebir aynı. Bugünkü
+kuralda verim girişi neredeyse etkilemiyor (herkes bedava üçte bir pay alır); tam
+kapasite kuralında verimli tesis tekele gider. Yedek ve stok da sayılırsa süreler
+53–113 aydır. Hiçbir kuralda el değiştirme yok; yeni tesis ilk aylarda 2–16 ay zarar
+yazıyor.
+
+### D2: rekabetin sebebi ve giriş (kullanıcı 2026-12-02'de onayladı; koddan önce yazıldı)
+
+Yukarıdaki yedi öneri ve D'nin 4, 5, 8, 9. kuralları bunun yerine geçmiştir.
+
+**D2a, müşteri kuralı:** yeniden seçen müşterinin ağırlığı = fiyat ağırlığı ×
+√(tesisin açık iş yeri × 10.000) (tam sayı karekök). Stoksuz tesisin ağırlığı sıfır
+kalır. Kabul: var olan testler aynı; 10 senaryo + 40 dev dünyası `ab3111c` ile
+birebir aynı (tesisler eşit); 70/30 tesisler 120 ayda eşitlenmez (küçüğün payı
+≤%45); %20 pahalı tesisin payı 500 ayda %30–40 arasında durur.
+
+**D2b, firma verimi:** her firmanın bir girdi çarpanı vardır (`firms.input_bps`,
+7 değer). Firmanın tesisinin dış girdi bedeli bu çarpanla çarpılır; verim tesisle
+kalır (el değiştirse de). Önce çarpanlar 10.000 (oyun aynı) ile yazılır; sonra
+9.100–10.900 (%3 adım) açılır ve 43–48 ile nüfus yeniden ölçülür. Sayılar oyun
+kararıdır; ölçüme göre değişebilir, değişirse buraya yazılır.
+
+**D2c, giriş:**
+1. Firma, tesisi olmayan bölgeler için ayda bir tahmin yapar: yeni tesis bölge
+   ortalamasının %50'si, müşterisiz, yapımı 6 ay. Tahmin, bölgenin bugünkü talebi,
+   tesislerin bugünkü fiyat ve kapasitesi (yapımdakiler dahil) ile müşteri kuralının
+   aynısını 72 ay yürütür; yeni tesisin fiyatı firmanın verimiyle hesaplanır.
+2. Geri ödeme = yapım ayları + birikmiş kazancın iş yeri bedelini geçtiği ay. Normalde
+   ≤48, kötü durumda (talep −%10, iş yeri bedeli +%10) ≤72 olmalı. İşe başlama yedeği
+   ve ilk girdi firma kasasından ayrılır ama geri ödemede sayılmaz (tesiste durur).
+3. Kasa bedelin tamamına (iş yeri + yedek + ilk girdi) yetmeli; bölgede boşta işçi
+   yeni tesisin kadrosuna yetmeli. Firma aynı anda en çok bir giriş yürütür.
+4. Bir bölgeye ayda en çok bir giriş: geri ödemesi en kısa olan; eşitse o bölgeye
+   komşu bölgede tesisi olan; yine eşitse en uzun süredir isteyen; yine eşitse o ay
+   kimse girmez (rapora yazılır). ID ve liste sırası kullanılmaz.
+5. Kabul (49 yerine): verimli firma (≥%9) pahalı rakiplerin bölgesine 120 ay içinde
+   girer; en verimsiz firma hiçbir yere giremez; eşit firmalı dünyada giriş 0;
+   500 ayda hiçbir firma gıda satışının %50'sini geçmez; para iki taraflı tutar.
+
+**D2a sonucu (2026-12-02):** karekök kuralı kodda. Var olan testler aynı (yalnız
+bilinen nüfus sınırı kırmızı), 10 senaryo × 1.200 ay + 40 dev dünyası `ab3111c` ile
+tam özetle birebir aynı. 70/30 tesislerde küçüğün payı 120. ayda %30–45; girdisi %10
+pahalı tesisin payı 500. ayda %30–40 ve hiç zarar etmiyor (yeni test).
+
+**D2b sonucu:** mekanizma etkisiz değerlerle (hepsi 10.000) kodda; 50 oyun yine
+birebir aynı. Verimler ayrı kopyada açılınca (10 senaryo × 500 ay): zarar eden ya da
+el değiştiren tesis yok, en düşük stok %130–141; en verimli firmanın 500 aylık kârı
+en verimsizin 1,25–1,4 katı. Kırılan testler:
+
+| Yayılım | Simetri testleri | Prim dönüşü (sınır 8) | Nüfus (`together`) |
+|---|---|---|---|
+| ±%3 (%1 adım) | kırılır (beklenen) | geçer | Güneydoğu 7.609 (eşitken 7.638; sınır 7.830) |
+| ±%6 (%2 adım) | kırılır | `aging`'de 10 | Güneydoğu 7.609 |
+| ±%9 (%3 adım) | kırılır | `aging`'de 10 | Doğu Anadolu 5.363 (sınır 5.473) |
+
+Giriş deneyine göre verimin girişi belirlemesi için firmalar arasında ~%20 girdi
+farkı gerekir; bu ancak ±%9 ile olur. Değerler henüz açılmadı; karar kullanıcıda.
+
+**D2c durumu (2026-12-02):** kod yazıldı (`src/entry.rs`; kural `firms.entry`, yoksa
+oyun aynı). Eşit firmalarda giriş 0 ve oyun girişsiz hâliyle aynı (test geçiyor); para
+hesabı tutuyor. Kısaltma: "en uzun süredir isteyen" eşitlik adımı yazılmadı; eşitlikte
+kimse girmez ve rapora yazılır.
+
+Onaylanan sayılarla (±%9, 48/72) **hiç giriş olmuyor**: en verimli firmanın tahmini
+59–65 ay (yapım dahil). Sebep: ±%9 girdi farkı fiyatta yalnız ±%2,7 eder (girdi, birim
+maliyetin küçük kısmı); giriş deneyindeki "%20 verimli" bundan çok daha büyük bir farktı.
+Kabul testi `efficient_firms_enter_dear_regions` bu yüzden kırmızı.
+
+Sınır geçici olarak 72/96 yapılınca (ayrı kopya, 3 senaryo × 500 ay):
+
+- Giriş başlıyor (25. aydan sonra); satış payı verime göre ayrışıyor (%23 → %4),
+  kimse %50'yi geçmiyor, el değiştirme yok.
+- Tahmin iyimser: tahmin 59–72 ay, gerçek geri ödeme 80–114 ay. Tahmin, işçi alma
+  süresini ve boş kadro maliyetini saymıyor.
+- Giriş durmuyor: çoğu bölge 7 tesise çıkıyor, en verimsiz firma da giriyor
+  (310. ay), zarar eden tesis ayları görülüyor (300–472).
+
+Karar kullanıcıda: sınırlar ve tahminin düzeltilmesi.
+
+**D2c düzeltmesi (kullanıcı 2026-12-02'de 96/120'yi onayladı):**
+
+- Yeni tesis tam kadro ve dolu depoyla açılınca ilk yıl zarar ediyordu (müşterisi
+  yokken ~90 iş açıyor, mal satılmıyor). Artık açılıştan 12 ay sonra beklenen satışa
+  göre kurulur: iş, kasa, ilk mal ve ham madde o kadardır; iş yerleri tamdır.
+- Tahmin artık tesisin stoğunu ve beklentisini de yürütür: beklediği kadar üretir,
+  beklentisini istenen mala `learning_bps` hızıyla yaklaştırır, malı tükenirse ertesi
+  ay müşteri kaybeder. Tahmin süresi 120 ay, sınır 96 (normal) / 120 (kötü durum).
+- Açılan tesisin ilk malı ve ham maddesi dışarıdan gelir; raporda `entries.opened`
+  ile görünür ve bağımsız hesap kontrolü bunu sayar.
+
+Ölçüm (±%9, 3 senaryo × 500 ay, kural yalnız bu testte açık):
+
+| | baseline | growing | together |
+|---|---|---|---|
+| Giren firmalar (giriş sayısı) | 0 (4), 1 (3) | 0 (5), 1 (4), 2 (3) | 0 (4), 1 (3), 2 (2), 3 (1) |
+| İlk giriş | 16. ay | 16. ay | 7. ay |
+| Tahmin / gerçek geri ödeme | 84–96 / 64–70 ay | 85–96 / 62–69 | 94–96 / 65–71 |
+| Bölgedeki en çok tesis | 4 | 5 | 6 |
+| En büyük firmanın satış payı | %32 | %35 | %36 |
+| Zarar eden tesis ayı, el değiştirme | 46, 0 | 72, 0 | 59, 0 |
+
+En verimsiz üç firma hiçbir yere girmiyor; girişler pahalı firmaların bölgelerine
+(4, 5, 6 ve sonra 2, 3) gidiyor ve ~100. aydan sonra duruyor. Tahmin gerçeğe göre
+~25 ay temkinli. Kabul testleri (`equal_firms_never_enter`,
+`efficient_firms_enter_dear_regions`) geçiyor.
+
+**Varsayılan oyunda henüz kapalı** (`food.json`: verimler 10.000, `entry` yok).
+Açılınca 172 testin 16'sı kırılıyor: 13'ü "firmalar eşit / bölgede iki tesis"
+varsayan testler (eşit firmalı kurala taşınmalı); gerçek sınırlar: prim dönüşü
+`aging`'de 9 (sınır 8), nüfus `together` Güneydoğu 7.631 (sınır 7.830; girişsiz
+±%9'da 7.609, eşit firmalarda 7.638).
+
+**Varsayılan oyunda açıldı (kullanıcı 2026-12-02'de onayladı):** `food.json` artık
+±%9 verim ve giriş kuralıyla gelir. Firmalar eşitken doğru olan sınırlar (simetri,
+kesin sayı, iki tesis) `tests/common::equal()` kuralıyla ölçülür: `market`, `trade`,
+`rules`, `firms`, `materials` testleri. `economy` testleri gerçek oyunu ölçer.
+Değişen sınırlar: prim dönüşü 8 → 9 (ölçümden sonra gevşetildi, kullanıcı onayıyla);
+`companies_follow_the_population` artık bölgenin bütün tesislerini sayar.
+
+Sağlık (10 senaryo × 1.200 ay + 40 dev dünyası × 500 ay): hesap hatası 0, el
+değiştirme 0, en düşük stok %127, en büyük firmanın satış payı %36, bir bölgede en çok
+7 tesis. `aging` dışında giriş 6–17 arasında ve yalnız verimli firmalardan.
+
+**`aging` sorunu çözüldü:** bütün firmalar her yere giriyordu (33–35 giriş). Sebep:
+işçi azaldıkça tesisler maaşa prim ekliyor, tahmin ise primsiz maaşa bakıyordu. Tahmin
+artık bölgede fiilen ödenen en yüksek maaşı kullanır. Sonuç: 50 oyunun 50'sinde en
+verimsiz firma hiçbir yere girmiyor; `aging`'de 7 giriş (yalnız en verimli iki firma).
+
+**Prim kuralı düzeltmesi (C kuralı, rekabet ortaya çıkardı):** müşteri kaybedip
+yavaş küçülen tesis primini hiç indiremiyordu (`baseline` + geçici iş artışı: %12 prim
+170 ay kaldı), çünkü küçülme ayları "dolu ay" sayacını sıfırlıyordu. Artık o aylarda
+sayaç bekler, sıfırlanmaz. 23. sınır yeniden geçiyor. Yan etki: `aging`'de prim dönüşü
+10 (sınır 8 → 9 → 10; iki kez ölçümden sonra gevşetildi). Dönüşler ~50 aylık dalgadır
+(10 ay artış, kısmi iniş), aydan aya salınım değil.
+
+**İnceleme (bağımsız, 2026-12-02):** kritik/yüksek bulgu yok. Düzeltilenler: giriş
+kontrolü artık ödenen = iş yeri + ilk mal + tesis kasası, iş yeri = kapasite × değer,
+rapor = kasa ve yapım süresini bağımsız doğrular; eşitlikte komşuluktan sonra en az
+parayla giren seçilir; yapımı süren tesislerin işçisi işsizlerden düşülür; sıfır
+üretimde panik yolu kapandı; gerçek kurallar 10 senaryoda bağımsız hesap kontrolünden
+geçer. Sekiz kasıtlı bozmanın sekizi testlerce yakalanır.
+
+**52 ve 53 (gerçek kurallar, 10 senaryo × 500 ay):** hiçbir firma satışların %38'ini
+geçmiyor, 7 firmanın 7'si tesis sahibi. Ortalama gıda fiyatı eşit firmalı oyundan
+%0,6–0,9 **düşük**; en düşük stok en çok 4 puan düşük; nüfus aynı, refah biraz yüksek.
+
+### D3 ve D4: ölçüme göre ölü mekanik (karar kullanıcıda)
+
+Plandaki çıkış (kural 10) ve batan tesise teklif (kural 11) yazılmadı, çünkü ikisinin
+de tetikleyicisi bu oyunda oluşmuyor:
+
+- 50 oyunda (10 senaryo × 1.200 ay + 40 dünya × 500 ay) el değiştiren tesis **0**.
+- En uzun zarar dizisi 13 ay ve yalnız yeni açılan tesiste; kural 24 ay ister.
+- Kalıcı talep düşüşü kurulamıyor: gıda talebi esnek değil (maaş %50 düşünce fiyat
+  da düşüyor, talep aynı).
+- Müşteri kaybeden tesis batmıyor, küçülüyor (kapasite 217 → 80–120, pay %13–20):
+  50. sınırın "ya da küçülür" kolu zaten sağlanıyor ve testi var
+  (`losing_plants_shrink_without_failing`).
+
+Öneri: D3 ve D4 kapsamdan çıkarılsın; "tesis batar" istenirse önce batmanın sebebi
+(ör. fiyatın maliyetin altına inebilmesi) tasarlanmalı.
+
+**Nüfus sınırının sebebi bulundu (4. sınır, hâlâ kırmızı, 7.631 / 7.830):**
+Güneydoğu küçülen bir bölge. Şirketli oyunda gıda ve ham madde işleri nüfusla birlikte
+azalıyor (genel iş 1.337 → 1.288), kontrol oyununda iş sayısı senaryodan sabit geliyor.
+Daha az iş → daha çok göç → daha az talep. Fark modelin kendisi; sınır ve test
+değiştirilmedi.
+
+**Nüfus karşılaştırması düzeltildi (2026-12-02, kullanıcı "testi yaz" dedi; sınır
+ölçümden sonra kondu):** şirketler bölgenin göç yönünü iki tarafa da güçlendiriyor.
+`together`'da başlangıca göre değişim: Güneydoğu −1.170 → −1.369 (1,17 kat), Marmara
++1.226 → +1.430 (1,17 kat), Doğu −527 → −593 (1,13 kat); ülke toplamı 71.619 → 71.627.
+Yeni kural: ülke toplamı ≤%0,5 farklı; bölge ya eskisi gibi ≤%2 farklı ya da yön aynı
+ve değişim şirketsiz oyundakinin en çok **1,25 katı** (`follows_trend`). Test yeşil.
+
+### Batma deneyi: fiyat tavanı (2026-12-02; kod değişmedi, yalnız kopyada ölçüm)
+
+Kullanıcı sabit giderden emin değil; "yalnız batış kuralı" ile "fiyat tavanı + batış"
+denendi. Tavan: tesis, bölgedeki en ucuz rakibin fiyatının belli bir yüzde üstüne
+çıkamaz. Batış = kasası en küçük kadroya yetmeyen tesisin bugünkü devri. 50 oyun × 500 ay.
+
+| Firma verimi | Tavan | Zarar ayı | En uzun zarar | Batış (oyun) | En düşük stok |
+|---|---|---|---|---|---|
+| ±%9 (bugün) | yok | %0,49 | 8 | 0 | %132 |
+| ±%9 | +%5 / +%3 / +%2 | %0,50–0,66 | 8–10 | 0 | %130 |
+| ±%9 | +%1 / 0 | %0,90 / %0,98 | 15 / 21 | 0 | %128 / %126 |
+| ±%20 | +%2 | %13,7 | 494 | 142 (46) | **%88** |
+| ±%20 | 0 | %21,2 | 445 | 792 (50) | %65 |
+| ±%30 | +%2 | %26,3 | 500 | 3.244 (50) | %53 |
+
+- Yalnız batış kuralı: tetiklenmez (0 batış).
+- ±%9'da tavan da batırmaz: maliyet farkı (%5,4) normal kâr payından (%8,75) küçük.
+- ±%20'de batış başlar ama **hep en verimsiz firma** batar (66 batışın 66'sı 7. firma);
+  devralan bağımsız sahip aynı pahalı tesisle zarara devam eder (76 yeniden batış,
+  494 aylık zarar dizisi) ve gıda eksilir (%88). Tesisi kapatan ya da verimli alıcıya
+  geçiren kural (D3/D4) olmadan bu hâliyle kullanılamaz.
+
+### Batma deneyi: sabit gider (2026-12-02; kod değişmedi, yalnız kopyada ölçüm)
+
+Sabit gider = her gıda tesisinde boydan bağımsız, üretmeyen N kişilik kadro (maaşı
+hanelere gider, para oyunda kalır). Birim maliyete maaş × N / beklenen satış eklenir;
+giriş tahmini de bunu sayar. Tavan yok, firma verimi ±%9. 50 oyun × 500 ay. Normal
+tesis yaklaşık 200 kişidir.
+
+| N | Giriş | Firma tesisi batışı | Batış olan oyun | Zarar ayı | En düşük stok |
+|---|---|---|---|---|---|
+| 0 | 415 | 0 | 0 | %0,5 | %132 |
+| 2 / 5 | 443 / 414 | 0 | 0 | %0,8 / %1,0 | %132 / %130 |
+| 6 | 370 | 31 | 17 | %2,6 | %129 |
+| 7 | 340 | 89 | 32 | %5,0 | %129 |
+| 8 | 255 | 71 | 44 | %5,2 | %130 |
+| 10 | 249 | 150 | 50 | %9,7 | %130 |
+| 20 | 5 | 5 | 5 | %0,4 | %126 |
+
+- Giriş kapalıyken hiçbir N'de batış yok: eski tesisler sabit gideri eşit taşır.
+- Batan hep **yeni açılan küçük tesis**; batan firma oyundan oyuna değişir (1., 2., 3.,
+  4., 6. firma). Gıda eksilmez.
+- Kapatma kuralı olmadığı için batan tesis bağımsız sahipte yeniden batıyor (N=6'da
+  883 tekrar): D3/D4 kuralı şart.
+- Tahmin sabit gideri sayarken bile yeni tesisler batıyor; nedeni araştırılmadı.
+
+### D3: çekirdek kadro ve kapanış (2026-12-02, yazıldı; kullanıcı "a" dedi)
+
+Kullanıcının itirazı: sabit kadro "değer üretmeli". Seçilen anlatım (A): bu kişiler
+tesisi ayakta tutan **çekirdek kadro**dur (bakım, depo, yönetim). B (kadro verim
+kazandırır, boyuna firma karar verir) E'ye bırakıldı.
+
+- `core_crew` (6): her gıda tesisinde boydan bağımsız kadro. Önce o dolar, üretimi
+  kalan işçiler yapar. Birim maliyete maaş × kadro / beklenen satış eklenir; plan,
+  kuruluş ve giriş tahmini bunu sayar. Ham madde şirketinde yoktur.
+- `closes_broke` (açık): kasası en küçük kadronun maaşına yetmeyen tesis, bölgede
+  ayakta kalan rakibi varsa ay sonunda kapanır (`src/exit.rs`). Kasası sahibine
+  gider (bu ilk sürümde kayboluyordu; "Satılık iş yerleri" bölümünde düzeltildi);
+  malı ve ham maddesi silinir, iş yerleri satılığa çıkar; işçileri bölgede kalır. Bölgenin
+  bütün tesisleri aynı ay batarsa hiçbiri kapanmaz, eskisi gibi devralınır. Yapımı
+  ya da firma payı süren tesis kapanmaz. Sıra ve numara kullanılmaz.
+- **Yazılmayanlar:** batan tesise ihale (D4), firmanın tesisini kurtarması, iflas
+  kaydı. Kapanan tesisin iş yerlerinin satışı sonradan yazıldı ("Satılık iş
+  yerleri" bölümü); gönderilen kurallarda kapalıdır.
+
+Ölçüm (50 oyun × 500 ay, kapanış açık):
+
+| Çekirdek kadro | Giriş | Kapanan (oyun) | Devir | En düşük stok | Son tesis sayısı |
+|---|---|---|---|---|---|
+| 0 | 415 | 0 | 0 | %132 | 22,3 |
+| **6** | 382 | 49 (25) | 0 | %129 | 20,7 |
+| 7 | 300 | 41 (33) | 0 | %131 | 19,2 |
+| 8 | 246 | 58 (38) | 0 | %130 | 17,8 |
+
+6'da kapananlar 2., 4. ve 6. firmanın tesisleri; kapanan tesis çekirdek kadroya kadar
+küçülmüş olur (ortalama 6 işçi, stok 0). Tesissiz kalan firma yok.
+
+**Bedeli:** çekirdek kadro gıdayı pahalılaştırır. Eşit firmalı oyunda ortalama fiyat
++%1,1 (`baseline`), +%1,1 (`together`), +%1,7 (`aging`). 53. sınır artık aynı çekirdek
+kadrolu eşit oyunla karşılaştırır (yarışın etkisi: −%0,1 / −%0,35 / +%0,4); eski,
+kadrosuz oyuna göre toplam fark +%1,0 / +%0,75 / +%2,2.
+
+Testler o gün 190/190 (nüfus dahil hepsi yeşil; satış düzeltmesiyle 205), Clippy temiz. Bozmalar 4/4 yakalandı: son
+tesis koruması, üreten çekirdek kadro, yapımı süren tesisin kapanması, sıfır çekirdek
+maliyeti. Eşit firmalı test kuralları (`equal()`) kadrosuz ve kapanışsızdır.
+
+### Satılık iş yerleri (2026-12-02; yazıldı, gönderilen kurallarda kapalı)
+
+**İlk deneme ve kusuru.** Kapanan tesisin iş yerleri yalnız kapanış ayında, yarı
+fiyatına satılıktı ve indirimli bedel giriş tahminine giriyordu. 50 oyun × 500 ay,
+çekirdek kadro 6, kapanış açık:
+
+| | Giriş | Satış | Kapanan (oyun) | Bölgede en çok kapanış |
+|---|---|---|---|---|
+| Satışsız (B) | 382 | 0 | 49 (25) | 2 |
+| İndirim tahminde | 454 | 77 | 121 | 5 |
+
+Satın alınan 77 tesisin 77'si yeniden kapandı: iki firma aynı bölgede birbirinin
+batan tesisini alıp duruyordu. Sebep: indirim, bir tesis daha taşıyamayan bölgede
+tahmini geçiriyordu. Tam fiyat + hızlı açılış ise hiç satış üretmedi, çünkü yerler
+yalnız bir ay satılıktı.
+
+**Kural (bugünkü):**
+
+- Tahmin, kötü durum, geri ödeme, seçim (`best`) ve kasa sınırı her zaman **tam iş
+  yeri bedeli ve tam yapım süresiyle** yapılır (`Entry::full_paid`, `payback`).
+  Satılık yer girişi kabul ettiremez, kazananı değiştiremez.
+- Kabul edilen giriş, ancak ondan sonra satılık yerleri devralır: devraldığı kadarı
+  için hurda fiyatını (`scrap_bps`, %50) eski sahibine öder ve `handover_months`
+  (1) ayda açılır. Kalan yerleri tam fiyatla yapar.
+- Yerler `sale_months` ay satılık kalır (yeni kural; 0 = satış yok). Bölgede tek
+  havuz vardır: yeni kapanış eskisini siler; aynı ay iki kapanış olursa hangisinin
+  satılacağı sırasız seçilemez, hiçbir yer satılık kalmaz. Devralınan yerler
+  havuzdan düşer, satılmayanlar süre bitince yok olur. Firma kendi kapanan
+  tesisinin yerlerini almaz. Havuz `World::for_sale` içinde tutulur (`src/sale.rs`).
+
+**Düzeltilen iki hata:**
+
+1. Kapanan tesisin kalan kasası hiçbir yere yazılmıyor, kayboluyordu. Artık
+   firmanın tesisiyse aynı ay firmanın kasasına girer (`FirmReport::recovered`;
+   firma hesabı `opening + kept + returned + sold + recovered = invested + entered
+   + excess + closing`), bağımsız sahibinse oyundan çıkar ve `Closed::to_outside`
+   olarak yazılır. Motorun kendi kontrolü (`exit::check`) ve `tests/firms.rs` ikisini
+   de bağımsız yeniden kurar.
+2. Satıcısı bağımsız sahip olan satışta para hiçbir kayda girmiyordu. Artık
+   `EntryReport::to_outside` olarak yazılır; kontrol, satış parasının tamamının ya
+   satıcı firmaya ya da bu kayda gittiğini doğrular.
+
+**Ölçüm** (50 oyun × 500 ay, çekirdek kadro 6, kapanış açık; hata satırı yok):
+
+| `sale_months` | Giriş | Satış (oyun) | Kapanan (oyun) | Yapılan / satın alınan | Bölgede en çok | Kapananın ömrü | Devir | Zarar ayı | En düşük stok (24. aydan sonra) | En büyük firma payı | Son tesis | Tesissiz firma | Satıcıya para | Firmaya dönen kasa |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 382 | 0 (0) | 49 (25) | 49 / 0 | 2 | ort. 121,8, en çok 332 | 0 | %1,60 | %129 | %33 | 20,7 | 0 | 0 | 4.330 TL |
+| 12 | aynı | 0 (0) | aynı | aynı | aynı | aynı | aynı | aynı | aynı | aynı | aynı | aynı | 0 | aynı |
+| 24 | aynı | 0 (0) | aynı | aynı | aynı | aynı | aynı | aynı | aynı | aynı | aynı | aynı | 0 | aynı |
+| 60 | aynı | 0 (0) | aynı | aynı | aynı | aynı | aynı | aynı | aynı | aynı | aynı | aynı | 0 | aynı |
+
+`sale_months: 0` satışsız B ile birebir aynı (382 giriş, 25 oyunda 49 kapanış);
+kasanın firmaya dönmesi sonucu değiştirmedi (toplam 4.330 TL, kapanan tesis zaten
+parasızdır). 12, 24 ve 60'ta da hiç satış yok. Havuz çalışıyor (60'ta 2.940
+bölge-ay satılık yer vardı), ama tam bedelle tahmini geçip satılık yerli bölgeye
+giren rakip hiç çıkmadı: bir kapanıştan sonra o bölgeye 5 giriş oldu, beşi de
+tesisi kapanan firmanın kendisi (0–6 ay sonra), o da kendi yerini alamaz.
+
+**Gönderilen değer: `sale_months: 0`.** Kabul ölçütü en az bir satış istiyordu;
+hiçbir değer satış üretmedi. Başka sayı ayarlanmadı. Kural ve kontrolleri kodda
+duruyor; testler satışı birim düzeyinde ve 24 aylık havuzla üç senaryoda sınıyor.
+
+**Hâlâ yazılmayanlar:** alıcılar arasında ihale, sağlıklı tesisin satışı, firmanın
+batan tesisini kurtarması, iflas kaydı. İleride çok oyunculu oyunda oyuncular firma
+kurup tesis alacak; bu yüzden sahiplik devri genel kalmalı (satıcı bir firma,
+bağımsız sahip ya da ileride oyuncu olabilir).
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.

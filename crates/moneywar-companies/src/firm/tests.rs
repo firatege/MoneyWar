@@ -5,6 +5,8 @@ const RULES: FirmRules = FirmRules {
     keep_bps: 5_000,
     cap_months: 24,
     cap_payout_months: 12,
+    input_bps: [10_000; 7],
+    entry: None,
 };
 
 fn pay(payout: u64, costs: u64) -> PlantPay {

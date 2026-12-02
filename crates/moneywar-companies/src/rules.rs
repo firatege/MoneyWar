@@ -4,7 +4,7 @@ use moneywar_society::Region;
 use serde::Deserialize;
 
 use crate::{
-    CompanyError,
+    CompanyError, EntryRules,
     math::{BPS, share},
 };
 
@@ -17,6 +17,7 @@ pub(crate) const MAX_PLANTS: usize = 7;
 /// Tesislerin başlangıçtaki toplam boyu, tek şirketin en çok 1,5 katıdır.
 const MAX_TOTAL_SIZE_BPS: u32 = BPS + BPS / 2;
 const MAX_POWER: u32 = 32;
+const MAX_CORE_CREW: u64 = 1_000;
 /// Firma kayması bölge sayısından küçük olmalıdır. Bölge sayısı (7) asal
 /// olduğundan bir firmanın tesisleri hep ayrı bölgelere düşer.
 const MAX_SHIFT: u32 = 6;
@@ -49,6 +50,11 @@ pub struct FirmRules {
     pub cap_months: u32,
     /// …her ay bu kadarda biri.
     pub cap_payout_months: u32,
+    /// Firmaların verimi: tesislerinin dış girdi bedeli bununla çarpılır
+    /// (10.000 = normal). Verim tesisle kalır, tesis el değiştirse de.
+    pub input_bps: [u32; Region::COUNT],
+    /// Firmalar olmadıkları bölgelere girer mi?
+    pub entry: Option<EntryRules>,
 }
 
 /// Bölgeler arası ham madde ticareti.
@@ -170,6 +176,11 @@ pub struct FoodRules {
     /// Kasası bu kadroya yetmeyen şirket el değiştirir.
     pub min_crew_bps: u32,
     pub takeover_months: u32,
+    /// Her tesisi ayakta tutan çekirdek kadro (bakım, depo, yönetim). Tesisin
+    /// boyundan bağımsızdır; önce bu kadro dolar, üretimi kalan işçiler yapar.
+    pub core_crew: u64,
+    /// Kasası biten tesis, bölgede rakibi varsa kapanır mı? Yoksa el değiştirir.
+    pub closes_broke: bool,
 }
 
 impl FoodRules {
@@ -184,6 +195,9 @@ impl FoodRules {
         let error = |reason| Err(CompanyError::InvalidRules(reason));
         if !(1..=MAX_VALUE).contains(&self.output_per_worker) || self.input_cost > MAX_VALUE {
             return error("verim 1–1.000.000, girdi en çok 1.000.000 olmalı");
+        }
+        if self.core_crew > MAX_CORE_CREW {
+            return error("çekirdek kadro en çok 1.000 kişi olmalı");
         }
         let margins = [
             self.min_margin_bps,
@@ -244,6 +258,8 @@ impl FoodRules {
         Ok(Self {
             output_per_worker: output,
             input_cost: self.raw.input_cost,
+            // Çekirdek kadro yalnız gıda tesisindedir.
+            core_crew: 0,
             ..self.clone()
         })
     }
@@ -313,12 +329,24 @@ impl FoodRules {
                 && firms.keep_bps <= BPS
                 && firms.cap_months <= MAX_MONTHS
                 && (1..=MAX_MONTHS).contains(&firms.cap_payout_months)
+                && (firms.input_bps.iter()).all(|input| (BPS / 2..=2 * BPS).contains(input))
+                && firms.entry.is_none_or(|entry| {
+                    (1..=BPS).contains(&entry.size_bps)
+                        && (1..=MAX_MONTHS).contains(&entry.build_months)
+                        && (1..=MAX_MONTHS).contains(&entry.forecast_months)
+                        && entry.payback_months.max(entry.bad_payback_months) <= 2 * MAX_MONTHS
+                        && entry.bad_demand_bps <= BPS
+                        && (BPS..=2 * BPS).contains(&entry.bad_place_bps)
+                        && entry.scrap_bps <= BPS
+                        && (1..=MAX_MONTHS).contains(&entry.handover_months)
+                        && entry.sale_months <= MAX_MONTHS
+                })
         });
         if is_valid {
             Ok(())
         } else {
             Err(CompanyError::InvalidRules(
-                "firma kayması 1–6, kalan pay en çok %100, süreler en çok 120 ay olmalı",
+                "firma kayması 1–6, kalan pay en çok %100, süreler en çok 120 ay, verim %50–200 olmalı; giriş: büyüklük %0–100, yapım ve tahmin 1–120 ay, satış en çok 120 ay",
             ))
         }
     }

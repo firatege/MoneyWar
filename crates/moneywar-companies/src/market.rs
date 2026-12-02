@@ -2,8 +2,8 @@
 
 use crate::{
     Company, CompanyError, FoodRules,
-    company::{fill_rate, normal_price, unit_cost},
-    math::{BPS, approach, mul, ratio, share, step_size},
+    company::{core_cost, fill_rate, normal_price, unit_cost},
+    math::{BPS, add, approach, mul, ratio, share, step_size},
     plan::{restock, target_output},
     setup::Conditions,
 };
@@ -43,7 +43,10 @@ pub(crate) fn produce(
     rules: &FoodRules,
 ) -> Result<Output, CompanyError> {
     let target = target_output(company.expected_demand, i128::from(left), rules)?;
-    let full = mul(staff, rules.output_per_worker)?;
+    let full = mul(
+        staff.saturating_sub(rules.core_crew),
+        rules.output_per_worker,
+    )?;
     let possible = ratio(full, now.harvest_bps, u64::from(BPS))?;
     // Ham madde önceden alındı; üretimde kasadan yalnız dış girdi çıkar.
     let affordable = cash.checked_div(now.outside_cost).unwrap_or(u64::MAX);
@@ -113,11 +116,13 @@ pub(crate) fn learn(
     let seen = now.harvest_bps.max(MIN_YIELD_BPS);
     let yield_bps = approach(company.expected_yield_bps, seen, speed)?;
     let fill = fill_rate(company.staff, company.jobs, rules)?;
+    let demand = approach(company.expected_demand, demand, speed)?;
+    let made = unit_cost(now.wage, now.input_cost, yield_bps, rules)?;
     Ok(Outlook {
         fill_bps: approach(company.expected_fill_bps, fill, speed)?,
-        demand: approach(company.expected_demand, demand, speed)?,
+        demand,
         yield_bps,
-        unit_cost: unit_cost(now.wage, now.input_cost, yield_bps, rules)?,
+        unit_cost: add(made, core_cost(now.wage, demand, rules)?)?,
     })
 }
 
@@ -232,8 +237,12 @@ mod tests {
         assert_eq!((price(3_000), price(900)), (normal, 900));
     }
 
+    /// Bu testlerin sayıları çekirdek kadrosuz tesise göredir.
     fn rules() -> FoodRules {
-        FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap()
+        FoodRules {
+            core_crew: 0,
+            ..FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap()
+        }
     }
 
     fn price(now: u64, left: u64, month: u32) -> u64 {

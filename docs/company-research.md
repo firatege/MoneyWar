@@ -170,3 +170,33 @@ yeniden kontrol edilmedi.
 **Ulaşılamayan:** Paradox forumu (500), resmî günlük 110/119 sayfaları (404), steamdb
 (403), capitalismlab.com (zaman aşımı). Opler'in ortancası, LoPucki–Doherty sayıları ve
 Lintner 1956 kontrol edilmedi.
+
+# D2 araştırması: yeni bölgeye giriş (2026-12-02)
+
+İşaretler yukarıdaki gibidir. Araştırmayı iki ajan yaptı; sayılar burada yeniden
+kontrol edilmedi. ✔ yalnız adı geçen tablo ve sayfalar içindir.
+
+| Kaynak | Bulgu | Bize etkisi |
+|---|---|---|
+| ✔ [Dunne–Roberts–Samuelson 1988](https://www.edegan.com/pdfs/Dunne%20Roberts%20Samuelson%20(1988)%20-%20Patterns%20of%20Firm%20Entry%20and%20Exit%20in%20US%20Manufacturing%20Industries.pdf), Tablo 3, 10, 11 | Var olan firmanın yeni tesisi, sektör ortalamasının ~%87'si (0,69–0,98); sıfırdan kurulan firma %23–31. Yeni tesislerin %50–54'ü ~5 yılda kapanıyor. Sektöre giriş, bölgeye değil | %25 yeni firma ölçüsü; firmanın yeni tesisi daha büyük |
+| ✔ [Foster–Haltiwanger–Syverson 2016](https://econ.umd.edu/sites/www.econ.umd.edu/files/pubs/Economica_FHS_January_2016.pdf), Tablo 1, s. 95–96, 103–106 | Aynı fiyatta yeni tesis eskinin %41'ini satar (5–9 yaş %62, 10–14 yaş %68); çok tesisli firmanınki ~%64. Başlangıç talebi sermayeyle (esneklik 0,94) ve ana firmanın büyüklüğüyle artar; talep stoku yılda %19 aşınır | Bizim aylık %2 yeniden seçim (yılda ~%21,5) iyi ayarlı. **Müşteri tesis büyüklüğüne göre gelir**, bizde gelmiyor |
+| ✔ [Foster–Haltiwanger–Syverson 2008](https://www.nber.org/papers/w11555.pdf), Tablo 4 metni | Yeni tesisler %5'ten fazla ucuz satar, kâr payı zamanla artar | "Maliyet + normal kâr" açılış fiyatı kanıta ters |
+| ✔ [Holmes 2011](https://www.nber.org/system/files/working_papers/w13783/w13783.pdf), giriş ve model | Wal-Mart yeni mağazayı hep var olan ağının yanına açtı; yamyamlığı kabul etti | Firmanın yeri, tercihleri ayırır: komşu bölge |
+| ● [Koeva 2000](https://ideas.repec.org/p/imf/imfwpa/2000-138.html) | Yeni tesis çoğu sektörde ~2 yılda kurulur; süre büyüklüğe az bağlı | 6 ay kısa |
+| ○ Gilbert–Lieberman 1987, ○ Christensen–Caves 1997, ○ Mankiw–Whinston 1986 | Birinin yatırımı rakipleri bir süre caydırır; duyuru yarış da başlatabilir; benzer üründe serbest giriş fazla olur | Ortak ölçek gerçekte yok; duyurulan proje sonraki tahminlere girer |
+| △ Ellickson 2007, △ Grocery Outlet (üçüncü kişi yazısı) | Süpermarketler pazar büyüklüğünden bağımsız 4–6 firmalı; yeni mağaza ~4 yılda olgunlaşır ve bedelini öder | Kanıt zayıf |
+| ✔ [Victoria 3 DD71](https://www.paradoxinteractive.com/games/victoria-3/news/dev-diary-71-autonomous-investment-in-1-2), △ 1.3 yaması | Yatırım yapay zekâsı sıradaki binaların fiyata etkisini sayar; 1.3'te altyapısız yere aşırı yapım azaltıldı; işçisiz yere yapım şikâyeti | Yapımdakiler ve işçi kontrolü şart |
+| ✔ [OpenTTD SimpleAI](https://wiki.openttd.org/en/Community/AI/SimpleAI), △ forum | Aynı yapay zekâlar aynı iki kasabaya hat çekip sıfır kazandı; çözüm rastgelelik ve "%60'ı taşınıyorsa girme" | Aynı veriye bakan eşit firmalar aynı yere koşar |
+| ✔ [Dosi vd. WP2014-19](https://www.ofce.sciences-po.fr/pdf/dtravail/WP2014-19.pdf) §2.2, ✔ [Caiani vd. 2016](https://business.columbia.edu/) §2–3 | Giren, ortalamanın %10–90'ı; giriş yalnız batanın yerine. Caiani "yoktan para" ile girişi eleştirir | Giriş parası firma kasasından çıkar (bizde öyle) |
+| ● Halka arzda orantılı paylaştırma | Orantılı kesinti şişirilmiş istek doğurur | İstek büyüklüğü kuralla sabit olmalı |
+
+**Ölçüm (kod, 10 senaryo × 8 an × 7 bölge, D1):** dolu bir iş yeri yalnız yapım
+bedeliyle ~22 ayda, işe başlama yedeği ve ilk stokla ~50 ayda kendini öder. Müşteri
+kuralı fiyata bakar, büyüklüğe bakmaz; eşit fiyatta her tesis uzun vadede eşit pay
+alır. Bu yüzden küçük giren hızla dolar ve küçülmek geri ödemeyi kısaltır. Planlanan
+kurallarla (%25, 6 ay, yedek+stok dahil, 36/60) giriş geri ödemesi 62–70 ay: **hiçbir
+giriş olmaz**. Yalnız yapım bedeli sayılsa bile normal 40–44 ay > 36. Sakin
+senaryolarda yedi bölgenin sayıları aynıdır: giriş açılırsa her yerde birden açılır.
+
+**Ulaşılamayan:** lem.sssup.it (sertifika), CESifo (SSL), steamdb (403), Kingston
+(DNS); Geroski, Mata–Portugal, Jia, Ellickson tam metinleri.

@@ -6,7 +6,10 @@ use moneywar_society::{
 
 use crate::{
     Company, CompanyError, FoodRules, Materials,
-    company::{Local, PROFIT_MONTHS, Plant, Streaks, fill_rate, jobs_for, normal_price, unit_cost},
+    company::{
+        Local, PROFIT_MONTHS, Plant, Streaks, core_cost, fill_rate, jobs_for, normal_price,
+        unit_cost,
+    },
     math::{BPS, add, mul, portions, ratio, share},
     month::Opening,
     rules::PlantRules,
@@ -132,7 +135,7 @@ pub(crate) fn start_local(
     let input_cost = add(rules.food.input_cost, raw.price)?;
     let (food, food_cost) = found(demand, wage, input_cost, fill, &rules.food)?;
     let plants = (rules.food.market.plants.iter())
-        .map(|plant| open_plant(&food, &raw, demand, plant, &rules.food))
+        .map(|plant| open_plant(&food, &raw, (demand, wage, food_cost), plant, &rules.food))
         .collect::<Result<Vec<_>, _>>()?;
     let jobs = plants.iter().map(|plant| plant.company.jobs);
     let jobs: Vec<u64> = jobs.chain([raw.jobs]).collect();
@@ -174,19 +177,28 @@ pub(crate) fn start_local(
 fn open_plant(
     whole: &Company,
     raw: &Company,
-    demand: u64,
+    (demand, wage, cost): (u64, u64, u64),
     plant: &PlantRules,
     rules: &FoodRules,
 ) -> Result<Plant, CompanyError> {
     let part = |value| share(value, plant.size_bps);
     let materials = add(demand, share(demand, rules.raw.spare_bps)?)?;
+    // Çekirdek kadro tesisin boyuna bölünmez; her tesis kendi kadrosunu kurar.
+    let core = rules.core_crew;
+    let core_cash = mul(mul(core, wage)?, u64::from(rules.start_cash_months))?;
+    let expected_demand = part(whole.expected_demand)?;
+    let price = match core {
+        0 => whole.price,
+        _ => normal_price(add(cost, core_cost(wage, expected_demand, rules)?)?, rules)?,
+    };
     Ok(Plant {
         company: Company {
-            cash: part(whole.cash)?,
+            cash: add(part(whole.cash)?, core_cash)?,
             stock: part(whole.stock)?,
-            jobs: part(whole.jobs)?,
-            capacity: part(whole.capacity)?.max(1),
-            expected_demand: part(whole.expected_demand)?,
+            jobs: add(part(whole.jobs)?, core)?,
+            capacity: add(part(whole.capacity)?, core)?.max(1),
+            expected_demand,
+            price,
             ..whole.clone()
         },
         materials: Materials {
@@ -269,6 +281,15 @@ fn found(
 }
 
 impl Setup {
+    /// Gıda tesislerinin dış girdisinin bu ayki normal bedeli.
+    pub(crate) fn outside_cost(
+        &self,
+        input: &RegionInput,
+        rules: &Rulebook,
+    ) -> Result<u64, CompanyError> {
+        ratio(rules.food.input_cost, input.economy.basket, self.basket)
+    }
+
     /// Bölgenin, tesislerin ve ham madde şirketinin koşulları. `price`,
     /// hanelerin ödediği ortalama gıda fiyatıdır. `calm`, aynı ayın olaysız
     /// girdisidir; yalnız hasadı ölçmek için gerekir. Hasat yalnız ham maddeyi

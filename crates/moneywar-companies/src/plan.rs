@@ -101,7 +101,8 @@ pub(crate) fn plan(
     if output == 0 {
         return Err(CompanyError::Inconsistent("beklenen verim sıfır"));
     }
-    let workers = mul(target_output(expected, left, rules)?, u64::from(BPS))?.div_ceil(output);
+    let makers = mul(target_output(expected, left, rules)?, u64::from(BPS))?.div_ceil(output);
+    let workers = add(makers, rules.core_crew)?;
     let needed = jobs_for(workers, company.expected_fill_bps)?;
     let band = step_size(company.jobs, rules.staff_band_bps)?;
     let streaks = Streaks {
@@ -230,7 +231,8 @@ pub(crate) fn capacity_streaks(
 
 /// Normal verimde talebi karşılayan iş sayısı; var olan iş yerlerini aşmaz.
 fn restart_jobs(company: &Company, rules: &FoodRules) -> Result<u64, CompanyError> {
-    let workers = company.expected_demand.div_ceil(rules.output_per_worker);
+    let makers = company.expected_demand.div_ceil(rules.output_per_worker);
+    let workers = add(makers, rules.core_crew)?;
     Ok(jobs_for(workers, company.expected_fill_bps)?.min(company.capacity))
 }
 
@@ -255,8 +257,12 @@ mod tests {
     use super::*;
     use crate::{Project, company::PROFIT_MONTHS};
 
+    /// Bu testlerin sayıları çekirdek kadrosuz tesise göredir.
     fn rules() -> FoodRules {
-        FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap()
+        FoodRules {
+            core_crew: 0,
+            ..FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap()
+        }
     }
 
     const NOW: Conditions = Conditions {
@@ -269,6 +275,41 @@ mod tests {
         material_price: 402,
         can_restart: true,
     };
+
+    /// Çekirdek kadro iş açar, mal üretmez ve az satan tesisin malını
+    /// pahalılaştırır.
+    #[test]
+    fn the_core_crew_adds_jobs_and_cost_but_no_output() {
+        let (none, core) = (
+            rules(),
+            FoodRules {
+                core_crew: 6,
+                ..rules()
+            },
+        );
+        let needed = |rules| plan(&company(), &NOW, rules).unwrap().needed;
+        assert_eq!(needed(&core), needed(&none) + 6);
+        let made = |rules| {
+            let cash = u64::MAX / 2;
+            crate::market::produce(&company(), &NOW, 100, 0, cash, 9_000, rules)
+                .unwrap()
+                .made
+        };
+        assert_eq!((made(&none), made(&core)), (2_800, 94 * 28));
+        let cost = |demand, rules: &FoodRules| {
+            let company = Company {
+                expected_demand: demand,
+                ..company()
+            };
+            crate::market::learn(&company, &NOW, demand, rules)
+                .unwrap()
+                .unit_cost
+        };
+        let plain = cost(2_800, &none);
+        assert_eq!(cost(280, &none), plain);
+        assert_eq!(cost(2_800, &core), plain + (6 * NOW.wage).div_ceil(2_800));
+        assert_eq!(cost(280, &core), plain + (6 * NOW.wage).div_ceil(280));
+    }
 
     /// 100 işi ve tam 100 işçilik talebi olan şirket.
     fn company() -> Company {

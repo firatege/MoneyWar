@@ -25,7 +25,8 @@ pub struct Firm {
 /// Bölge başına, tesis sırasıyla sahibi olan firma; `None`, bağımsız sahip.
 pub(crate) type Owners = [Vec<Option<usize>>; Region::COUNT];
 
-/// Firmanın bir ayı. `opening + kept + returned = invested + excess + closing`.
+/// Firmanın bir ayı.
+/// `opening + kept + returned + sold + recovered = invested + entered + excess + closing`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FirmReport {
     /// Ay başındaki kasa.
@@ -43,6 +44,12 @@ pub struct FirmReport {
     /// Tesislerine aktarılan yapım payları ve onaylanan proje sayısı.
     pub invested: u64,
     pub projects: u32,
+    /// Yeni bölgeye girişe ayrılan: iş yerleri, ilk mal ve yeni tesisin kasası.
+    pub entered: u64,
+    /// Kapanan tesisinin iş yerlerini devralan firmadan gelen.
+    pub sold: u64,
+    /// Kapanan tesislerinin kalan kasası.
+    pub recovered: u64,
     /// Sınırı aşan kasadan sahibine giden.
     pub excess: u64,
     /// Sahibine giden bütün para: kâr payının kalmayan kısmı ve `excess`.
@@ -94,44 +101,52 @@ pub(crate) fn pays(
     })
 }
 
-/// Her tesisin şirketini bölgenin aynı sıradaki değeriyle yeniler; sayılar
-/// uyuşmazsa hata verir.
+/// Her tesisi bölgenin aynı sıradaki değeriyle yeniler; sayılar uyuşmazsa ya da
+/// yenileme hata verirse durur.
 fn renew<T>(
     locals: [Local; Region::COUNT],
     values: &[Vec<T>; Region::COUNT],
-    renew: impl Fn(Company, &T) -> Company,
+    renew: impl Fn(Plant, &T) -> Result<Plant, CompanyError>,
 ) -> Result<[Local; Region::COUNT], CompanyError> {
-    if locals
-        .iter()
-        .zip(values)
-        .any(|(l, v)| l.plants.len() != v.len())
-    {
+    if (locals.iter().zip(values)).any(|(l, v)| l.plants.len() != v.len()) {
         return Err(CompanyError::Inconsistent("tesis ve değer sayısı farklı"));
     }
-    let renewed: Vec<Local> = (locals.into_iter().zip(values))
+    let renewed = (locals.into_iter().zip(values))
         .map(|(local, values)| {
             let plants = (local.plants.into_iter().zip(values))
-                .map(|(plant, value)| Plant {
-                    company: renew(plant.company, value),
-                    ..plant
-                })
-                .collect();
-            Local { plants, ..local }
+                .map(|(plant, value)| renew(plant, value))
+                .collect::<Result<_, _>>()?;
+            Ok(Local { plants, ..local })
         })
-        .collect();
+        .collect::<Result<Vec<Local>, CompanyError>>()?;
     renewed
         .try_into()
         .map_err(|_| CompanyError::Inconsistent("bölge sayısı"))
 }
 
-/// Firmanın tesisleri büyümenin parasını firmadan bekler.
+/// Firmanın tesisleri büyümenin parasını firmadan bekler ve firmanın verimiyle
+/// çalışır.
 pub(crate) fn mark_owned(
     locals: [Local; Region::COUNT],
     owners: &Owners,
+    rules: Option<&FirmRules>,
 ) -> Result<[Local; Region::COUNT], CompanyError> {
-    renew(locals, owners, |company, owner| Company {
-        by_firm: owner.is_some(),
-        ..company
+    renew(locals, owners, |plant, owner| {
+        let efficiency = match (owner, rules) {
+            (Some(firm), Some(rules)) => (rules.input_bps.get(*firm).copied())
+                .ok_or(CompanyError::Inconsistent("verimi olmayan firma"))?,
+            _ => BPS,
+        };
+        let input_bps = u32::try_from(share(u64::from(plant.input_bps), efficiency)?)
+            .map_err(|_| CompanyError::Overflow)?;
+        Ok(Plant {
+            company: Company {
+                by_firm: owner.is_some(),
+                ..plant.company
+            },
+            input_bps,
+            ..plant
+        })
     })
 }
 
@@ -181,9 +196,14 @@ pub(crate) fn give(
     locals: [Local; Region::COUNT],
     grants: &Grants,
 ) -> Result<[Local; Region::COUNT], CompanyError> {
-    renew(locals, grants, |company, grant| Company {
-        grant: *grant,
-        ..company
+    renew(locals, grants, |plant, grant| {
+        Ok(Plant {
+            company: Company {
+                grant: *grant,
+                ..plant.company
+            },
+            ..plant
+        })
     })
 }
 
@@ -310,6 +330,9 @@ pub(crate) fn settle(
                 returned: *returned,
                 invested,
                 projects,
+                entered: 0,
+                sold: 0,
+                recovered: 0,
                 excess,
                 to_owner: add(income.payouts - income.kept, excess)?,
                 closing: fund - excess,

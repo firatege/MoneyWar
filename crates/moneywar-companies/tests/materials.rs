@@ -4,8 +4,8 @@
 mod common;
 
 use common::{
-    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, food, materials, play,
-    raw, rules, scenario, shared,
+    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, equal, food, materials,
+    play, raw, scenario, shared,
 };
 use moneywar_companies::{Decision, FoodRules, History};
 use moneywar_society::{Event, Region, Scenario, Supply};
@@ -31,7 +31,7 @@ fn all(h: &History, from: usize) -> impl Iterator<Item = (usize, Region)> {
 /// 29. sınır.
 #[test]
 fn materials_never_hold_back_food_in_calm_games() {
-    let games = ["baseline", "together"].map(|name| [(name, rules()), (name, closed())]);
+    let games = ["baseline", "together"].map(|name| [(name, equal()), (name, closed())]);
     for (name, rules) in games.into_iter().flatten() {
         let h = play(&scenario(name), &rules, STEPS);
         check_books(&h);
@@ -103,7 +103,7 @@ fn a_shortage_is_not_mistaken_for_low_yield_or_low_need() {
 /// Toprak verimi ham madde maliyetini değiştirir; toplam iş değişmez.
 #[test]
 fn better_land_needs_fewer_workers_and_makes_cheaper_materials() {
-    let mut land = rules().land_bps;
+    let mut land = equal().land_bps;
     land[Region::Ege.index()] = 12_500;
     let rules = FoodRules {
         land_bps: land,

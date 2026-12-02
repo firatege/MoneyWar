@@ -4,8 +4,8 @@
 mod common;
 
 use common::{
-    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, food, market,
-    new_money, plants, play, raw, rules, scenario, shared, uneven,
+    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, equal, food,
+    market, new_money, plants, play, raw, scenario, shared, uneven,
 };
 use moneywar_companies::{FoodRules, History, RouteKind, TradeRules};
 use moneywar_society::{Event, Region, Scenario, Supply};
@@ -92,7 +92,7 @@ fn check_routes(h: &History, rules: &FoodRules) {
 fn every_shipment_respects_price_stock_and_local_orders() {
     let mut kinds = [0, 0];
     for s in [scenario("together"), no_harvest(Some(Region::Ege))] {
-        for rules in [rules(), uneven()] {
+        for rules in [equal(), uneven()] {
             let h = play(&s, &rules, STEPS);
             check_books(&h);
             check_routes(&h, &rules);
@@ -110,11 +110,11 @@ fn every_shipment_respects_price_stock_and_local_orders() {
 fn a_shortage_is_not_filled_at_a_loss() {
     let trade = TradeRules {
         freight: 600,
-        ..trade_of(&rules())
+        ..trade_of(&equal())
     };
     let dear = FoodRules {
         trade: Some(trade),
-        ..rules()
+        ..equal()
     };
     let h = play(&no_harvest(Some(Region::Ege)), &dear, STEPS);
     check_routes(&h, &dear);
@@ -124,7 +124,7 @@ fn a_shortage_is_not_filled_at_a_loss() {
 /// 34. sınır.
 #[test]
 fn equal_regions_do_not_trade() {
-    let h = play(&scenario("baseline"), &rules(), STEPS);
+    let h = play(&scenario("baseline"), &equal(), STEPS);
     assert!((1..=STEPS as usize).all(|m| total_trade(&h, m) == 0));
 }
 
@@ -189,7 +189,7 @@ fn different_land_creates_calm_trade() {
 #[test]
 fn trade_eases_a_regional_crisis_and_then_fades() {
     let s = no_harvest(Some(Region::Ege));
-    let (with, without) = (play(&s, &rules(), STEPS), play(&s, &closed(), STEPS));
+    let (with, without) = (play(&s, &equal(), STEPS), play(&s, &closed(), STEPS));
     check_books(&with);
     let missing = |h| unmet(h, &[Region::Ege]).0;
     let (a, b) = (missing(&with), missing(&without));
@@ -223,7 +223,7 @@ fn trade_eases_a_regional_crisis_and_then_fades() {
 /// Yeni sahip kriz fiyatını sürdürmez; fiyat devralmadan sonraki ay düşer.
 #[test]
 fn a_new_owner_drops_the_crisis_price_next_month() {
-    let h = play(&no_harvest(Some(Region::Ege)), &rules(), STEPS);
+    let h = play(&no_harvest(Some(Region::Ege)), &equal(), STEPS);
     let start = raw(&h, START as usize, Region::Ege).price;
     let month = (1..STEPS as usize)
         .find(|m| raw(&h, *m, Region::Ege).injection > 0)
@@ -246,7 +246,7 @@ fn trade_does_not_worsen_a_crisis_in_any_region() {
                 event.supplies_bps[Supply::Food as usize] = 0;
                 let mut s = scenario(name);
                 s.events.push(event);
-                let h = play(&s, &rules(), STEPS);
+                let h = play(&s, &equal(), STEPS);
                 let open = unmet(&h, &Region::ALL).0;
                 let closed = unmet(&play(&s, &closed(), STEPS), &Region::ALL).0;
                 let need = market(&h, START as usize, region).needed;
@@ -292,7 +292,7 @@ fn a_long_crisis_does_not_waste_new_owners() {
 #[test]
 fn trade_does_not_worsen_a_crisis_everywhere() {
     let s = no_harvest(None);
-    let [a, b] = [rules(), closed()].map(|rules| {
+    let [a, b] = [equal(), closed()].map(|rules| {
         let (missing, demand) = unmet(&play(&s, &rules, STEPS), &Region::ALL);
         missing * 10_000 / demand
     });

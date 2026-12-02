@@ -4,7 +4,7 @@
 mod common;
 
 use common::{
-    SETTLED, STEPS, check_books, closed, coverage, market, new_money, plants, play, rules,
+    SETTLED, STEPS, check_books, closed, coverage, equal, market, new_money, plants, play,
     scenario, with_plants,
 };
 use moneywar_companies::{FoodRules, History};
@@ -28,11 +28,11 @@ const SCENARIOS: [&str; 10] = [
 ];
 
 fn one() -> FoodRules {
-    with_plants(rules(), &[(10_000, 10_000, 10_000)])
+    with_plants(equal(), &[(10_000, 10_000, 10_000)])
 }
 
 fn two() -> FoodRules {
-    with_plants(rules(), &[HALF, HALF])
+    with_plants(equal(), &[HALF, HALF])
 }
 
 /// Tesisin müşteri payı, on binde.
@@ -76,7 +76,7 @@ fn plant_order_does_not_change_the_game() {
     let reversed: Vec<_> = list.iter().rev().copied().collect();
     for name in ["together", "aging"] {
         let [a, b] = [&list[..], &reversed]
-            .map(|list| play(&scenario(name), &with_plants(rules(), list), STEPS));
+            .map(|list| play(&scenario(name), &with_plants(equal(), list), STEPS));
         check_books(&a);
         for (x, y) in a.worlds().iter().zip(b.worlds()) {
             assert_eq!(x.society(), y.society(), "{name}");
@@ -102,7 +102,7 @@ fn a_cheaper_plant_wins_customers_slowly_but_not_all() {
     for name in ["baseline", "together"] {
         let h = play(
             &scenario(name),
-            &with_plants(rules(), &[CHEAP, HALF]),
+            &with_plants(equal(), &[CHEAP, HALF]),
             STEPS,
         );
         check_books(&h);
@@ -126,7 +126,7 @@ fn a_cheaper_plant_wins_customers_slowly_but_not_all() {
 /// 46. sınır: müşterisi olmayan küçük tesis büyür ama elindekinden fazlasını satamaz.
 #[test]
 fn a_small_new_plant_wins_customers_within_its_capacity() {
-    let rules = with_plants(rules(), &[HALF, HALF, (2_500, 0, 10_000)]);
+    let rules = with_plants(equal(), &[HALF, HALF, (2_500, 0, 10_000)]);
     let per_place = rules.output_per_worker;
     for name in ["baseline", "together"] {
         let h = play(&scenario(name), &rules, STEPS);
@@ -147,6 +147,37 @@ fn a_small_new_plant_wins_customers_within_its_capacity() {
                 assert!(sold <= most, "{at}, ay {month}: {sold} {most}");
                 most += h.worlds()[month - 1].plants(region)[2].company.capacity * per_place;
             }
+        }
+    }
+}
+
+/// D2a: küçük tesis yarı pazarı bedavaya alamaz; pahalı tesis de yok olmaz.
+#[test]
+fn size_matters_but_no_plant_takes_the_whole_market() {
+    let uneven = with_plants(equal(), &[(7_000, 7_000, 10_000), (3_000, 3_000, 10_000)]);
+    let h = play(&scenario("baseline"), &uneven, 120);
+    check_books(&h);
+    for region in Region::ALL {
+        let small = customers(&h, 120, region, 1);
+        assert!(
+            (3_000..=4_500).contains(&small),
+            "{}: {small}",
+            region.name()
+        );
+    }
+    let dear = with_plants(equal(), &[(5_000, 5_000, 9_000), (5_000, 5_000, 11_000)]);
+    for name in ["baseline", "growing"] {
+        let h = play(&scenario(name), &dear, 500);
+        check_books(&h);
+        for region in Region::ALL {
+            let share = customers(&h, 500, region, 1);
+            assert!(
+                (3_000..=4_000).contains(&share),
+                "{name} {}: {share}",
+                region.name()
+            );
+            let losses = (1..=500).filter(|m| plants(&h, *m, region)[1].company.profit < 0);
+            assert_eq!(losses.count(), 0, "{name} {}", region.name());
         }
     }
 }
@@ -228,12 +259,12 @@ fn the_market_does_not_depend_on_exact_numbers() {
     let mut failed = Vec::new();
     for (label, change, values) in changes {
         for value in values {
-            let mut equal = two();
-            change(&mut equal, value);
-            let mut uneven = with_plants(rules(), &[CHEAP, HALF]);
+            let mut same = two();
+            change(&mut same, value);
+            let mut uneven = with_plants(equal(), &[CHEAP, HALF]);
             change(&mut uneven, value);
             for (name, base) in SCENARIOS.iter().zip(base) {
-                for rules in [&equal, &uneven] {
+                for rules in [&same, &uneven] {
                     let h = play(&scenario(name), rules, STEPS);
                     check_books(&h);
                     let low = lowest_stock(&h);

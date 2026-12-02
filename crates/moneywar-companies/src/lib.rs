@@ -13,7 +13,9 @@
 mod books;
 mod chart;
 mod company;
+mod entry;
 mod error;
+mod exit;
 mod finance;
 mod firm;
 mod html;
@@ -24,6 +26,7 @@ mod pay;
 mod plan;
 mod report;
 mod rules;
+mod sale;
 mod setup;
 mod shop;
 mod staff;
@@ -31,7 +34,9 @@ mod trade;
 mod world;
 
 pub use company::{Company, Grant, Materials, Plant, Project};
+pub use entry::{Entry, EntryReport, EntryRules};
 pub use error::CompanyError;
+pub use exit::Closed;
 pub use firm::{Firm, FirmReport};
 pub use html::{Section, render_html};
 pub use pay::PayDecision;
@@ -40,6 +45,7 @@ pub use report::{
     CompanyReport, History, MarketReport, MaterialsReport, MonthReport, PlantReport, RegionReport,
 };
 pub use rules::{FirmRules, FoodRules, MarketRules, PlantRules, RawRules, TradeRules};
+pub use sale::Vacancy;
 pub use setup::in_kurus;
 pub use trade::{Route, RouteKind, TradeReason};
 pub use world::{Simulation, World};

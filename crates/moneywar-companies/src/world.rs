@@ -7,13 +7,16 @@ use moneywar_society::{
 use serde::Serialize;
 
 use crate::{
-    Company, CompanyError, Firm, FirmRules, FoodRules, History, MonthReport, Plant, Route,
-    TradeRules, books,
+    Company, CompanyError, Entry, EntryReport, Firm, FirmReport, FirmRules, FoodRules, History,
+    MonthReport, Plant, PlantReport, Route, TradeRules, books,
     company::Local,
+    entry::{self, Decided, Site},
+    exit,
     firm::{self, Owners},
     market,
     math::add,
     month::{Closing, Midmonth, Office, Opening, stall},
+    sale::{self, Vacancy},
     setup::{Rulebook, Setup, connect, in_kurus, start_local},
     staff::Workers,
     trade::{self, Freights},
@@ -29,6 +32,10 @@ pub struct World {
     firms: Vec<Firm>,
     /// Bölge başına, tesis sırasıyla sahibi olan firma.
     owners: Owners,
+    /// Yapımı süren yeni tesisler.
+    entries: Vec<Entry>,
+    /// Kapanan tesislerin satılık iş yerleri; bölge başına en çok bir havuz.
+    for_sale: Vec<Vacancy>,
 }
 
 impl World {
@@ -44,6 +51,16 @@ impl World {
     /// Bölgedeki tesislerin sahibi olan firmalar; `None`, bağımsız sahip.
     pub fn owners(&self, region: Region) -> &[Option<usize>] {
         &self.owners[region.index()]
+    }
+
+    /// Firmaların başka bölgelerde yapımı süren tesisleri.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// Kapanan tesislerin hâlâ satılık iş yerleri.
+    pub fn for_sale(&self) -> &[Vacancy] {
+        &self.for_sale
     }
 
     /// Gıda tesisleri.
@@ -70,6 +87,9 @@ impl World {
         self.locals[region.index()].pay_balance
     }
 }
+
+/// Firma hesabından sonra: bölgeler, firmalar, kayıtları ve tesis sahipleri.
+type Settled = ([Local; Region::COUNT], Vec<Firm>, Vec<FirmReport>, Owners);
 
 /// Ay sonundaki bölgeler, kayıtları ve aralarındaki gönderiler.
 type Closed = ([Local; Region::COUNT], [Closing; Region::COUNT], Vec<Route>);
@@ -123,7 +143,7 @@ impl Simulation {
         })?;
         let setups = started.each_ref().map(|(setup, _)| setup.clone());
         let locals = started.map(|(_, local)| local);
-        let locals = firm::mark_owned(locals, &owners)?;
+        let locals = firm::mark_owned(locals, &owners, firm_rules.as_ref())?;
         Ok(Self {
             calm,
             scenario,
@@ -137,6 +157,8 @@ impl Simulation {
                 locals,
                 firms,
                 owners,
+                entries: Vec::new(),
+                for_sale: Vec::new(),
             },
         })
     }
@@ -189,6 +211,10 @@ impl Simulation {
         })?;
         // Hesaplar, şirketin kaydından değil senaryonun maaşından kontrol edilir.
         let other_wages = input.regions.each_ref().map(|r| r.economy.wages[GENERAL]);
+        let outside = try_regions(|region| {
+            let i = region.index();
+            self.setups[i].outside_cost(&input.regions[i], &self.rules[i])
+        })?;
         let input = connect(&input, &openings)?;
         let (society, report) = step(&world.society, &input)?;
 
@@ -213,11 +239,92 @@ impl Simulation {
         let sellers = world.locals.each_ref().map(|local| &local.raw);
         books::check_trade(&sellers, &closings, &routes, &self.freights, month)?;
         let plants = closings.each_ref().map(|c| c.plants.clone());
+        let settled = self.settle(world, locals, &plants, month)?;
+        let ((locals, firms, firm_reports, owners), closed) = self.shut(settled, &plants, month)?;
+        let pools = sale::after_closures(&world.for_sale, &closed, self.sale_months());
+        let (waiting, opened) = entry::advance(&world.entries);
+        let (locals, owners) = entry::open(locals, &owners, &opened)?;
+        let sites = std::array::from_fn(|i| Site {
+            local: &locals[i],
+            demand: closings[i].region.market.demand,
+            wage: (plants[i].iter().map(|p| p.company.wage))
+                .max()
+                .unwrap_or(other_wages[i]),
+            outside_cost: outside[i],
+            place_value: (plants[i].iter().map(|p| p.company.place_value))
+                .max()
+                .unwrap_or(0),
+            idle: society.labor(Region::ALL[i]).unemployed_total(),
+            sale: sale::in_region(&pools, i),
+        });
+        let entered = self.enter(&waiting, (firms, firm_reports), &owners, &sites, month)?;
+        let for_sale = sale::after_entries(&pools, &entered.started)?;
+        let entries = EntryReport {
+            started: entered.started.clone(),
+            opened,
+            ties: entered.ties,
+            to_outside: entered.to_outside,
+        };
+        let building = waiting.into_iter().chain(entered.started).collect();
+        let firms = entered.firms;
+        let report = MonthReport {
+            society: report,
+            plants,
+            entries,
+            closed,
+            firms: entered.reports,
+            raw: closings.each_ref().map(|c| c.raw.clone()),
+            regions: closings.map(|c| c.region),
+            routes,
+        };
+        let next = World {
+            society,
+            locals,
+            firms,
+            owners,
+            entries: building,
+            for_sale,
+        };
+        Ok((next, report))
+    }
+
+    /// Batan tesisleri kapatır; firmanın kapanan tesisinin kasası firmasına döner.
+    fn shut(
+        &self,
+        (locals, firms, reports, owners): Settled,
+        plants: &[Vec<PlantReport>; Region::COUNT],
+        month: u32,
+    ) -> Result<(Settled, Vec<exit::Closed>), CompanyError> {
+        let foods = self.rules.each_ref().map(|r| &r.food);
+        let paid = plants
+            .each_ref()
+            .map(|all| all.iter().map(|p| p.company.wage).collect());
+        let (locals, owners, closed) = exit::close(locals, &owners, &paid, &foods)?;
+        let (funds, books) = exit::credit(&firms, &reports, &closed)?;
+        exit::check((&firms, &funds), &books, &closed, month)?;
+        Ok(((locals, funds, books, owners), closed))
+    }
+
+    /// Kapanan tesisin yerlerinin satılık kaldığı ay; giriş kuralı yoksa sıfır.
+    fn sale_months(&self) -> u32 {
+        (self.firms.as_ref())
+            .and_then(|firms| firms.entry.as_ref())
+            .map_or(0, |entry| entry.sale_months)
+    }
+
+    /// Firmaların ayı: kâr payları, büyüme payları ve el değiştiren tesisler.
+    fn settle(
+        &self,
+        world: &World,
+        locals: [Local; Region::COUNT],
+        plants: &[Vec<PlantReport>; Region::COUNT],
+        month: u32,
+    ) -> Result<Settled, CompanyError> {
         let requests = try_regions(|region| {
             let (local, rules) = (&locals[region.index()], &self.rules[region.index()].food);
             firm::requests(local, &plants[region.index()], month, rules)
         })?;
-        let pays = firm::pays(&plants, &requests)?;
+        let pays = firm::pays(plants, &requests)?;
         let owners = firm::after_takeovers(&world.owners, &pays)?;
         firm::check_owned(&locals, &owners)?;
         let (firms, firm_reports, grants) = match &self.firms {
@@ -242,21 +349,49 @@ impl Simulation {
             rules,
             month,
         )?;
-        let report = MonthReport {
-            society: report,
-            plants,
-            firms: firm_reports,
-            raw: closings.each_ref().map(|c| c.raw.clone()),
-            regions: closings.map(|c| c.region),
-            routes,
+        Ok((locals, firms, firm_reports, owners))
+    }
+
+    /// Firmaların bu ayki giriş kararları; giriş kuralı yoksa hiçbir şey değişmez.
+    fn enter(
+        &self,
+        building: &[Entry],
+        (firms, reports): (Vec<Firm>, Vec<FirmReport>),
+        owners: &Owners,
+        sites: &[Site; Region::COUNT],
+        month: u32,
+    ) -> Result<Decided, CompanyError> {
+        let rules = self.firms.as_ref();
+        let (Some(firm_rules), Some(rules)) = (rules, rules.and_then(|r| r.entry.as_ref())) else {
+            return Ok(Decided {
+                firms,
+                reports,
+                started: Vec::new(),
+                ties: 0,
+                to_outside: 0,
+            });
         };
-        let next = World {
-            society,
-            locals,
-            firms,
+        let neighbors = self.trade.as_ref().map_or(&[][..], |t| &t.neighbors);
+        let foods = self.rules.each_ref().map(|r| &r.food);
+        let decided = entry::decide(
+            (&firms, &reports),
             owners,
-        };
-        Ok((next, report))
+            building,
+            sites,
+            (&foods, firm_rules, rules),
+            neighbors,
+        )?;
+        let chosen = (building, decided.started.as_slice());
+        let funds = (firms.as_slice(), decided.firms.as_slice());
+        entry::check(
+            funds,
+            (&decided.reports, decided.to_outside),
+            owners,
+            chosen,
+            (sites, rules),
+            month,
+        )?;
+        Ok(decided)
     }
 
     /// Bütün siparişler aynı anda, ay başındaki fiyat ve stoklarla karşılanır.
@@ -362,6 +497,12 @@ mod tests {
         };
         let mut rules = FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap();
         rules.market.plants = vec![plant; 2];
+        // Bu testler iki tesisli, eşit firmalı dünyayı ölçer.
+        if let Some(firms) = rules.firms.as_mut() {
+            firms.input_bps = [10_000; 7];
+            firms.entry = None;
+        }
+        (rules.core_crew, rules.closes_broke) = (0, false);
         change(&mut rules);
         let game = Simulation::new(&Scenario::from_json(json).unwrap(), &rules).unwrap();
         let mut world = game.start();

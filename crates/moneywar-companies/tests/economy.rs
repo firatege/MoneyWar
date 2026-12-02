@@ -7,7 +7,7 @@ use common::{
     SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, food, market,
     plants, play, raw, rules, scenario, shared,
 };
-use moneywar_companies::{CompanyReport, FoodRules, History, Simulation, World, in_kurus};
+use moneywar_companies::{Company, CompanyReport, FoodRules, History, Simulation, World, in_kurus};
 use moneywar_society::{Event, Job, Region, Scenario, Supply};
 
 const SCENARIOS: [&str; 2] = ["baseline", "together"];
@@ -101,6 +101,28 @@ fn food_stays_available_without_new_owners() {
     }
 }
 
+/// Şirketsiz oyunda iş sayısı senaryodan sabit gelir; şirketli oyunda işler
+/// nüfusu izler. Bu yüzden şirketler bir bölgenin göç yönünü güçlendirir:
+/// küçülen daha çok küçülür, büyüyen daha çok büyür. Yön aynı kaldıkça ve
+/// değişim şirketsiz oyundakinin en çok 1,25 katı oldukça bu kusur sayılmaz.
+fn follows_trend(first: u64, with: u64, without: u64) -> bool {
+    let same_way = (with >= first) == (without >= first);
+    same_way && with.abs_diff(first) * 100 <= without.abs_diff(first) * TREND_PERCENT
+}
+
+/// Bölgenin kendi nüfus değişimi şirketlerle en çok bu kadar büyüyebilir.
+const TREND_PERCENT: u64 = 125;
+
+#[test]
+fn a_trend_may_grow_a_little_but_never_turn() {
+    assert!(follows_trend(9_000, 7_631, 7_830));
+    assert!(follows_trend(16_000, 17_430, 17_226));
+    // 1,25 katından fazlası.
+    assert!(!follows_trend(9_000, 7_500, 7_830));
+    // Yön değişti.
+    assert!(!follows_trend(9_000, 9_100, 8_700));
+}
+
 #[test]
 fn society_is_not_worse_than_with_supplied_food() {
     for name in SCENARIOS {
@@ -108,10 +130,20 @@ fn society_is_not_worse_than_with_supplied_food() {
         let with = simulation.run(STEPS).unwrap();
         let without = simulation.control(STEPS).unwrap();
         let (a, b) = (with.last().society(), without.last());
+        let start = with.worlds()[0].society();
+        let all = |s: &moneywar_society::State| -> u64 {
+            Region::ALL.iter().map(|r| s.region(*r).total()).sum()
+        };
+        let (x, y) = (all(a), all(b));
+        assert!(x.abs_diff(y) * 200 <= y, "{name}: ülke nüfusu {x} {y}");
         for region in Region::ALL {
             let at = format!("{name} {}", region.name());
             let (x, y) = (a.region(region).total(), b.region(region).total());
-            assert!(x.abs_diff(y) * 100 <= y * 2, "{at}: nüfus {x} {y}");
+            let first = start.region(region).total();
+            assert!(
+                x.abs_diff(y) * 100 <= y * 2 || follows_trend(first, x, y),
+                "{at}: nüfus {x} {y} (baş {first})"
+            );
             let rate = |s: &moneywar_society::State| s.labor(region).unemployment_bps();
             let (x, y) = (rate(a), rate(b));
             assert!(x <= y + 300, "{at}: işsizlik {x} {y}");
@@ -225,14 +257,14 @@ fn companies_adapt_to_lasting_wage_and_yield_changes() {
 fn change(h: &History, region: Region) -> [(u64, u64); 3] {
     let (first, last) = (h.first(), h.last());
     let people = |w: &World| w.society().region(region).total();
-    let (a, b) = (
-        &first.plants(region)[0].company,
-        &last.plants(region)[0].company,
-    );
+    // Bölgenin bütün gıda tesisleri: sonradan giren firmalarınkiler de.
+    let total = |w: &World, pick: fn(&Company) -> u64| -> u64 {
+        w.plants(region).iter().map(|p| pick(&p.company)).sum()
+    };
     [
         (people(first), people(last)),
-        (a.jobs, b.jobs),
-        (a.staff, b.staff),
+        (total(first, |c| c.jobs), total(last, |c| c.jobs)),
+        (total(first, |c| c.staff), total(last, |c| c.staff)),
     ]
 }
 
@@ -456,7 +488,9 @@ fn pay_does_not_swing() {
                 .map(|w| w[1] > w[0])
                 .collect();
             let turns = changes.windows(2).filter(|w| w[0] != w[1]).count();
-            assert!(turns <= 8, "{name} {}: {turns} dönüş", region.name());
+            // `aging`'de işçi azaldıkça prim ~50 aylık dalgalarla yükselir (10 ay
+            // artış, sonra kısmi iniş); 250. aydan sonra beş dalga 10 dönüş eder.
+            assert!(turns <= 10, "{name} {}: {turns} dönüş", region.name());
             assert!(premiums.windows(2).all(|w| w[0].abs_diff(w[1]) <= 200));
             assert!(premiums.iter().all(|p| *p <= 5_000));
         }

@@ -2,7 +2,9 @@
 
 mod common;
 
-use common::{check_books, closed, food, plants, play, raw, rules, scenario, shared, with_plants};
+use common::{
+    check_books, closed, equal, food, plants, play, raw, rules, scenario, shared, with_plants,
+};
 use moneywar_companies::{
     CompanyError, CompanyReport, Decision, FoodRules, RawRules, Simulation, TradeRules, in_kurus,
 };
@@ -13,8 +15,8 @@ use proptest::prelude::*;
 fn company_jobs_replace_general_jobs_and_prices_start_unchanged() {
     for name in ["baseline", "together"] {
         let s = scenario(name);
-        let world = Simulation::new(&s, &rules()).unwrap().start();
-        let h = play(&s, &rules(), 1);
+        let world = Simulation::new(&s, &equal()).unwrap().start();
+        let h = play(&s, &equal(), 1);
         for region in Region::ALL {
             let mut food_jobs = 0;
             for (plant, r) in world.plants(region).iter().zip(plants(&h, 1, region)) {
@@ -79,7 +81,7 @@ fn an_empty_region_does_not_break_the_company() {
     let empty = &mut s.regions[0];
     (empty.children, empty.adults, empty.elderly) = (0, 0, 0);
     empty.economy.start_workers = [0; 6];
-    let h = play(&s, &rules(), 60);
+    let h = play(&s, &equal(), 60);
     check_books(&h);
     assert_eq!(h.last().plants(Region::Marmara)[0].company.jobs, 0);
     assert_eq!(h.last().raw_company(Region::Marmara).jobs, 0);
@@ -110,7 +112,7 @@ fn a_company_without_harvest_gets_a_recorded_new_owner() {
 /// yeni talep 6 ay sürmeden diğeri başlamaz.
 #[test]
 fn new_places_take_time() {
-    let h = play(&scenario("growing"), &rules(), 500);
+    let h = play(&scenario("growing"), &equal(), 500);
     let region = Region::Ege;
     let capacity = |m: usize| h.worlds()[m].plants(region)[0].company.capacity;
     let starts: Vec<usize> = (1..=490)
@@ -129,7 +131,7 @@ fn new_places_take_time() {
 fn a_worker_shortage_is_shown() {
     let fixed_wage = FoodRules {
         max_premium_bps: 0,
-        ..rules()
+        ..equal()
     };
     let h = play(&scenario("aging"), &fixed_wage, 1_200);
     assert_eq!(food(&h, 12, Region::Ege).decision, Decision::Steady);
@@ -152,7 +154,7 @@ fn a_worker_shortage_is_shown() {
 fn unused_places_close_once_a_year() {
     let oversized = FoodRules {
         start_use_bps: 4_000,
-        ..rules()
+        ..equal()
     };
     let h = play(&scenario("baseline"), &oversized, 60);
     check_books(&h);
@@ -170,7 +172,7 @@ fn price_events_raise_input_costs() {
         events: vec![event],
         ..scenario("baseline")
     };
-    let h = play(&s, &rules(), 24);
+    let h = play(&s, &equal(), 24);
     let inputs = |region| {
         let (a, b) = (food(&h, 24, region), raw(&h, 24, region));
         (a.inputs / a.produced, b.inputs / b.produced, b.unit_cost)
@@ -188,7 +190,7 @@ fn trade(rules: &mut FoodRules) -> &mut TradeRules {
 fn plants_start_at_most_one_and_a_half_times_the_old_size() {
     let start = |sizes: &[u32]| {
         let plants: Vec<_> = sizes.iter().map(|size| (*size, 1_000, 10_000)).collect();
-        let rules = with_plants(rules(), &plants);
+        let rules = with_plants(equal(), &plants);
         Simulation::new(&scenario("baseline"), &rules).map(|_| ())
     };
     assert!(start(&[5_000, 5_000, 2_500]).is_ok());
@@ -205,7 +207,9 @@ fn bad_rules_are_rejected() {
         rules.firms.as_mut().unwrap()
     }
     type Change = fn(&mut FoodRules);
-    let changes: [Change; 38] = [
+    let changes: [Change; 41] = [
+        |r| firms(r).input_bps[3] = 4_999,
+        |r| firms(r).input_bps[6] = 20_001,
         |r| r.market.plants.clear(),
         |r| {
             r.market.plants = vec![r.market.plants[0]; 8];
@@ -250,9 +254,13 @@ fn bad_rules_are_rejected() {
         |r| firms(r).keep_bps = 10_001,
         |r| firms(r).cap_months = 121,
         |r| firms(r).cap_payout_months = 0,
+        |r| {
+            r.firms = rules().firms;
+            firms(r).entry.as_mut().unwrap().sale_months = 121;
+        },
     ];
     let bad = changes.map(|change| {
-        let mut rules = rules();
+        let mut rules = equal();
         change(&mut rules);
         rules
     });
@@ -278,11 +286,11 @@ fn impossible_starts_are_rejected() {
     let s = scenario("baseline");
     let few_jobs = FoodRules {
         output_per_worker: 1,
-        ..rules()
+        ..equal()
     };
     let dear_food = FoodRules {
         input_cost: 5_000,
-        ..rules()
+        ..equal()
     };
     for rules in [few_jobs, dear_food] {
         let result = Simulation::new(&s, &rules);
@@ -290,7 +298,7 @@ fn impossible_starts_are_rejected() {
     }
     let mut free = scenario("baseline");
     free.regions[0].economy.wages[0] = 0;
-    assert!(Simulation::new(&free, &rules()).is_ok());
+    assert!(Simulation::new(&free, &equal()).is_ok());
 }
 
 /// Kâr payı ve yapım, yedeği şirketin ödediği maaşa göre korur.
@@ -300,7 +308,7 @@ fn the_reserve_covers_the_higher_pay() {
         reserve_months: 12,
         start_cash_months: 12,
         extra_payout_months: 1,
-        ..rules()
+        ..equal()
     };
     let h = play(&scenario("aging"), &rules, 500);
     let paid = |r: &CompanyReport| r.premium_bps > 1_000 && r.payout > 0;
@@ -316,7 +324,7 @@ fn the_reserve_covers_the_higher_pay() {
 
 #[test]
 fn too_many_months_are_rejected() {
-    let simulation = Simulation::new(&scenario("baseline"), &rules()).unwrap();
+    let simulation = Simulation::new(&scenario("baseline"), &equal()).unwrap();
     assert!(simulation.run(6_001).is_err());
 }
 
@@ -375,7 +383,7 @@ prop_compose! {
                 gap_use_bps,
                 max_cheap_bps,
                 reserve_bps,
-                ..rules().trade.unwrap()
+                ..equal().trade.unwrap()
             }),
             learning_bps: speeds[0],
             stock_speed_bps: speeds[1],
@@ -398,7 +406,7 @@ prop_compose! {
             pay_rise_months: pay_months.0,
             pay_fall_months: pay_months.1,
             pay_fall_wait: pay_months.1 + pay_months.2,
-            ..rules()
+            ..equal()
         }
     }
 }

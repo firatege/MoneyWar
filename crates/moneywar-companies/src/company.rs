@@ -163,6 +163,12 @@ pub(crate) fn unit_cost(
     add(labor.div_ceil(output), input_cost)
 }
 
+/// Çekirdek kadronun bir birim mala düşen maaşı. Az satan tesiste büyüktür;
+/// küçük tesisin malı bu yüzden pahalıya gelir.
+pub(crate) fn core_cost(wage: u64, demand: u64, rules: &FoodRules) -> Result<u64, CompanyError> {
+    Ok(mul(wage, rules.core_crew)?.div_ceil(demand.max(1)))
+}
+
 /// Maliyet ve normal kâr payı.
 pub(crate) fn normal_price(cost: u64, rules: &FoodRules) -> Result<u64, CompanyError> {
     add(cost, share(cost, rules.normal_margin_bps)?)

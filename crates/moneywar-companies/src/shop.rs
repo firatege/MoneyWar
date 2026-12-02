@@ -6,7 +6,7 @@
 
 use crate::{
     CompanyError,
-    math::{add, ratio, ratio_up, share, sum},
+    math::{add, mul, ratio, ratio_up, share, sum},
     rules::MarketRules,
 };
 
@@ -17,6 +17,9 @@ pub(crate) const ALL_POINTS: u64 = 1_000_000_000_000;
 /// böylece kuvvet büyüse de sayı büyümez.
 const WEIGHT: u64 = 1 << 32;
 
+/// Karekökten önce iş yeri sayısı bununla çarpılır.
+const SIZE_SCALE: u64 = 10_000;
+
 /// Müşterinin ay başında gördüğü tesis.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Stand {
@@ -25,10 +28,13 @@ pub(crate) struct Stand {
     pub stock: u64,
     /// Geçen ay stoğu kendi payına yetmedi.
     pub was_short: bool,
+    /// Açık iş yerleri; büyük tesis daha çok müşteri çeker.
+    pub capacity: u64,
 }
 
-/// Puanların bir kısmı fiyata göre yeniden seçer. Seçenler şimdiki paylara
-/// bakmaz; yoksa müşterisi olmayan yeni tesis hiç büyüyemezdi.
+/// Puanların bir kısmı fiyata ve tesisin büyüklüğüne göre yeniden seçer.
+/// Seçenler şimdiki paylara bakmaz; yoksa müşterisi olmayan yeni tesis hiç
+/// büyüyemezdi.
 pub(crate) fn choose(stands: &[Stand], rules: &MarketRules) -> Result<Vec<u64>, CompanyError> {
     let open = || stands.iter().filter(|stand| stand.stock > 0);
     let points = || stands.iter().map(|stand| stand.points);
@@ -43,15 +49,25 @@ pub(crate) fn choose(stands: &[Stand], rules: &MarketRules) -> Result<Vec<u64>, 
         .collect::<Result<Vec<_>, _>>()?;
     let pool = sum(&leaving)?;
     let weights = (stands.iter())
-        .map(|stand| match stand.stock {
-            0 => Ok(0),
-            _ => weight(lowest, stand.price.max(1), rules.price_power),
+        .map(|stand| {
+            if stand.stock == 0 {
+                return Ok(0);
+            }
+            let price = weight(lowest, stand.price.max(1), rules.price_power)?;
+            mul(price, size_weight(stand.capacity)?)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let all = sum(&weights)?;
     (points().zip(leaving).zip(weights))
         .map(|((points, leaving), weight)| add(points - leaving, ratio(pool, weight, all)?))
         .collect()
+}
+
+/// Büyüklüğün ağırlığı: açık iş yerlerinin karekökü, yüzde bir duyarlıkla.
+/// Tam orantı verimli tesisi tekele götürür; hiç bakmamak küçük tesise bedava
+/// müşteri verir (`docs/company-rivals-plan.md`, giriş deneyi).
+fn size_weight(capacity: u64) -> Result<u64, CompanyError> {
+    Ok(mul(capacity.max(1), SIZE_SCALE)?.isqrt())
 }
 
 /// `(lowest / price)^power`; sonuç `WEIGHT`'i aşmaz.
@@ -181,7 +197,31 @@ mod tests {
             price,
             stock: 100,
             was_short: false,
+            capacity: 100,
         }
+    }
+
+    /// D2a: seçenler büyüklüğün kareköküyle çekilir; dört kat büyük tesis iki kat.
+    #[test]
+    fn bigger_plants_draw_more_by_the_square_root() {
+        let sized = |capacity| Stand {
+            capacity,
+            ..stand(HALF, 1_000)
+        };
+        let points = choose(&[sized(400), sized(100)], &rules()).unwrap();
+        let pool = ALL_POINTS / 50;
+        assert_eq!(points[0] - HALF * 49 / 50, pool * 2 / 3);
+        assert_eq!(points.iter().sum::<u64>(), ALL_POINTS - 1);
+        // Eşit tesislerde büyüklük hiçbir şeyi değiştirmez.
+        let equal = choose(&[sized(7), sized(7)], &rules()).unwrap();
+        assert_eq!(equal, vec![HALF, HALF]);
+        // Stoksuz tesis büyük de olsa seçilmez.
+        let empty = Stand {
+            stock: 0,
+            ..sized(10_000)
+        };
+        let points = choose(&[empty, sized(1)], &rules()).unwrap();
+        assert_eq!(points, vec![HALF * 49 / 50, HALF + HALF / 50]);
     }
 
     /// Plandaki kâğıt örnekler.
@@ -309,7 +349,7 @@ mod tests {
             let rules = MarketRules { choose_bps, short_bps, price_power, plants: Vec::new() };
             let mut stands: Vec<Stand> = (plants.iter().zip(prices).zip(short))
                 .map(|((&(points, stock), price), was_short)| {
-                    Stand { points, price, stock, was_short }
+                    Stand { points, price, stock, was_short, capacity: 100 }
                 })
                 .collect();
             let before: u64 = plants.iter().map(|p| p.0).sum();

@@ -41,7 +41,20 @@
     "shift": 1,
     "keep_bps": 7500,
     "cap_months": 12,
-    "cap_payout_months": 12
+    "cap_payout_months": 12,
+    "input_bps": [9100, 9400, 9700, 10000, 10300, 10600, 10900],
+    "entry": {
+      "size_bps": 5000,
+      "build_months": 6,
+      "forecast_months": 120,
+      "payback_months": 96,
+      "bad_payback_months": 120,
+      "bad_demand_bps": 9000,
+      "bad_place_bps": 11000,
+      "scrap_bps": 5000,
+      "handover_months": 1,
+      "sale_months": 0
+    }
   },
   "normal_margin_bps": 875,
   "min_margin_bps": 250,
@@ -81,5 +94,7 @@
   "build_months": 6,
   "place_cost_wages": 6,
   "min_crew_bps": 1000,
-  "takeover_months": 12
+  "takeover_months": 12,
+  "core_crew": 6,
+  "closes_broke": true
 }

@@ -339,6 +339,7 @@ fn stands(local: &Local) -> Vec<Stand> {
         price: plant.company.price,
         stock: plant.company.stock,
         was_short: plant.was_short,
+        capacity: plant.company.capacity,
     };
     local.plants.iter().map(stand).collect()
 }

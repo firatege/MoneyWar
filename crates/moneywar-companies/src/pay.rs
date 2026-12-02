@@ -82,11 +82,17 @@ pub(crate) fn review(
     let is_below = |limit: u32| fill.is_some_and(|f| f < u64::from(limit));
     // Kadro fazlayken doluluk, işler azaldığı için de yükselir. Bu, maaşın
     // fazla olduğunu göstermez; sayılsaydı maaş sürekli inip çıkardı.
+    // Ama birikmiş aylar da silinmez: müşteri kaybedip yıllarca yavaş küçülen
+    // tesis yoksa primini hiç indiremez, pahalı kaldıkça daha çok küçülürdü.
     let is_shrinking = company.streaks.extra_staff > 0;
-    let is_full = fill.is_some() && !is_below(rules.pay_high_fill_bps) && !is_shrinking;
+    let is_full = fill.is_some() && !is_below(rules.pay_high_fill_bps);
+    let filled = match (is_full, is_shrinking) {
+        (true, true) => company.streaks.filled,
+        (is_full, _) => count(is_full, company.streaks.filled),
+    };
     let streaks = Streaks {
         unfilled: count(is_below(rules.pay_low_fill_bps), company.streaks.unfilled),
-        filled: count(is_full, company.streaks.filled),
+        filled,
         ..company.streaks
     };
     let (premium_bps, decision) = choose(company, now, &streaks, rules, month)?;
@@ -209,6 +215,15 @@ fn totals(sides: &[Side]) -> Result<(u64, u64), CompanyError> {
 
 #[cfg(test)]
 mod tests {
+    impl Streaks {
+        fn default_with(filled: u32) -> Self {
+            Self {
+                filled,
+                ..Self::default()
+            }
+        }
+    }
+
     use moneywar_society::{Region, Scenario};
 
     use super::*;
@@ -294,7 +309,8 @@ mod tests {
         assert_eq!((next.streaks.unfilled, next.streaks.filled), (0, 0));
     }
 
-    /// Kadro küçülürken işler, maaş yüksek olduğu için dolu görünmez.
+    /// Kadro küçülürken dolu aylar sayılmaz ama birikmiş aylar da silinmez:
+    /// yıllarca yavaş küçülen tesis yoksa primini hiç indiremezdi.
     #[test]
     fn full_jobs_do_not_count_while_jobs_are_being_cut() {
         let streaks = Streaks {
@@ -305,6 +321,18 @@ mod tests {
         let (next, decision) =
             review(&company(100, 600, streaks), &conditions(), &rules(), 3).unwrap();
         assert_eq!((next.premium_bps, decision), (600, PayDecision::Steady));
+        assert_eq!(next.streaks.filled, 11);
+        // Küçülme bitince sayım kaldığı yerden sürer ve prim iner.
+        let (next, decision) = review(
+            &company(100, 600, Streaks::default_with(11)),
+            &conditions(),
+            &rules(),
+            4,
+        )
+        .unwrap();
+        assert_eq!((next.premium_bps, decision), (400, PayDecision::Lowered));
+        // İşler dolmuyorsa küçülürken de sayım sıfırlanır.
+        let (next, _) = review(&company(80, 600, streaks), &conditions(), &rules(), 3).unwrap();
         assert_eq!(next.streaks.filled, 0);
     }
 
