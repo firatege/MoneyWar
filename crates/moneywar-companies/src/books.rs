@@ -321,9 +321,13 @@ fn are_prices_balanced((old, new): (&Local, &Local), closing: &Closing) -> bool 
 }
 
 fn is_cash_balanced(old: &Company, new: &Company, r: &CompanyReport) -> bool {
-    let income = sum(&[old.cash, r.sales, r.injection]);
+    let income = sum(&[old.cash, r.sales, r.injection, r.grant]);
     let paid = [r.wages, r.inputs, r.purchases, r.construction, r.payout];
-    u128::from(r.wages) == product(new.staff, r.wage)
+    // Geçen ay verilen pay ya kullanılır ya geri döner.
+    let offered = old.grant.map_or(0, |g| u128::from(g.money));
+    offered == sum(&[r.grant, r.returned])
+        && new.grant.is_none()
+        && u128::from(r.wages) == product(new.staff, r.wage)
         && r.closing_cash == new.cash
         && income == sum(&paid) + u128::from(new.cash)
 }
@@ -395,7 +399,8 @@ fn is_worth_balanced(
     let profit =
         i128::from(r.sales) - i128::from(r.wages) - i128::from(r.inputs) - i128::from(r.purchases)
             + goods;
-    let expected = profit + i128::from(r.injection) - i128::from(r.payout) - closed;
+    let expected =
+        profit + i128::from(r.injection) + i128::from(r.grant) - i128::from(r.payout) - closed;
     i128::from(r.profit) == profit && change((old.cash, new.cash, 1)) + goods + built == expected
 }
 

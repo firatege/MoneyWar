@@ -18,6 +18,22 @@ pub(crate) fn profit(
         .map_err(|_| CompanyError::Overflow)
 }
 
+/// Doluluk sürüyor, yıllık kâr pozitif ve süren yapım yoksa eklenecek iş yerleri.
+pub(crate) fn wanted_places(
+    company: &Company,
+    month: u32,
+    rules: &FoodRules,
+) -> Result<Option<u64>, CompanyError> {
+    let year: i128 = company.profits.iter().map(|p| i128::from(*p)).sum();
+    let has_history = usize::try_from(month).is_ok_and(|m| m >= company.profits.len());
+    let is_needed = company.streaks.busy >= rules.busy_months;
+    let is_free = company.project.is_none() && company.grant.is_none();
+    if !is_free || !is_needed || !has_history || year <= 0 {
+        return Ok(None);
+    }
+    Ok(Some(step_size(company.capacity, rules.capacity_step_bps)?))
+}
+
 /// Gerekliyse ve yedeği bozmuyorsa yeni iş yerlerini ve bedelini verir.
 pub(crate) fn expansion(
     company: &Company,
@@ -27,13 +43,9 @@ pub(crate) fn expansion(
     month: u32,
     rules: &FoodRules,
 ) -> Result<Option<(Project, u64)>, CompanyError> {
-    let year: i128 = company.profits.iter().map(|p| i128::from(*p)).sum();
-    let has_history = usize::try_from(month).is_ok_and(|m| m >= company.profits.len());
-    let is_needed = company.streaks.busy >= rules.busy_months;
-    if company.project.is_some() || !is_needed || !has_history || year <= 0 {
+    let Some(places) = wanted_places(company, month, rules)? else {
         return Ok(None);
-    }
-    let places = step_size(company.capacity, rules.capacity_step_bps)?;
+    };
     let cost = mul(places, place_value)?;
     if cash.saturating_sub(reserve) < cost {
         return Ok(None);
@@ -79,11 +91,11 @@ pub(crate) fn payout(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::company::{PROFIT_MONTHS, Streaks};
 
-    fn rules() -> FoodRules {
+    pub(crate) fn rules() -> FoodRules {
         FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap()
     }
 
@@ -105,7 +117,7 @@ mod tests {
     }
 
     /// Büyümeye hazır bir şirket; iş yeri 100, bedeli 10.
-    fn ready() -> Company {
+    pub(crate) fn ready() -> Company {
         Company {
             cash: 0,
             stock: 0,
@@ -126,6 +138,8 @@ mod tests {
             move_carry: 0,
             staff_part: 0,
             last_takeover: None,
+            by_firm: false,
+            grant: None,
         }
     }
 

@@ -123,6 +123,7 @@ impl Simulation {
         })?;
         let setups = started.each_ref().map(|(setup, _)| setup.clone());
         let locals = started.map(|(_, local)| local);
+        let locals = firm::mark_owned(locals, &owners)?;
         Ok(Self {
             calm,
             scenario,
@@ -212,15 +213,35 @@ impl Simulation {
         let sellers = world.locals.each_ref().map(|local| &local.raw);
         books::check_trade(&sellers, &closings, &routes, &self.freights, month)?;
         let plants = closings.each_ref().map(|c| c.plants.clone());
-        let pays = firm::pays(&plants)?;
+        let requests = try_regions(|region| {
+            let (local, rules) = (&locals[region.index()], &self.rules[region.index()].food);
+            firm::requests(local, &plants[region.index()], month, rules)
+        })?;
+        let pays = firm::pays(&plants, &requests)?;
         let owners = firm::after_takeovers(&world.owners, &pays)?;
-        let (firms, firm_reports) = match &self.firms {
-            Some(rules) => firm::settle(&world.firms, &owners, &pays, rules)?,
-            None => (Vec::new(), Vec::new()),
+        firm::check_owned(&locals, &owners)?;
+        let (firms, firm_reports, grants) = match &self.firms {
+            Some(rules) => firm::settle(&world.firms, (&world.owners, &owners), &pays, rules)?,
+            None => (
+                Vec::new(),
+                Vec::new(),
+                requests.each_ref().map(|r| vec![None; r.len()]),
+            ),
         };
+        let locals = firm::give(locals, &grants)?;
+        let given = locals
+            .each_ref()
+            .map(|l| l.plants.iter().map(|p| p.company.grant).collect());
         let sides = (&world.owners, &owners);
         let rules = self.firms.as_ref();
-        firm::check(&world.firms, sides, &pays, &firm_reports, rules, month)?;
+        firm::check(
+            &world.firms,
+            sides,
+            (&pays, &given),
+            &firm_reports,
+            rules,
+            month,
+        )?;
         let report = MonthReport {
             society: report,
             plants,

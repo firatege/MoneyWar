@@ -60,6 +60,17 @@ pub struct Company {
     /// Son ayların kârı; en yeni ay başta.
     pub(crate) profits: [i64; PROFIT_MONTHS],
     pub(crate) last_takeover: Option<u32>,
+    /// Firmanın tesisi: büyümenin parasını firma verir.
+    pub(crate) by_firm: bool,
+    /// Firmanın onayladığı, gelecek ay başlayacak yapımın parası.
+    pub(crate) grant: Option<Grant>,
+}
+
+/// Firmanın bir tesise aktardığı yapım payı.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Grant {
+    pub places: u64,
+    pub money: u64,
 }
 
 /// Gıda şirketinin elindeki ham madde.

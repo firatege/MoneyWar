@@ -30,7 +30,7 @@ mod staff;
 mod trade;
 mod world;
 
-pub use company::{Company, Materials, Plant, Project};
+pub use company::{Company, Grant, Materials, Plant, Project};
 pub use error::CompanyError;
 pub use firm::{Firm, FirmReport};
 pub use html::{Section, render_html};

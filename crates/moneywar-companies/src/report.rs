@@ -49,6 +49,10 @@ pub struct CompanyReport {
     pub purchases: u64,
     /// Ustalara (dış hesap).
     pub construction: u64,
+    /// Firmanın yatırım kasasından gelen ve kullanılan yapım payı.
+    pub grant: u64,
+    /// Yapım başlamadığı için firmaya geri dönen pay; tesisin kasasına girmez.
+    pub returned: u64,
     /// Sahiplere (dış hesap).
     pub payout: u64,
     pub closing_cash: u64,

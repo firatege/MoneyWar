@@ -207,6 +207,8 @@ mod tests {
             move_carry: 0,
             staff_part: 0,
             last_takeover: None,
+            by_firm: false,
+            grant: None,
         };
         let made = |cash| {
             let output = produce(&company, &now, 100, 0, cash, 5_000, &rules()).unwrap();

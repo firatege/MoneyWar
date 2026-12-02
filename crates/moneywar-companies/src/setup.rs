@@ -262,6 +262,8 @@ fn found(
         streaks: Streaks::default(),
         profits: [0; PROFIT_MONTHS],
         last_takeover: None,
+        by_firm: false,
+        grant: None,
     };
     Ok((company, cost))
 }

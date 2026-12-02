@@ -196,7 +196,7 @@ fn check_company(a: &Company, b: &Company, r: &CompanyReport, at: &str) {
     assert_eq!(a.stock, r.opening_stock, "{at}");
     assert_eq!(a.stock + r.produced, r.sold + b.stock, "{at}: mal");
     assert_eq!(
-        a.cash + r.sales + r.injection,
+        a.cash + r.sales + r.injection + r.grant,
         r.wages + r.inputs + r.purchases + r.construction + r.payout + b.cash,
         "{at}: kasa"
     );
@@ -233,7 +233,7 @@ fn check_worth(
     let worth = change(a.cash, b.cash, 1) + goods + change(places(a), places(b), r.place_value);
     assert_eq!(
         worth,
-        profit - i128::from(r.payout) + i128::from(r.injection)
+        profit - i128::from(r.payout) + i128::from(r.injection) + i128::from(r.grant)
             - i128::from(r.closed_places * r.place_value),
         "{at}: net değer"
     );

@@ -206,6 +206,8 @@ pub(crate) fn take_over(
         jobs,
         streaks: Streaks::default(),
         last_takeover: Some(month),
+        // Bağımsız sahip büyümeyi kendi kasasından yapar.
+        by_firm: false,
         ..company.clone()
     };
     Ok((renewed, injection))
@@ -287,6 +289,8 @@ mod tests {
             move_carry: 0,
             staff_part: 0,
             last_takeover: None,
+            by_firm: false,
+            grant: None,
         }
     }
 

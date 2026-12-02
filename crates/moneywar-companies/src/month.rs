@@ -7,7 +7,7 @@
 use moneywar_society::{Need, Region, RegionInput, StepReport};
 
 use crate::{
-    Company, CompanyError, CompanyReport, Decision, FoodRules, MarketReport, Materials,
+    Company, CompanyError, CompanyReport, Decision, FoodRules, Grant, MarketReport, Materials,
     MaterialsReport, PayDecision, Plant, PlantReport, Project, RegionReport,
     company::{Local, Streaks},
     finance,
@@ -290,6 +290,8 @@ impl Office<'_> {
         };
         let report = CompanyReport {
             construction: spending.construction,
+            grant: spending.grant,
+            returned: spending.returned,
             payout: spending.payout,
             closed_places: spending.closed_places,
             next_price: price,
@@ -622,6 +624,8 @@ fn work(
 struct Spending {
     company: Company,
     construction: u64,
+    grant: u64,
+    returned: u64,
     payout: u64,
     closed_places: u64,
 }
@@ -636,7 +640,22 @@ fn spend(
     rules: &FoodRules,
 ) -> Result<Spending, CompanyError> {
     let built = build(company)?;
-    let started = finance::expansion(&built, cash, reserve, place_value, month, rules)?;
+    let started = match built.grant {
+        // El değiştiren tesis firmanın parasını kullanmaz.
+        Some(granted) if built.by_firm => {
+            granted_project(&built, granted, (cash, reserve), place_value, rules)?
+        }
+        Some(_) => None,
+        None if built.by_firm => None,
+        None => finance::expansion(&built, cash, reserve, place_value, month, rules)?,
+    };
+    // Yapım başlamazsa pay firmaya geri döner.
+    let offered = built.grant.map_or(0, |g| g.money);
+    let (grant, returned) = match (built.grant, started) {
+        (Some(_), Some(_)) => (offered, 0),
+        _ => (0, offered),
+    };
+    let cash = add(cash, grant)?;
     let construction = started.map_or(0, |(_, cost)| cost);
     let closed_places = finance::closing_places(&built, built.jobs, rules)?;
     let cash = cash - construction;
@@ -656,12 +675,37 @@ fn spend(
             capacity: built.capacity - closed_places,
             project: started.map(|(project, _)| project).or(built.project),
             streaks,
+            grant: None,
             ..built
         },
         construction,
+        grant,
+        returned,
         payout,
         closed_places,
     })
+}
+
+/// Firmanın parasıyla yapım: o ayın iş yeri değeriyle, pay ve tesisin yedek
+/// üstü kasasının yettiği kadar. Artan pay tesiste kalır.
+fn granted_project(
+    company: &Company,
+    grant: Grant,
+    (cash, reserve): (u64, u64),
+    place_value: u64,
+    rules: &FoodRules,
+) -> Result<Option<(Project, u64)>, CompanyError> {
+    let money = add(grant.money, cash.saturating_sub(reserve))?;
+    let affordable = money.checked_div(place_value).unwrap_or(0);
+    let places = grant.places.min(affordable);
+    if places == 0 || company.project.is_some() {
+        return Ok(None);
+    }
+    let project = Project {
+        places,
+        months_left: rules.build_months,
+    };
+    Ok(Some((project, mul(places, place_value)?)))
 }
 
 /// Yapım bir ay ilerler; bitince iş yerleri açılır.
@@ -758,11 +802,86 @@ fn describe(desk: &Desk, shift: &Shift, values: Values) -> CompanyReport {
         inputs: shift.inputs,
         purchases: shift.purchases,
         construction: 0,
+        grant: 0,
+        returned: 0,
         payout: 0,
         closing_cash: shift.cash,
         profit: 0,
         stock_value: values.stock,
         place_value: values.place,
         closed_places: 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::finance::tests::{ready, rules};
+
+    /// Kasası boş, yedeği ve maaşı ayrılmış şirketin yapım harcaması.
+    fn spent(company: &Company, cash: u64, reserve: u64, place_value: u64) -> Spending {
+        spend(
+            company,
+            (cash, reserve, 1_000),
+            0,
+            place_value,
+            24,
+            &rules(),
+        )
+        .unwrap()
+    }
+
+    fn granted(by_firm: bool) -> Company {
+        Company {
+            by_firm,
+            grant: Some(Grant {
+                places: 5,
+                money: 50,
+            }),
+            ..ready()
+        }
+    }
+
+    #[test]
+    fn a_firm_plant_builds_with_the_grant() {
+        let s = spent(&granted(true), 0, 0, 10);
+        assert_eq!((s.construction, s.grant, s.returned), (50, 50, 0));
+        assert_eq!(s.company.project.map(|p| p.places), Some(5));
+        assert_eq!(s.company.grant, None);
+        // Firmanın tesisi payı olmadan kendi parasıyla büyümez.
+        let own = Company {
+            by_firm: true,
+            ..ready()
+        };
+        assert_eq!(spent(&own, 1_000, 0, 10).construction, 0);
+    }
+
+    #[test]
+    fn a_taken_over_or_busy_plant_returns_the_grant() {
+        let taken = spent(&granted(false), 0, 0, 10);
+        assert_eq!(
+            (taken.construction, taken.grant, taken.returned),
+            (0, 0, 50)
+        );
+        assert_eq!(taken.company.project, None);
+        let building = Company {
+            project: Some(Project {
+                places: 1,
+                months_left: 2,
+            }),
+            ..granted(true)
+        };
+        let busy = spent(&building, 0, 0, 10);
+        assert_eq!((busy.construction, busy.returned), (0, 50));
+    }
+
+    /// İş yeri pahalanırsa fark tesisin yedek üstü kasasından çıkar, yedekten değil.
+    #[test]
+    fn a_dearer_place_never_eats_the_reserve() {
+        let enough = spent(&granted(true), 30, 20, 12);
+        assert_eq!((enough.construction, enough.company.cash), (60, 20));
+        let short = spent(&granted(true), 30, 25, 12);
+        assert_eq!((short.construction, short.company.cash), (48, 32));
+        assert_eq!(short.company.project.map(|p| p.places), Some(4));
     }
 }

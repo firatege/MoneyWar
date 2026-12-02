@@ -621,6 +621,113 @@ aynı. 1 sıradaki iştir; 3 onun sonucuna göre denenir.
    firmanın çekilmesi 24 ay kalır. "Kalanlar talebin %100'ünü karşılar" ve 24 ay geri
    dönüş yasağı kaynaktan gelmiyor, oyun kararı olarak kalır.
 
+**1. ve 3. öneri D3'e kaldı (2026-12-02, ölçümden sonra):** 10 senaryo × 1.200 ay
+ve 43. sınırın 42 hasat krizinde tesis hiç tamamen durmadı (üretimsiz işçi-ay 0,
+el değiştirme 0); kriz aylarında da ham madde ithalatla kısmen geliyor. Boşta maaş
+yalnız yapay duruş testinde var. Tesisin gerçekten duracağı ilk yer D3'teki çekilme
+olduğu için geçici çıkarma ve toptan kesinti orada yazılır ve ölçülür.
+
+### D1: var olan tesisi büyütme (koddan önce yazıldı)
+
+**Ölçüm (`7975c96`, 500 ay):** kendiliğinden büyüme yalnız `growing`'de (112 yapım,
+kapasite 2.954 → 4.116), `aging`'de (14) ve `together`'da (2) oluyor; kapanma 0.
+Firma kasaları 500 ayda 73–134 bin TL birikiyor; `growing`'in bütün yapımları 7,7
+bin TL. Para sınır olmayacak; karar kâr hesabı ve işçiyle belirlenir.
+
+Kurallar (yalnız firmanın tesisleri; bağımsız sahip ve ham madde eski kuralla):
+
+1. **Tetik:** tesisin doluluk sayacı (`busy`, %90) en az 3 aydır sürüyor, tesiste
+   süren yapım yok, firmanın başka tesisinde süren yapım yok ve firmanın son projesi
+   en az 6 ay önce bitti.
+2. **Seçenek:** tesisi bugünkü adım kadar (%5, en az 1 iş yeri) büyütmek. Bedel bugünkü
+   gibi `iş yeri × iş yeri değeri`dir.
+3. **Para:** firma kasası bedeli karşılamalıdır. Onaylanan ay sonunda bedel kasadan
+   düşer ve tesise **yapım payı** olarak aktarılır; tesis ertesi ay yapımı başlatıp
+   bedeli o ayın iş yeri değeriyle yapımcıya öder. Değer arttıysa farkı kendi
+   kasasından öder, yetmezse daha az iş yeri yapar; artan para tesiste kalır. Firmanın tesisinde eski kendiliğinden büyüme kapalıdır;
+   boş iş yerlerini kapatma sürer.
+4. **Tahmin (36/60 ay):** `açık = beklenen talep − planlanan kapasitenin %90'ının
+   üretimi` (%90 bugünkü büyüme eşiği `busy_use_bps`; verim ve doluluk beklentisiyle;
+   süren yapımlar dahil). Açık 0 ise kazanç 0.
+   `ek = min(açık, yeni iş yerlerinin üretimi)`, `aylık kazanç = ek × (fiyat − birim
+   maliyet)`. Geri ödeme = `yapım süresi + ⌈bedel / aylık kazanç⌉`. Normalde ≤36,
+   kötü durumda (talep −%10, birim maliyet +%10) ≤60 ay değilse proje elenir.
+5. **İşçi:** bölgedeki işsiz genel işçiler, bölgede onaylanmış ama bitmemiş bütün
+   yapımların ve bu ayki isteklerin iş yerlerini karşılamalıdır. Yetmezse bölgenin o
+   ayki **bütün** istekleri birlikte bekler (sıra yok).
+6. **Rapor:** her firma için ayın kararı ve nedeni: tetik yok, süren yapım, para yok,
+   kâr yetmiyor (normal ya da kötü durum), işçi yok, başladı.
+
+**D1 kabulü** (karşılaştırma `7975c96` ile, aynı dünyalar):
+
+- (a) **Halk ve fiyat (53):** 10 senaryo × 500 ay ve 40 geliştirme dünyası × 500 ayda
+  ortalama gıda fiyatı en çok %1 yüksek, 24. aydan sonra en düşük stok/ihtiyaç en çok
+  5 puan düşük, el değiştirme artmaz, her bölgede nüfus farkı ≤%0,5. 43 ve 47 geçer.
+- (b) **Büyüme sürer:** `growing`'de 500. ay kapasitesi eskisinin ±%10'u içinde.
+- (c) **Yatırım dengesi (AI 4):** projelerin ≥%90'ı bitişten 24 ay sonra ≥%80 dolu.
+  Tetiği, parası, işçisi olan ve geri ödemesi geçen ama 36 aydan uzun yapılmayan
+  tesis ≤%5. Süren yapımı hesaba katmamak bu sınırı bozmalıdır.
+- (d) **Kararlılık (AI 5):** biten projenin iş yerlerinin 24 ay içinde kapanması ≤%2.
+- (e) **Doğruluk (AI 1):** 1.200 ayda hesaplar tutar; yapım payı firmada ve tesiste
+  iki taraflı yazılır. Firma numaraları değişince eşleşen sonuçlar aynı.
+- (f) Bütün testler geçer; bilinen nüfus sınırı 7.638'den kötüleşmez.
+- (g) **Bozma:** işçi sınırı, kötü durum ve süren yapımın hesaba katılması tek tek
+  kapatılınca en az bir test düşer.
+
+**D1 ön denemesi (2026-12-02, bağlantı kodundan önce):** yalnız geri ödeme
+fonksiyonu yazıldı (`firm/invest.rs`, 4 test). `7975c96`'nın büyüdüğü her an bu
+hesapla değerlendirildi (ayrı kopyada):
+
+| | `growing` (112 yapım) | `aging` (14) | `together` (2) |
+|---|---|---|---|
+| Planlanan kurala göre onay | 0 | 0 | 0 |
+| Normal geri ödeme (ortanca) | 80 ay, ≤36: 0, ≤60: 28 | 2.028 ay | 49 ay |
+| Kötü durumda kazanç | hiçbirinde yok | yok | yok |
+
+Nedenler: (1) Bugünkü büyüme gerçek bir açık doğmadan, talep tam kapasitenin altında
+iken yedek pay için yapılıyor; ek satış neredeyse yok. (2) Birim kâr payı %8,75;
+"birim maliyet +%10" kötü durumu bu ekonomide **hiçbir projeye** kazanç bırakmaz.
+(3) Talep −%10 açığı yok eder. Plan bu hâliyle büyümeyi durdurur.
+
+**Karar (kullanıcı, 2026-12-02): seçenek 1, "gerçekçiliği bozmasın".** Şirketler
+kapasiteyi dolmadan, yedek payla büyütür; dolulukla büyüme gerçeğe uygundur. Bu
+yüzden D1 yukarıdaki 1–6. kuralların yerine şudur:
+
+1. Firmanın tesisi bugünkü koşullarla büyümek ister: doluluk (%90) 6 aydır sürüyor,
+   12 aylık kâr pozitif, süren yapım yok.
+2. Parayı tesis değil **firma kasası** öder. Ay sonunda isteyen tesislerin bedelinin
+   toplamı kasada varsa hepsi onaylanır; yoksa firmanın o ayki istekleri birlikte
+   bekler (sıra yok). Bedel kasadan düşer, tesise yapım payı olarak geçer; tesis
+   ertesi ay yapımı başlatır (3. kuraldaki fark ve eksik para kuralı geçerli).
+3. Bağımsız sahip ve ham madde şirketi eski kuralla, kendi kasasından büyür.
+4. Geri ödeme hesabı (36/60) D2'deki yeni bölgeye girişte kullanılır; D1'de yok.
+   **Kötü durum yeniden tanımlandı:** talep −%10 ve **yapım bedeli** +%10. Birim
+   maliyete +%10 bu ekonomide (kâr payı %8,75) hiçbir yatırıma kâr bırakmaz;
+   gerçekçi değildir. Hazır fonksiyon `scratchpad/d2-hazir`'da, D2'ye kadar kodda yok.
+
+**D1 kabulü (yeni):** (a) ve (f) aynen; (b) `growing`'de 500. ay kapasitesi
+eskisinin ±%5'i içinde, büyüme 1 ay gecikmeyle sürer; (e) yapım payı firmada ve
+tesiste iki taraflı yazılır, kasa her ay yeniden kurulur. (c) ve (d) D2'ye kaldı.
+Bozma: yapım payının tesise geçmemesi ve firma kasasının yetmediği halde
+onaylanması testlerce yakalanmalıdır.
+
+**D1 sonucu (2026-12-02):** 10 senaryo × 500 ay ve 40 dev dünyası `7975c96` ile
+karşılaştırıldı: fiyat, stok, el değiştirme, nüfus ve kapasite **50 oyunun 50'sinde
+birebir aynı**. Onay ay sonunda verilip yapım ertesi ay başladığı için eski kuralla
+aynı ayda başlıyor (gecikme yok); firma kasası hiç yetmezlik yaşamadı. Değişen yalnız
+paranın yolu: `growing`'de 500 ayda 774 bin TL'lik yapımın tamamı firma kasasından
+ödendi, tesislerin sahibine giden payı 680 bin TL arttı. Kabul (b) ±%5: aynı (0).
+Nüfus testi 7638 (kötüleşmedi). Bozmalar: "pay tesise geçmiyor" 5+ testte, "kasa
+yetmese de onay" 3 testte yakalandı.
+
+**İnceleme düzeltmeleri (2026-12-02):** (1) Onaylanan pay, tesis o ay el değiştirirse
+ya da yapım başlamazsa (süren yapım, sıfır iş yeri) tesise girmez; geçen ayın sahibi
+olan firmaya geri döner (`returned`, iki tarafta da yazılır). (2) İş yeri pahalanırsa
+tesis farkı yalnız yedek üstü kasasından ekler. (3) Defter, geçen ay verilen payın bu
+ay "kullanılan + dönen" olarak tam karşılandığını denetler. (4) Bölge/tesis sayısı
+uyuşmazlığı hata verir. Sonuç yine 50/50 aynı. Bozmalar: "el değiştiren tesis payı
+harcıyor", "yedek korunmuyor", "dönen pay firmaya yazılmıyor" da yakalanıyor.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
