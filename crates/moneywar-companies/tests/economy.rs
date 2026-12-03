@@ -2,79 +2,21 @@
 //! `docs/company-plan.md` dosyasına yazıldı.
 
 mod common;
+use common::Shipped;
 
+use common::guarantees::{
+    COMPANIES, check_calm, check_prices, check_society, check_waves, follows_trend,
+};
 use common::{
     SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, food, market,
     plants, play, raw, rules, scenario, shared,
 };
-use moneywar_companies::{Company, CompanyReport, FoodRules, History, Simulation, World, in_kurus};
+use moneywar_companies::{Company, CompanyRules, FacilityRules, History, World, in_kurus};
 use moneywar_society::{Event, Job, Region, Scenario, Supply};
 
 const SCENARIOS: [&str; 2] = ["baseline", "together"];
 /// 100 yıl.
 const LONG: u32 = 1_200;
-
-fn each_settled(h: &History, check: impl Fn(usize, Region)) {
-    for month in SETTLED..=h.reports().len() {
-        for region in Region::ALL {
-            check(month, region);
-        }
-    }
-}
-
-/// Gıda ya da ham madde şirketinin bir ayı.
-type Pick = fn(&History, usize, Region) -> &CompanyReport;
-const COMPANIES: [(&str, Pick); 2] = [("gıda", food), ("ham madde", raw)];
-
-/// İş açmadan kapatmaya (ya da tersine) kaç kez dönüldü?
-fn reversals(h: &History, region: Region, pick: Pick) -> usize {
-    let changes: Vec<bool> = (SETTLED..=h.reports().len())
-        .map(|m| pick(h, m, region))
-        .filter(|r| r.jobs != r.jobs_before)
-        .map(|r| r.jobs > r.jobs_before)
-        .collect();
-    changes.windows(2).filter(|w| w[0] != w[1]).count()
-}
-
-/// Stokun talebe oranındaki en büyük fark, baz puan.
-fn stock_range(
-    h: &History,
-    months: std::ops::RangeInclusive<usize>,
-    region: Region,
-    pick: Pick,
-) -> u64 {
-    let ratios = months.map(|m| {
-        let r = pick(h, m, region);
-        r.opening_stock * 10_000 / r.demand.max(1)
-    });
-    let (low, high) = ratios.fold((u64::MAX, 0), |(l, h), x| (l.min(x), h.max(x)));
-    high - low
-}
-
-fn check_calm(name: &str, h: &History) {
-    for (company, pick) in COMPANIES {
-        for region in Region::ALL {
-            let turns = reversals(h, region, pick);
-            let at = format!("{name} {company} {}", region.name());
-            assert!(turns <= 20, "{at}: {turns} dönüş");
-        }
-    }
-    check_waves(name, h);
-}
-
-fn check_waves(name: &str, h: &History) {
-    for (company, pick) in COMPANIES {
-        for region in Region::ALL {
-            let early = stock_range(h, 61..=180, region, pick);
-            let late = stock_range(h, STEPS as usize - 119..=STEPS as usize, region, pick);
-            assert!(
-                late <= early + 1_000,
-                "{name} {company} {}: {early} → {late}",
-                region.name()
-            );
-        }
-    }
-}
 
 /// `from` ayından sonuna kadar süren olay.
 fn lasting(from: u32, change: impl Fn(&mut Event)) -> Event {
@@ -101,18 +43,6 @@ fn food_stays_available_without_new_owners() {
     }
 }
 
-/// Şirketsiz oyunda iş sayısı senaryodan sabit gelir; şirketli oyunda işler
-/// nüfusu izler. Bu yüzden şirketler bir bölgenin göç yönünü güçlendirir:
-/// küçülen daha çok küçülür, büyüyen daha çok büyür. Yön aynı kaldıkça ve
-/// değişim şirketsiz oyundakinin en çok 1,25 katı oldukça bu kusur sayılmaz.
-fn follows_trend(first: u64, with: u64, without: u64) -> bool {
-    let same_way = (with >= first) == (without >= first);
-    same_way && with.abs_diff(first) * 100 <= without.abs_diff(first) * TREND_PERCENT
-}
-
-/// Bölgenin kendi nüfus değişimi şirketlerle en çok bu kadar büyüyebilir.
-const TREND_PERCENT: u64 = 125;
-
 #[test]
 fn a_trend_may_grow_a_little_but_never_turn() {
     assert!(follows_trend(9_000, 7_631, 7_830));
@@ -126,30 +56,7 @@ fn a_trend_may_grow_a_little_but_never_turn() {
 #[test]
 fn society_is_not_worse_than_with_supplied_food() {
     for name in SCENARIOS {
-        let simulation = Simulation::new(&scenario(name), &rules()).unwrap();
-        let with = simulation.run(STEPS).unwrap();
-        let without = simulation.control(STEPS).unwrap();
-        let (a, b) = (with.last().society(), without.last());
-        let start = with.worlds()[0].society();
-        let all = |s: &moneywar_society::State| -> u64 {
-            Region::ALL.iter().map(|r| s.region(*r).total()).sum()
-        };
-        let (x, y) = (all(a), all(b));
-        assert!(x.abs_diff(y) * 200 <= y, "{name}: ülke nüfusu {x} {y}");
-        for region in Region::ALL {
-            let at = format!("{name} {}", region.name());
-            let (x, y) = (a.region(region).total(), b.region(region).total());
-            let first = start.region(region).total();
-            assert!(
-                x.abs_diff(y) * 100 <= y * 2 || follows_trend(first, x, y),
-                "{at}: nüfus {x} {y} (baş {first})"
-            );
-            let rate = |s: &moneywar_society::State| s.labor(region).unemployment_bps();
-            let (x, y) = (rate(a), rate(b));
-            assert!(x <= y + 300, "{at}: işsizlik {x} {y}");
-            let (x, y) = (a.wellbeing(region), b.wellbeing(region));
-            assert!(x + 300 >= y, "{at}: refah {x} {y}");
-        }
+        check_society(name, &scenario(name), &rules());
     }
 }
 
@@ -165,15 +72,7 @@ fn prices_stay_near_cost_and_move_slowly() {
                 r.price != r.next_price
             }));
         }
-        each_settled(&h, |month, region| {
-            let r = food(&h, month, region);
-            let at = format!("{name}, ay {month} {}", region.name());
-            let (price, cost) = (r.price * 10_000, r.unit_cost);
-            assert!(price >= cost * 10_250, "{at}: {} {cost}", r.price);
-            assert!(price <= cost * 11_500, "{at}: {} {cost}", r.price);
-            let change = r.next_price.abs_diff(r.price);
-            assert!(change * 100 <= r.price * 2, "{at}: {change}");
-        });
+        check_prices(name, &h);
     }
 }
 
@@ -197,7 +96,7 @@ fn has_hoard(h: &History) -> bool {
 /// gerçekten yakalıyor.
 #[test]
 fn cash_does_not_pile_up_unless_payouts_stop() {
-    let closed = FoodRules {
+    let closed = CompanyRules {
         payout_bps: 0,
         extra_payout_months: 0,
         ..rules()
@@ -226,7 +125,8 @@ fn a_bad_harvest_heals() {
         check_no_takeover(name, &shock);
         for region in Region::ALL {
             let staff = |h: &History| {
-                h.worlds()[END as usize + 12].plants(region)[0]
+                h.worlds()[END as usize + 12]
+                    .food_plant(region)
                     .company
                     .staff
             };
@@ -259,7 +159,7 @@ fn change(h: &History, region: Region) -> [(u64, u64); 3] {
     let people = |w: &World| w.society().region(region).total();
     // Bölgenin bütün gıda tesisleri: sonradan giren firmalarınkiler de.
     let total = |w: &World, pick: fn(&Company) -> u64| -> u64 {
-        w.plants(region).iter().map(|p| pick(&p.company)).sum()
+        w.food_plants(region).iter().map(|p| pick(&p.company)).sum()
     };
     [
         (people(first), people(last)),
@@ -358,18 +258,24 @@ fn jobs_shrink_with_an_aging_population() {
 /// Önemli sayıların her biri tek başına ±%20 değişir.
 #[test]
 fn results_do_not_depend_on_exact_numbers() {
-    type Change = fn(&mut FoodRules, u32);
-    let percent = |rules: &FoodRules, change: Change, value: u32| {
+    type Change = fn(&mut CompanyRules, u32);
+    let percent = |rules: &CompanyRules, change: Change, value: u32| {
         let mut rules = rules.clone();
         change(&mut rules, value);
         rules
     };
     let changes: [(&str, Change); 8] = [
         ("verim", |r, p| {
-            r.output_per_worker = r.output_per_worker * u64::from(p) / 100;
+            *r = r.clone().with_type("food_plant", |f| FacilityRules {
+                output_per_worker: f.output_per_worker * u64::from(p) / 100,
+                ..f
+            });
         }),
         ("girdi", |r, p| {
-            r.input_cost = r.input_cost * u64::from(p) / 100;
+            *r = r.clone().with_type("food_plant", |f| FacilityRules {
+                outside_cost: f.outside_cost * u64::from(p) / 100,
+                ..f
+            });
         }),
         ("kâr payı", |r, p| {
             r.normal_margin_bps = r.normal_margin_bps * p / 100;
@@ -409,15 +315,15 @@ fn slower_and_faster_decisions_stay_stable() {
         for speed in [(1, 2), (2, 1)] {
             let base = rules();
             let variants = [
-                FoodRules {
+                CompanyRules {
                     learning_bps: scaled(base.learning_bps, speed),
                     ..base.clone()
                 },
-                FoodRules {
+                CompanyRules {
                     staff_step_bps: scaled(base.staff_step_bps, speed),
                     ..base.clone()
                 },
-                FoodRules {
+                CompanyRules {
                     price_step_bps: scaled(base.price_step_bps, speed),
                     ..base.clone()
                 },
@@ -457,8 +363,9 @@ fn the_pay_balance_stays_small() {
         let h = play(&scenario(name), &rules(), LONG);
         for month in 1..=h.reports().len() {
             for region in Region::ALL {
-                let foods = plants(&h, month, region).iter().map(|r| r.company.wages);
-                let companies = foods.sum::<u64>() + raw(&h, month, region).wages;
+                let foods = plants(&h, month, region);
+                let companies = foods.iter().map(|r| r.company.wages).sum::<u64>()
+                    + raw(&h, month, region).wages;
                 let r = shared(&h, month, region);
                 let payroll = companies + r.other_staff * r.other_wage;
                 assert!(

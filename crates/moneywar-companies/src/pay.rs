@@ -7,8 +7,9 @@
 use serde::Serialize;
 
 use crate::{
-    Company, CompanyError, FoodRules,
+    Company, CompanyError,
     company::{Streaks, unit_cost},
+    kinds::TypeRules,
     math::{BPS, add, mul, ratio, share},
     plan::count,
     rules::MAX_VALUE,
@@ -72,7 +73,7 @@ pub(crate) fn paid_premium(now: &Conditions) -> Result<u64, CompanyError> {
 pub(crate) fn review(
     company: &Company,
     now: &Conditions,
-    rules: &FoodRules,
+    rules: &TypeRules,
     month: u32,
 ) -> Result<(Company, PayDecision), CompanyError> {
     let fill = match company.jobs {
@@ -82,7 +83,7 @@ pub(crate) fn review(
     let is_below = |limit: u32| fill.is_some_and(|f| f < u64::from(limit));
     // Kadro fazlayken doluluk, işler azaldığı için de yükselir. Bu, maaşın
     // fazla olduğunu göstermez; sayılsaydı maaş sürekli inip çıkardı.
-    // Ama birikmiş aylar da silinmez: müşteri kaybedip yıllarca yavaş küçülen
+    // Ama birikmiş aylar da silinmez: talebi düşüp yıllarca yavaş küçülen
     // tesis yoksa primini hiç indiremez, pahalı kaldıkça daha çok küçülürdü.
     let is_shrinking = company.streaks.extra_staff > 0;
     let is_full = fill.is_some() && !is_below(rules.pay_high_fill_bps);
@@ -119,7 +120,7 @@ fn choose(
     company: &Company,
     now: &Conditions,
     streaks: &Streaks,
-    rules: &FoodRules,
+    rules: &TypeRules,
     month: u32,
 ) -> Result<(u32, PayDecision), CompanyError> {
     let premium = company.premium_bps;
@@ -147,7 +148,7 @@ fn choose(
 fn raise(
     company: &Company,
     now: &Conditions,
-    rules: &FoodRules,
+    rules: &TypeRules,
 ) -> Result<(u32, PayDecision), CompanyError> {
     let premium = company.premium_bps;
     let higher = (premium + rules.pay_step_bps).min(rules.max_premium_bps);
@@ -227,10 +228,10 @@ mod tests {
     use moneywar_society::{Region, Scenario};
 
     use super::*;
-    use crate::Simulation;
+    use crate::{Kind, Simulation};
 
-    fn rules() -> FoodRules {
-        FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap()
+    fn rules() -> TypeRules {
+        TypeRules::shipped(Kind::FOOD)
     }
 
     /// 100 iş, kârlı, bol kasalı; `staff` ve sayaçlar testte değişir.
@@ -248,7 +249,11 @@ mod tests {
             profits: [1; 12],
             premium_bps,
             streaks,
-            ..start.plants(Region::Ege)[0].company.clone()
+            ..start
+                .facility(Region::Ege, Kind::FOOD)
+                .unwrap()
+                .company
+                .clone()
         }
     }
 
@@ -258,6 +263,7 @@ mod tests {
             other_wage: 9_500,
             input_cost: 730,
             outside_cost: 328,
+            priced_outside_cost: 328,
             harvest_bps: 10_000,
             has_materials: true,
             material_price: 402,

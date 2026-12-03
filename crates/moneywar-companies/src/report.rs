@@ -3,12 +3,10 @@
 use moneywar_society::{Region, StepReport};
 use serde::Serialize;
 
-use crate::{
-    Closed, Decision, EntryReport, FirmReport, PayDecision, Purchase, Route, TradeReason, World,
-};
+use crate::{Build, Decision, FirmReport, Kind, PayDecision, Purchase, Route, TradeReason, World};
 
-/// Bir gıda ya da ham madde şirketinin bir ayı. Para kuruştur; her ödemenin
-/// alıcısı bellidir.
+/// Bir tesisin şirket olarak bir ayı. Para kuruştur; her ödemenin alıcısı
+/// bellidir.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CompanyReport {
     pub decision: Decision,
@@ -18,9 +16,9 @@ pub struct CompanyReport {
     /// Üretim hedefi için gereken iş sayısı.
     pub needed_jobs: u64,
 
-    /// Gıda tesisinde `needed`, bölgenin ihtiyacından kendi payıdır. `demand`,
-    /// kendi payından istenen ve başkasının eksiği için verilen mal; `sold`,
-    /// dükkâna verdiğidir. Ham maddede ihtiyaç ve talep; yerel sipariş − ucuz dış alım + dış satıştır.
+    /// Hanelere satan tesiste malın beslediği ihtiyaç, bunun paranın yettiği
+    /// kısmı ve hanelere satılan. Malını tesislere satanda ihtiyaç ve talep;
+    /// yerel sipariş − ucuz dış alım + dış satıştır.
     pub needed: u64,
     pub demand: u64,
     pub sold: u64,
@@ -39,7 +37,7 @@ pub struct CompanyReport {
     /// Yeni fiyatın dayandığı, normal üretimdeki birim maliyet.
     pub unit_cost: u64,
 
-    /// Gıda: bölgenin dükkânından. Ham madde: gıda tesislerinden.
+    /// Hanelerden ya da malı girdi olarak kullanan tesislerden.
     pub sales: u64,
     /// Yeni sahipten; dış kaynaktır.
     pub injection: u64,
@@ -47,14 +45,21 @@ pub struct CompanyReport {
     pub wages: u64,
     /// Tedarikçilere (dış hesap).
     pub inputs: u64,
-    /// Ham madde şirketlerine ve taşımacıya; ham madde şirketinde sıfırdır.
+    /// Girdilerin üreticilerine ve taşımacıya; girdisiz tesiste sıfırdır.
     pub purchases: u64,
     /// Ustalara (dış hesap).
     pub construction: u64,
     /// Firmanın yatırım kasasından gelen ve kullanılan yapım payı.
     pub grant: u64,
-    /// Yapım başlamadığı için firmaya geri dönen pay; tesisin kasasına girmez.
+    /// Firmanın parasından yapıma gitmeyen kısım; tesisin kasasına girmez,
+    /// bütünüyle parayı ödeyen firmaya (`grant_firm`) döner.
     pub returned: u64,
+    /// Bu ay kullanılan ya da geri dönen yapım parasını ödeyen firma.
+    pub grant_firm: Option<usize>,
+    /// Bu ay biten yapımın iş yerleri ve parasını ödeyen firma (`None`: tesisin
+    /// kendi kasası; yeni seviyeler bağımsızdır).
+    pub opened_places: u64,
+    pub opened_for: Option<usize>,
     /// Sahiplere (dış hesap).
     pub payout: u64,
     pub closing_cash: u64,
@@ -65,12 +70,13 @@ pub struct CompanyReport {
     pub closed_places: u64,
 }
 
-/// Bir gıda tesisinin bir aylık ham maddesi.
+/// Bir tesisin bir girdisinin bir ayı.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MaterialsReport {
     pub opening: u64,
     pub used: u64,
-    /// Yalnız ham madde yetmediği için yapılamayan gıda.
+    /// Yalnız girdiler yetmediği için yapılamayan çıktı; yalnız üretimi
+    /// sınırlayan (en kıt) girdide yazılır, diğerlerinde sıfırdır.
     pub missing: u64,
     pub ordered: u64,
     /// Yerel ve dışarıdan alınan.
@@ -78,7 +84,7 @@ pub struct MaterialsReport {
     pub imported: u64,
     /// Dışarıdan alınanın, daha ucuz olduğu için alınan kısmı.
     pub cheap: u64,
-    /// Diğer bölgelerin ham madde şirketlerine ve taşımacıya ödenen.
+    /// Diğer bölgelerin üreticilerine ve taşımacıya ödenen.
     pub import_cost: u64,
     pub freight: u64,
     pub reason: TradeReason,
@@ -89,31 +95,31 @@ pub struct MaterialsReport {
     pub value: u64,
 }
 
-/// Bir gıda tesisinin bir ayı.
+/// Bir tesisin bir ayı.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct PlantReport {
+pub struct FacilityReport {
+    /// Tesisin türü (malı da bu numarayla anılır).
+    pub kind: Kind,
     pub company: CompanyReport,
-    pub materials: MaterialsReport,
-    /// Bu ayki müşteri payı puanı.
-    pub points: u64,
+    /// Girdi başına, türün girdi sırasıyla; girdisiz türde boş.
+    pub materials: Vec<MaterialsReport>,
 }
 
-/// Bir bölgenin bir aylık gıda pazarı.
+/// Bir bölgede hanelere satılan bir malın bir aylık pazarı.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MarketReport {
-    /// Hanelerin ihtiyacı, bunun paralarının yettiği kısmı ve aldıkları.
+    /// Mal: onu üreten türün numarası.
+    pub good: Kind,
+    /// Hanelerin ihtiyacı, bunun paralarının yettiği kısmı ve aldıkları. Arz
+    /// beslemeyen malda hepsi sıfırdır.
     pub needed: u64,
     pub demand: u64,
     pub sold: u64,
-    /// Ay başında satılabilecek gıda: dükkândaki ve bütün tesislerdeki.
+    /// Ay başında satılabilecek: tesisin stoğu.
     pub available: u64,
-    /// Dükkânda ay sonunda kalan.
-    pub left: u64,
-    /// Hanelerin gördüğü ortalama fiyat ve toplam ödedikleri.
+    /// Hanelerin ödediği fiyat (tesisin fiyatı) ve toplam ödedikleri.
     pub price: u64,
     pub paid: u64,
-    /// Fiyat hesabının ay sonu: hanelerin ödediği − tesislere ödenen.
-    pub balance: i64,
 }
 
 /// Bir bölgenin, şirketlerin ortak kullandığı kayıtları.
@@ -127,28 +133,41 @@ pub struct RegionReport {
     pub average_wage: u64,
     /// Maaş hesabının ay sonu: hanelere ödenen − işverenlerin borcu.
     pub pay_balance: i64,
-    /// Bu ayki gıda fiyatıyla sepet ve temel ihtiyaçlar.
+    /// Arz besleyen malların bu ayki fiyatıyla sepet ve temel ihtiyaçlar.
     pub basket: u64,
     pub essentials: u64,
-    /// Bölgenin ham madde şirketinin dışarıya sattığı.
-    pub exported: u64,
-    pub market: MarketReport,
+    /// Mal başına (malı üreten türün numarasıyla) dışarıya satılan.
+    pub exported: Vec<u64>,
+    /// Hanelere satan tesislerin pazarları, tesis sırasıyla.
+    pub markets: Vec<MarketReport>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MonthReport {
     pub society: StepReport,
-    pub plants: [Vec<PlantReport>; Region::COUNT],
+    /// Bölge başına bütün tesisler, tesis sırasıyla (tür numarasıyla artan).
+    pub facilities: [Vec<FacilityReport>; Region::COUNT],
     pub firms: Vec<FirmReport>,
-    pub entries: EntryReport,
-    /// Bu ay firmaların satın aldığı bağımsız tesisler; para eski sahiplerine,
-    /// oyun dışına gider.
+    /// Bu ay firmaların satın aldığı bağımsız seviyeler; para bağımsız
+    /// sahiplere, oyun dışına gider.
     pub purchases: Vec<Purchase>,
-    /// Ay sonunda kapanan tesisler; `plants` içindeki sıralarıyla.
-    pub closed: Vec<Closed>,
-    pub raw: [CompanyReport; Region::COUNT],
+    /// Bu ay firmaların parasını ödediği büyüme adımları; yapım gelecek ay başlar.
+    pub builds: Vec<Build>,
+    /// Çözülemeyen eşitlik yüzünden kimsenin yapmadığı işler.
+    pub ties: Ties,
     pub regions: [RegionReport; Region::COUNT],
     pub routes: Vec<Route>,
+}
+
+/// Eşitlik bozulamadığı için vazgeçilen seçimler.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Ties {
+    /// Bir firmanın en iyi teklifleri eşit kaldı (bölgeler ya da tesisler arasında).
+    pub firms: u32,
+    /// Bir tesiste iki firmanın teklifi eşit kaldı.
+    pub regions: u32,
+    /// Kurallardaki kura tohumuyla çözülen eşitlikler (firma ve tesis seçimleri).
+    pub drawn: u32,
 }
 
 /// `worlds[0]` başlangıçtır; `reports[i]`, `worlds[i]`'den sonraki aydır.

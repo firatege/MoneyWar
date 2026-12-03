@@ -1,8 +1,8 @@
 //! Otomatik şirketler: toplum simülasyonunun üstünde çalışır.
 //!
-//! Her bölgede bir ham madde şirketi, bir ya da daha çok gıda tesisi gerçek
-//! işçiler çalıştırır, stok tutar, satar, maaş öder; kâr ettikçe büyür, zarar
-//! ettikçe küçülür. Aynı bölgedeki tesisler müşteri için yarışır.
+//! Her bölgede bir ham madde tesisi ve bir gıda tesisi gerçek işçiler
+//! çalıştırır, stok tutar, satar, maaş öder; kâr ettikçe büyür, zarar ettikçe
+//! küçülür. İki tesisin de seviyeleri bağımsız sahiplerin ya da firmaların olur.
 //!
 //! - **Deterministik:** rastgelelik yok, yalnız tam sayı aritmetiği var.
 //! - **Hesaplı:** mal, para, değer ve işçi her ay tam tutmazsa adım hata döner.
@@ -11,14 +11,18 @@
 //! Tasarım: `docs/company-plan.md`.
 
 mod books;
+mod catalog;
 mod chart;
+mod choose;
 mod company;
-mod entry;
 mod error;
-mod exit;
 mod finance;
 mod firm;
+mod growth;
+mod holdings;
 mod html;
+mod inputs;
+mod kinds;
 mod market;
 mod math;
 mod month;
@@ -27,27 +31,34 @@ mod plan;
 mod purchase;
 mod report;
 mod rules;
-mod sale;
 mod setup;
-mod shop;
 mod staff;
+mod stake;
+pub mod trace;
 mod trade;
 mod world;
 
+pub use catalog::Names;
+pub use choose::DealRules;
 pub use company::{Company, Grant, Materials, Plant, Project};
-pub use entry::{Entry, EntryReport, EntryRules};
 pub use error::CompanyError;
-pub use exit::Closed;
 pub use firm::{Firm, FirmReport};
+pub use growth::Build;
+pub use holdings::Holdings;
 pub use html::{Section, render_html};
+pub use kinds::Kind;
+pub use kinds::{Feed, JobKind};
 pub use pay::PayDecision;
 pub use plan::Decision;
 pub use purchase::{Purchase, PurchaseRules};
 pub use report::{
-    CompanyReport, History, MarketReport, MaterialsReport, MonthReport, PlantReport, RegionReport,
+    CompanyReport, FacilityReport, History, MarketReport, MaterialsReport, MonthReport,
+    RegionReport, Ties,
 };
-pub use rules::{FirmRules, FoodRules, MarketRules, PlantRules, RawRules, TradeRules};
-pub use sale::Vacancy;
+pub use rules::{
+    CompanyRules, FacilityRules, FeedRules, FirmRules, GoodRules, GoodTrade, InputRules, Local,
+    OrderRules, ResourceRules, Shipping, StartRules, TradeRules,
+};
 pub use setup::in_kurus;
 pub use trade::{Route, RouteKind, TradeReason};
 pub use world::{Simulation, World};

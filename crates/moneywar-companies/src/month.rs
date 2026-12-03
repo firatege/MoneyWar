@@ -1,24 +1,27 @@
 //! Bir bölgenin bir ayı.
 //!
-//! Sıra: müşterilerin seçimi, maaş, el değiştirme ve kadro planı → (toplum) →
+//! Sıra: maaş, el değiştirme ve kadro planı → (toplum) →
 //! gıda satışı, maaşlar ve gıda üretimi → ham madde siparişi ve ticareti → ham
 //! madde üretimi → şirketlerin yatırımı, kâr payı, fiyatı ve beklentileri.
 
-use moneywar_society::{Need, Region, RegionInput, StepReport};
+use moneywar_society::{Region, RegionInput, StepReport};
 
 use crate::{
-    Company, CompanyError, CompanyReport, Decision, FoodRules, Grant, MarketReport, Materials,
-    MaterialsReport, PayDecision, Plant, PlantReport, Project, RegionReport,
+    Company, CompanyError, CompanyReport, CompanyRules, Decision, FacilityReport, Grant, Kind,
+    MarketReport, Materials, MaterialsReport, PayDecision, Plant, Project, RegionReport,
     company::{Local, Streaks},
     finance,
-    market::{self, Order, Purchase, Sale},
-    math::{add, mul, ratio_up, share, sum},
+    holdings::Holdings,
+    inputs::{self, Bin},
+    kinds::TypeRules,
+    kinds::{Feed, Input, JobKind, Types},
+    market::{self, Purchase, Sale},
+    math::{add, mul, share},
     pay::{self, Side},
     plan::{self, Plan, count},
     setup::{Conditions, Rulebook, Setup, Shared, Values},
-    shop::{self, Delivery, Stand},
     staff::{Staffing, Team, Workers, assign, other_workers},
-    trade::{Buyer, Deal, RegionDeal, Stall},
+    trade::{Deal, RegionDeal},
 };
 
 /// Bir şirketin, toplum adımından önce belli olan ayı.
@@ -33,13 +36,23 @@ pub(crate) struct Desk {
     pay_decision: PayDecision,
 }
 
-/// Bir gıda tesisinin, toplum adımından önce belli olan ayı.
+/// Bir tesisin, toplum adımından önce belli olan ayı.
 #[derive(Debug)]
 pub(crate) struct PlantDesk {
+    kind: Kind,
+    /// Malı hiçbir türün girdisi değil: hanelere satar (zincirin 0. katmanı).
+    /// Diğerleri malını, onu girdi olarak kullanan tesislere satar.
+    to_households: bool,
+    /// Malın beslediği toplum arzı; hanelerin talebi onun ihtiyacından çıkar.
+    /// Hanelere satan ama arz beslemeyen malın hane alıcısı yoktur.
+    pub feeds: Option<Feed>,
+    pub job: JobKind,
     pub desk: Desk,
-    materials: Materials,
-    /// Bu ayki seçimden sonraki pay.
-    points: u64,
+    /// Türün girdileri ve tesisin her girdiden stoğu, aynı sırayla.
+    inputs: Vec<Input>,
+    materials: Vec<Materials>,
+    /// Her girdinin yerel üreticisinin ay başı fiyatı, aynı sırayla.
+    input_prices: Vec<u64>,
     input_bps: u32,
     base_input_bps: u32,
 }
@@ -47,23 +60,17 @@ pub(crate) struct PlantDesk {
 /// Bölgenin, toplum adımından önce belli olan ayı.
 #[derive(Debug)]
 pub(crate) struct Opening {
-    pub plants: Vec<PlantDesk>,
-    pub raw: Desk,
+    /// Bütün tesisler, tesis sırasıyla.
+    pub desks: Vec<PlantDesk>,
     pub shared: Shared,
     pub average_wage: u64,
-    /// Hanelerin bu ay alabileceği gıda ve göreceği ortalama fiyat.
-    pub food: u64,
-    price: u64,
-    shop: u64,
-    price_balance: i64,
     pay_balance: i64,
 }
 
 impl Opening {
-    /// Tesisler, sonra ham madde şirketi.
+    /// Bütün tesisler, tesis sırasıyla.
     fn desks(&self) -> impl Iterator<Item = &Desk> {
-        let plants = self.plants.iter().map(|plant| &plant.desk);
-        plants.chain([&self.raw])
+        self.desks.iter().map(|plant| &plant.desk)
     }
 }
 
@@ -73,6 +80,7 @@ pub(crate) struct Office<'a> {
     pub region: Region,
     pub setup: &'a Setup,
     pub rules: &'a Rulebook,
+    pub types: &'a Types,
     pub month: u32,
 }
 
@@ -85,31 +93,15 @@ impl Office<'_> {
         inputs: (&RegionInput, &RegionInput),
         general: u64,
     ) -> Result<Opening, CompanyError> {
-        let rules = &self.rules.food;
-        let points = shop::choose(&stands(local), &rules.market)?;
-        let price = average_price(local, &points)?;
-        let (shared, plants, raw) =
-            (self.setup).conditions(inputs.0, inputs.1, (local, price), self.rules)?;
-        let plants = (local.plants.iter().zip(plants).zip(points))
-            .map(|((plant, now), points)| {
-                Ok(PlantDesk {
-                    desk: self.open_desk(&plant.company, now, rules)?,
-                    materials: plant.materials,
-                    points,
-                    input_bps: plant.input_bps,
-                    base_input_bps: plant.base_input_bps,
-                })
-            })
+        let conditions = (self.setup).conditions(inputs, local, self.rules, self.types);
+        let (shared, now) = conditions?;
+        let desks = (local.facilities().zip(now))
+            .map(|(plant, now)| self.open_plant(plant, now, local))
             .collect::<Result<_, CompanyError>>()?;
         let opening = Opening {
-            plants,
-            raw: self.open_desk(&local.raw, raw, &self.rules.raw)?,
+            desks,
             shared,
             average_wage: 0,
-            food: local.food()?,
-            price,
-            shop: local.shop,
-            price_balance: local.price_balance,
             pay_balance: local.pay_balance,
         };
         let staff = local.staff();
@@ -120,12 +112,47 @@ impl Office<'_> {
         })
     }
 
+    fn open_plant(
+        &self,
+        plant: &Plant,
+        now: Conditions,
+        local: &Local,
+    ) -> Result<PlantDesk, CompanyError> {
+        let rules = self.rules.of(plant.kind)?;
+        let kind = self.types.get(plant.kind)?;
+        if plant.materials.len() != kind.inputs.len() {
+            return Err(CompanyError::Inconsistent(
+                "tesisin girdi sayısı türüne uymuyor",
+            ));
+        }
+        let input_prices = (kind.inputs.iter())
+            .map(|input| {
+                let maker = local.of(input.good);
+                maker
+                    .map(|p| p.company.price)
+                    .ok_or(CompanyError::Inconsistent("bölgede girdinin üreticisi yok"))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(PlantDesk {
+            kind: plant.kind,
+            to_households: !self.types.is_input(plant.kind),
+            feeds: kind.feeds,
+            job: kind.job,
+            desk: self.open_desk(&plant.company, now, rules)?,
+            inputs: kind.inputs.clone(),
+            materials: plant.materials.clone(),
+            input_prices,
+            input_bps: plant.input_bps,
+            base_input_bps: plant.base_input_bps,
+        })
+    }
+
     /// Maaş → el değiştirme → kadro planı.
     fn open_desk(
         &self,
         old: &Company,
         now: Conditions,
-        rules: &FoodRules,
+        rules: &TypeRules,
     ) -> Result<Desk, CompanyError> {
         let (company, pay_decision) = pay::review(old, &now, rules, self.month)?;
         let now = Conditions {
@@ -144,139 +171,167 @@ impl Office<'_> {
         })
     }
 
-    /// İşçileri paylaştırır; tesisler satar, maaş öder, üretir ve sipariş verir.
-    pub(crate) fn make_food(
+    /// İşçileri paylaştırır; hanelere satan tesisler (zincirin 0. katmanı) satar,
+    /// maaş öder, üretir ve girdilerini sipariş eder. Diğer tesisler malının
+    /// ticaretini bekler (`chain::trade`).
+    pub(crate) fn serve_households(
         &self,
         opening: &Opening,
         workers: &Workers,
         society: &StepReport,
     ) -> Result<Midmonth, CompanyError> {
-        let rules = &self.rules.food;
         let teams = teams(opening)?;
         let posts = opening.shared.other_posts;
-        let staffing = assign(workers, &teams, posts, rules.move_bps)?;
+        let staffing = assign(workers, &teams, posts, self.rules.common.move_bps)?;
         let staff: Vec<u64> = staffing.iter().map(|s| s.staff).collect();
         let others = other_workers(workers.total, &staff)?;
         let sides = sides(opening, &staff, others);
-
-        let i = self.region.index();
-        let needed = society.wellbeing[i].needs[Need::Food as usize].needed;
-        let demand = market::demand(needed, society.income[i].essentials_bps)?;
-        let plants: Vec<_> = (opening.plants.iter())
-            .map(|plant| (plant.points, plant.desk.company.stock))
-            .collect();
-        let trade = shop::deliver(demand, opening.shop, &plants)?;
-        let market = describe_market(opening, needed, demand, &trade)?;
-        let points = (plants.iter()).try_fold(0, |sum, (points, _)| add(sum, *points))?;
-        let kitchens = (opening.plants.iter().zip(&trade.deliveries).zip(&staffing))
-            .map(|((plant, delivery), staffing)| {
-                let needed = ratio_up(needed, plant.points, points)?;
-                let sold = delivered(plant, needed, delivery)?;
-                cook(plant, *staffing, sold, rules)
-            })
-            .collect::<Result<_, CompanyError>>()?;
-        let raw_staffing = (staffing.last().copied())
-            .ok_or(CompanyError::Inconsistent("ham madde şirketi eksik"))?;
+        if staffing.len() != opening.desks.len() {
+            return Err(CompanyError::Inconsistent("şirket eksik"));
+        }
+        let mut markets = Vec::new();
+        let mut stages = Vec::with_capacity(staffing.len());
+        for (plant, staffing) in opening.desks.iter().zip(staffing) {
+            if !plant.to_households {
+                stages.push(Stage::Waiting(staffing));
+                continue;
+            }
+            let sold = household_sale(plant, society, self.region)?;
+            markets.push(describe_market(plant, &sold)?);
+            let kitchen = cook(plant, staffing, sold, self.rules.of(plant.kind)?)?;
+            stages.push(Stage::Buyer(kitchen));
+        }
         Ok(Midmonth {
-            kitchens,
-            raw_staffing,
+            stages,
             others,
-            market,
+            markets,
             pay_balance: pay::close_balance(opening.pay_balance, opening.average_wage, &sides)?,
         })
     }
 
-    /// Ham madde satılır ve üretilir; bütün şirketler ayı kapatır.
+    /// Bütün tesisler ayı kapatır: girdi başına alım stoğa eklenir, sonra
+    /// yatırım, kâr payı, fiyat ve beklentiler. `deals`, bölgenin mal başına
+    /// alım satımıdır (`chain::trade`); her tesisin her girdisinin alımı, o malın
+    /// alımları arasında tesisin sırasıyla bulunur. `ledgers`, tesislerin ay
+    /// başındaki sahiplik defterleridir (kaldırma sırası için), tesis sırasıyla.
     pub(crate) fn close(
         &self,
         opening: &Opening,
         middle: Midmonth,
-        deal: &RegionDeal,
+        deals: &[(Kind, RegionDeal)],
+        ledgers: &[Holdings],
     ) -> Result<(Local, Closing), CompanyError> {
-        let rules = &self.rules.raw;
-        let sale = raw_sale(&middle, deal)?;
-        let raw = work(&opening.raw, middle.raw_staffing, sale, u64::MAX, rules)?;
-        let same = (&opening.raw.now, (0, 0, 0));
-        let raw = self.settle(&opening.raw, &raw, same, self.setup.raw, rules)?;
-        let region = describe_region(opening, &middle, deal);
-        let closed = (opening.plants.iter().zip(middle.kitchens).zip(&deal.deals))
-            .map(|((plant, kitchen), deal)| self.close_plant(plant, kitchen, deal))
-            .collect::<Result<Vec<_>, _>>()?;
-        let (plants, reports) = closed.into_iter().unzip();
-        let local = Local {
-            plants,
-            raw: raw.0,
-            shop: region.market.left,
-            price_balance: region.market.balance,
-            pay_balance: region.pay_balance,
-        };
+        let count = opening.desks.len();
+        if ledgers.len() != count || middle.stages.len() != count {
+            return Err(CompanyError::Inconsistent("defter ve tesis sayısı farklı"));
+        }
+        let mut exported = vec![0; self.types.len()];
+        for (good, deal) in deals {
+            let slot =
+                (exported.get_mut(good.index())).ok_or(CompanyError::Inconsistent("mal yok"))?;
+            *slot = add(*slot, deal.exported.units)?;
+        }
+        let Midmonth {
+            stages,
+            others,
+            markets,
+            pay_balance,
+        } = middle;
+        let region = describe_region(opening, (others, pay_balance), markets, exported);
+        let (mut facilities, mut reports, mut materials) = (Vec::new(), Vec::new(), Vec::new());
+        let mut matched = 0;
+        let stages = opening.desks.iter().zip(stages).zip(ledgers);
+        for (at, ((plant, stage), held)) in stages.enumerate() {
+            let Stage::Buyer(kitchen) = stage else {
+                return Err(CompanyError::Inconsistent("tesis ayın işini bitirmedi"));
+            };
+            let bought = (plant.inputs.iter())
+                .map(|input| chain::deal_of(deals, input.good, at))
+                .collect::<Result<Vec<_>, _>>()?;
+            matched += bought.len();
+            let (next, report) = self.close_plant(plant, kitchen, &bought, held)?;
+            facilities.push(next);
+            reports.push(report.company);
+            materials.push(report.materials);
+        }
+        let all: usize = deals.iter().map(|(_, deal)| deal.deals.len()).sum();
+        if matched != all {
+            return Err(CompanyError::Inconsistent("alıcısız alım"));
+        }
+        let local = Local::new(facilities, region.pay_balance)?;
         let closing = Closing {
-            plants: reports,
-            raw: raw.1,
+            facilities: reports,
+            materials,
             region,
         };
         Ok((local, closing))
     }
 
+    /// Tesisin ay sonu. `deals`, girdi başına alımdır (girdi sırasıyla); girdisiz
+    /// tesiste boştur ve fiyatın dayanağı yalnız dış girdidir.
     fn close_plant(
         &self,
         plant: &PlantDesk,
         kitchen: Kitchen,
-        deal: &Deal,
-    ) -> Result<(Plant, PlantReport), CompanyError> {
-        let PlantDesk {
-            desk, materials, ..
-        } = plant;
-        let value = self.setup.material_value;
-        let paid = add(add(deal.local.paid, deal.imported.paid)?, deal.freight)?;
-        let bought = add(deal.local.units, deal.imported.units)?;
-        let closing = restocked(materials, kitchen.left, bought, paid)?;
-        let report = describe_materials(materials, &kitchen, deal, &closing, value)?;
-        // Gelecek fiyat, en son alınan ham maddenin maliyetine dayanır.
+        deals: &[&Deal],
+        held: &Holdings,
+    ) -> Result<(Plant, FacilityReport), CompanyError> {
+        let desk = &plant.desk;
+        // Gelecek fiyat, her girdinin en son alımının maliyetine ve tesisin kendi
+        // dış girdi bedeline dayanır; firma verimi fiyata girmez.
+        let values = (plant.inputs.iter())
+            .map(|input| self.setup.material_value(input.good))
+            .collect::<Result<Vec<_>, _>>()?;
+        let pair = (plant.inputs.as_slice(), plant.materials.as_slice());
+        let outside = desk.now.priced_outside_cost;
+        let done = inputs::restock(pair, (&kitchen.bins, deals), &values, outside)?;
         let now = Conditions {
-            input_cost: add(desk.now.outside_cost, closing.cost)?,
+            input_cost: done.input_cost,
             ..desk.now
         };
-        let change = (materials.stock, closing.stock, value);
-        let shift = kitchen.shift.pay(paid)?;
-        let (values, rules) = (self.setup.food, &self.rules.food);
-        let (company, company_report) = self.settle(desk, &shift, (&now, change), values, rules)?;
+        let shift = kitchen.shift.pay(done.paid)?;
+        let (values, rules) = (self.setup.values(plant.kind)?, self.rules.of(plant.kind)?);
+        let (company, company_report) =
+            self.settle((desk, held), &shift, (&now, &done.changes), values, rules)?;
         let next = Plant {
+            kind: plant.kind,
             company,
-            materials: closing,
-            points: plant.points,
+            materials: done.materials,
             input_bps: plant.input_bps,
             base_input_bps: plant.base_input_bps,
-            was_short: kitchen.was_short,
         };
-        let report = PlantReport {
+        let report = FacilityReport {
+            kind: plant.kind,
             company: company_report,
-            materials: report,
-            points: plant.points,
+            materials: done.reports,
         };
         Ok((next, report))
     }
 
     /// Yatırım ve kâr payı → fiyat ve beklentiler. `later`, yeni fiyatın
-    /// dayandığı koşullar ve ham madde stokundaki değişimdir.
+    /// dayandığı koşullar ve girdi başına girdi stoğundaki değişimdir
+    /// (`(önce, sonra, birim değeri)`). `held`, tesisin ay başındaki sahiplik
+    /// defteridir.
     fn settle(
         &self,
-        desk: &Desk,
+        (desk, held): (&Desk, &Holdings),
         shift: &Shift,
-        later: (&Conditions, (u64, u64, u64)),
+        later: (&Conditions, &[(u64, u64, u64)]),
         values: Values,
-        rules: &FoodRules,
+        rules: &TypeRules,
     ) -> Result<(Company, CompanyReport), CompanyError> {
         let Desk { company, plan, .. } = desk;
         let costs = add(add(shift.wages, shift.inputs)?, shift.purchases)?;
-        let stocks = [(company.stock, shift.stock, values.stock), later.1];
+        let own = (company.stock, shift.stock, values.stock);
+        let stocks: Vec<_> = [own].into_iter().chain(later.1.iter().copied()).collect();
         let profit = finance::profit(shift.sale.money, costs, &stocks)?;
 
         let updated = record(company, plan, shift, profit, rules)?;
         let payroll = next_payroll(desk)?;
         let reserve = Company::reserve(plan.jobs, desk.now.wage, rules)?;
         let money = (shift.cash, reserve, payroll);
-        let spending = spend(&updated, money, profit, values.place, self.month, rules)?;
+        let dated = (values.place, self.month);
+        let spending = spend(&updated, money, profit, dated, held, rules)?;
         let outlook = market::learn(&updated, later.0, shift.sale.demand, rules)?;
         let left = company.stock - shift.sale.sold;
         let price = if company.last_takeover == Some(self.month) {
@@ -295,6 +350,9 @@ impl Office<'_> {
             construction: spending.construction,
             grant: spending.grant,
             returned: spending.returned,
+            grant_firm: company.grant.map(|g| g.firm),
+            opened_places: spending.opened.map_or(0, |p| p.places),
+            opened_for: spending.opened.and_then(|p| p.firm),
             payout: spending.payout,
             closed_places: spending.closed_places,
             next_price: price,
@@ -308,102 +366,112 @@ impl Office<'_> {
     }
 }
 
-/// Bir tesisin, üretimden sonra ve ham madde alışverişinden önceki hâli.
+mod chain;
+
+pub(crate) use chain::trade;
+
+/// Bir tesisin, üretimden sonra ve girdi alışverişinden önceki hâli.
 #[derive(Debug)]
 pub(crate) struct Kitchen {
-    order: Order,
+    /// Girdi başına, türün girdi sırasıyla.
+    bins: Vec<Bin>,
     shift: Shift,
-    /// Üretimden kalan ham madde.
-    left: u64,
-    was_short: bool,
+}
+
+/// Bir tesisin ay ortasındaki hâli: işçileri belli, malı henüz satılmadı
+/// (`Waiting`); ya da satmış, üretmiş ve girdilerini sipariş etmiştir
+/// (`Buyer`; girdisiz tesiste sipariş listesi boştur).
+#[derive(Debug)]
+enum Stage {
+    Waiting(Staffing),
+    Buyer(Kitchen),
 }
 
 /// Gıda üretiminden sonra, ham madde alışverişinden önce.
 #[derive(Debug)]
 pub(crate) struct Midmonth {
-    kitchens: Vec<Kitchen>,
-    raw_staffing: Staffing,
+    /// Bütün tesisler, tesis sırasıyla.
+    stages: Vec<Stage>,
     others: u64,
-    market: MarketReport,
+    /// Hanelere satan tesislerin pazarları, tesis sırasıyla.
+    markets: Vec<MarketReport>,
     pay_balance: i64,
 }
 
 /// Bölgenin ay sonu kayıtları.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Closing {
-    pub plants: Vec<PlantReport>,
-    pub raw: CompanyReport,
+    /// Bütün tesislerin kayıtları, tesis sırasıyla.
+    pub facilities: Vec<CompanyReport>,
+    /// Bütün tesislerin girdi kayıtları, tesis sırasıyla; her tesiste türün girdi
+    /// sırasıyla (girdisiz türde boş). Gönderinin `Route.plant`'ı bu listedeki
+    /// yerdir (tesisin bölgedeki sırası), `Route.good` da girdiyi seçer.
+    pub materials: Vec<Vec<MaterialsReport>>,
+    /// Pazarlar ve mal başına dış satış bölge kaydındadır.
     pub region: RegionReport,
 }
 
-fn stands(local: &Local) -> Vec<Stand> {
-    let stand = |plant: &Plant| Stand {
-        points: plant.points,
-        price: plant.company.price,
-        stock: plant.company.stock,
-        was_short: plant.was_short,
-        capacity: plant.company.capacity,
-    };
-    local.plants.iter().map(stand).collect()
+/// Hanelere satan tesisin satışı: talep, malın beslediği ihtiyacın hanelerin
+/// parasının yettiği kısmıdır (`essentials_bps`); arz beslemeyen malın hane
+/// alıcısı yoktur.
+fn household_sale(
+    plant: &PlantDesk,
+    society: &StepReport,
+    region: Region,
+) -> Result<Sold, CompanyError> {
+    let i = region.index();
+    let needed = (plant.feeds).map_or(0, |feed| {
+        society.wellbeing[i].needs[feed.need() as usize].needed
+    });
+    let demand = market::demand(needed, society.income[i].essentials_bps)?;
+    sell(plant, needed, demand)
 }
 
-/// Fiyat hesabı, tesislerin beklediği toplam satışa bölünerek kapatılır.
-fn average_price(local: &Local, points: &[u64]) -> Result<u64, CompanyError> {
-    let companies = || local.plants.iter().map(|plant| &plant.company);
-    let prices: Vec<_> = (points.iter().copied())
-        .zip(companies().map(|company| company.price))
-        .collect();
-    let units = companies().try_fold(0, |sum, company| add(sum, company.expected_demand))?;
-    shop::average_price(&prices, units, local.price_balance)
-}
-
-/// `needed`, bölgenin ihtiyacından tesisin payıdır.
-fn delivered(plant: &PlantDesk, needed: u64, delivery: &Delivery) -> Result<Sold, CompanyError> {
+/// Haneler tesisin stoğundan, paralarının yettiği kadar, tesisin fiyatıyla alır.
+fn sell(plant: &PlantDesk, needed: u64, demand: u64) -> Result<Sold, CompanyError> {
+    let company = &plant.desk.company;
+    let sold = demand.min(company.stock);
     Ok(Sold {
         needed,
         sale: Sale {
-            demand: delivery.demand()?,
-            sold: delivery.given,
-            money: mul(delivery.given, plant.desk.company.price)?,
+            demand,
+            sold,
+            money: mul(sold, company.price)?,
         },
-        is_short: delivery.is_short,
     })
 }
 
+/// Üretim girdilerin en kıtının yettiği kadardır; her girdiden gereken harcanır.
+/// Sipariş girdi başına, beklenen talebin o girdiye düşeniyle ve kendi kalan
+/// stoğuyla; para girdilere sipariş değeriyle bölünür.
 fn cook(
     plant: &PlantDesk,
     staffing: Staffing,
     sold: Sold,
-    rules: &FoodRules,
+    rules: &TypeRules,
 ) -> Result<Kitchen, CompanyError> {
     let desk = &plant.desk;
-    let shift = work(desk, staffing, sold, plant.materials.stock, rules)?;
-    let left = plant.materials.stock - shift.made;
+    let allowed = market::allowed(&plant.inputs, &plant.materials)?;
+    let shift = work(desk, staffing, sold, allowed, rules)?;
     let budget = shift.cash.saturating_sub(next_payroll(desk)?);
-    Ok(Kitchen {
-        order: market::order(desk.company.expected_demand, left, budget, rules)?,
-        shift,
-        left,
-        was_short: sold.is_short,
-    })
+    let expected = desk.company.expected_demand;
+    let bins = inputs::bins(
+        (&plant.inputs, &plant.materials),
+        (shift.made, shift.missing),
+        (expected, budget, &plant.input_prices),
+        rules,
+    )?;
+    Ok(Kitchen { bins, shift })
 }
 
-/// Gıda tesisleri birbirinin dengidir; ham madde şirketi tektir.
+/// Gıda tesisi, sonra ham madde şirketi.
 fn teams(opening: &Opening) -> Result<Vec<Team>, CompanyError> {
-    let jobs: Vec<u64> = (opening.plants.iter())
-        .map(|plant| plant.desk.plan.jobs)
-        .collect();
-    let food_jobs = sum(&jobs)?;
-    (opening.plants.iter())
-        .map(|plant| team(&plant.desk, food_jobs))
-        .chain([team(&opening.raw, opening.raw.plan.jobs)])
-        .collect()
+    opening.desks().map(team).collect()
 }
 
-fn team(desk: &Desk, peer_jobs: u64) -> Result<Team, CompanyError> {
+fn team(desk: &Desk) -> Result<Team, CompanyError> {
     Ok(Team {
         jobs: desk.plan.jobs,
-        peer_jobs,
         premium_bps: pay::paid_premium(&desk.now)?,
         carry: desk.company.move_carry,
         part: desk.company.staff_part,
@@ -427,49 +495,14 @@ fn next_payroll(desk: &Desk) -> Result<u64, CompanyError> {
     mul(desk.plan.jobs, desk.now.wage)
 }
 
-/// Bölgenin, ticaret kararlarında kullanılan ay başı fiyatı ve stoğu.
-/// Kıtlıkta ödenebilecek en yüksek fiyat, tesisin gıda fiyatından diğer girdi
-/// çıkınca kalandır.
-pub(crate) fn stall(opening: &Opening, middle: &Midmonth) -> Stall {
-    let raw = &opening.raw.company;
-    let buyers = (opening.plants.iter().zip(&middle.kitchens)).map(|(plant, kitchen)| {
-        let Desk { company, now, .. } = &plant.desk;
-        Buyer {
-            order: kitchen.order,
-            highest: company.price.saturating_sub(now.outside_cost),
-        }
-    });
-    Stall {
-        price: raw.price,
-        stock: raw.stock,
-        buyers: buyers.collect(),
-    }
-}
-
-/// Alımdan sonraki ham madde. Hiç alınmadıysa son maliyet geçerli kalır.
-fn restocked(
-    opening: &Materials,
-    left: u64,
-    units: u64,
-    paid: u64,
-) -> Result<Materials, CompanyError> {
-    Ok(Materials {
-        stock: add(left, units)?,
-        cost: match units {
-            0 => opening.cost,
-            _ => paid.div_ceil(units),
-        },
-    })
-}
-
-/// Ham madde şirketinin satışı. Kıtlık için dışarıdan alınan miktar yerel
-/// talepte kalır; böylece yerel şirket toparlanabilir. Dışarıya satışta yalnız
-/// gerçekleşen kısım talep sayılır.
-fn raw_sale(middle: &Midmonth, deal: &RegionDeal) -> Result<Sold, CompanyError> {
+/// Malını tesislere satan tesisin satışı. Kıtlık için dışarıdan alınan miktar
+/// yerel talepte kalır; böylece yerel şirket toparlanabilir. Dışarıya satışta
+/// yalnız gerçekleşen kısım talep sayılır.
+fn trade_sale(deal: &RegionDeal) -> Result<Sold, CompanyError> {
     let Purchase { units, paid } = deal.exported;
     let (mut demand, mut sold, mut money) = (units, units, paid);
-    for (kitchen, deal) in middle.kitchens.iter().zip(&deal.deals) {
-        let local = (kitchen.order.units.checked_sub(deal.cheap))
+    for deal in &deal.deals {
+        let local = (deal.ordered.checked_sub(deal.cheap))
             .ok_or(CompanyError::Inconsistent("ucuz alım siparişten fazla"))?;
         demand = add(demand, local)?;
         sold = add(sold, deal.local.units)?;
@@ -482,71 +515,42 @@ fn raw_sale(middle: &Midmonth, deal: &RegionDeal) -> Result<Sold, CompanyError> 
             sold,
             money,
         },
-        is_short: false,
     })
 }
 
-fn describe_materials(
-    opening: &Materials,
-    kitchen: &Kitchen,
-    deal: &Deal,
-    closing: &Materials,
-    value: u64,
-) -> Result<MaterialsReport, CompanyError> {
-    Ok(MaterialsReport {
-        opening: opening.stock,
-        used: kitchen.shift.made,
-        missing: kitchen.shift.missing,
-        ordered: kitchen.order.units,
-        bought: add(deal.local.units, deal.imported.units)?,
-        imported: deal.imported.units,
-        cheap: deal.cheap,
-        import_cost: deal.imported.paid,
-        freight: deal.freight,
-        reason: deal.reason,
-        closing: closing.stock,
-        cost: closing.cost,
-        value,
-    })
-}
-
-/// Haneler ortalama fiyatı, dükkân tesislere kendi fiyatlarını öder; fark
-/// fiyat hesabında kalır.
-fn describe_market(
-    opening: &Opening,
-    needed: u64,
-    demand: u64,
-    trade: &shop::Trade,
-) -> Result<MarketReport, CompanyError> {
-    let paid = mul(trade.sold, opening.price)?;
-    let due = (opening.plants.iter().zip(&trade.deliveries))
-        .try_fold(0, |sum, (plant, delivery)| {
-            add(sum, mul(delivery.given, plant.desk.company.price)?)
-        })?;
-    let balance = i128::from(opening.price_balance) + i128::from(paid) - i128::from(due);
+/// Bir tüketim malının bölgedeki pazarı: hanelerin tesisten aldığı ve
+/// ödedikleri; satılabilecek, tesisin ay başı stoğudur.
+fn describe_market(plant: &PlantDesk, sold: &Sold) -> Result<MarketReport, CompanyError> {
+    let company = &plant.desk.company;
     Ok(MarketReport {
-        needed,
-        demand,
-        sold: trade.sold,
-        available: opening.food,
-        left: trade.left,
-        price: opening.price,
-        paid,
-        balance: i64::try_from(balance).map_err(|_| CompanyError::Overflow)?,
+        good: plant.kind,
+        needed: sold.needed,
+        demand: sold.sale.demand,
+        sold: sold.sale.sold,
+        available: company.stock,
+        price: company.price,
+        paid: mul(sold.sale.sold, company.price)?,
     })
 }
 
-fn describe_region(opening: &Opening, middle: &Midmonth, deal: &RegionDeal) -> RegionReport {
+/// `exported`, mal başına dış satış; `markets`, hanelere satan tesislerin
+/// pazarları; `(others, pay_balance)`, ay ortasındaki diğer işçiler ve maaş hesabı.
+fn describe_region(
+    opening: &Opening,
+    (others, pay_balance): (u64, i64),
+    markets: Vec<MarketReport>,
+    exported: Vec<u64>,
+) -> RegionReport {
     RegionReport {
         other_posts: opening.shared.other_posts,
-        other_staff: middle.others,
+        other_staff: others,
         other_wage: opening.shared.other_wage,
         average_wage: opening.average_wage,
-        pay_balance: middle.pay_balance,
+        pay_balance,
         basket: opening.shared.basket,
         essentials: opening.shared.essentials,
-        exported: deal.exported.units,
-        market: middle.market.clone(),
+        exported,
+        markets,
     }
 }
 
@@ -555,8 +559,6 @@ fn describe_region(opening: &Opening, middle: &Midmonth, deal: &RegionDeal) -> R
 struct Sold {
     needed: u64,
     sale: Sale,
-    /// Tesisin stoğu kendi payına yetmedi; ham maddede kullanılmaz.
-    is_short: bool,
 }
 
 /// Satıştan üretime kadar olan kısım.
@@ -594,7 +596,7 @@ fn work(
     staffing: Staffing,
     sold: Sold,
     materials: u64,
-    rules: &FoodRules,
+    rules: &TypeRules,
 ) -> Result<Shift, CompanyError> {
     let Desk { company, now, .. } = desk;
     let Sold { needed, sale, .. } = sold;
@@ -632,37 +634,43 @@ struct Spending {
     returned: u64,
     payout: u64,
     closed_places: u64,
+    /// Bu ay biten yapım.
+    opened: Option<Project>,
 }
 
 /// Önce iş yerleri, sonra sahiplerin payı. `money`: kasa, yedek ve aylık maaş.
+/// `held`, tesisin (gıda ya da ham madde) ay başındaki defteridir: büyüme adımı
+/// önce firmalara sunulur (ay sonunda `wanted`), kimse kurdurmazsa tesis ertesi ay
+/// kendi kasasıyla büyür; kaldırılan seviyeler kaldırma sırasına uyar.
 fn spend(
     company: &Company,
     (cash, reserve, payroll): (u64, u64, u64),
     profit: i64,
-    place_value: u64,
-    month: u32,
-    rules: &FoodRules,
+    (place_value, month): (u64, u32),
+    held: &Holdings,
+    rules: &CompanyRules,
 ) -> Result<Spending, CompanyError> {
-    let built = build(company)?;
+    let (built, opened) = build(company)?;
+    // Bu ay dış parayla kurtarılan tesis firmanın parasını kullanmaz.
+    let is_rescued = company.last_takeover == Some(month);
     let started = match built.grant {
-        // El değiştiren tesis firmanın parasını kullanmaz.
-        Some(granted) if built.by_firm => {
-            granted_project(&built, granted, (cash, reserve), place_value, rules)?
+        Some(granted) if !is_rescued => granted_project(&built, granted, place_value, rules)?,
+        None if built.wanted.is_some() => {
+            finance::expansion(&built, cash, reserve, place_value, month, rules)?
         }
-        Some(_) => None,
-        None if built.by_firm => None,
-        None => finance::expansion(&built, cash, reserve, place_value, month, rules)?,
+        Some(_) | None => None,
     };
-    // Yapım başlamazsa pay firmaya geri döner.
-    let offered = built.grant.map_or(0, |g| g.money);
-    let (grant, returned) = match (built.grant, started) {
-        (Some(_), Some(_)) => (offered, 0),
-        _ => (0, offered),
-    };
-    let cash = add(cash, grant)?;
     let construction = started.map_or(0, |(_, cost)| cost);
-    let closed_places = finance::closing_places(&built, built.jobs, rules)?;
-    let cash = cash - construction;
+    // Firmanın parası yalnız onun yapımına gider; kalan bütünüyle ona döner.
+    let offered = built.grant.map_or(0, |g| g.money);
+    let grant = if built.grant.is_some() {
+        construction
+    } else {
+        0
+    };
+    let returned = offered - grant;
+    let closed_places = closing(&built, opened, held, rules)?;
+    let cash = add(cash, grant)? - construction;
     let payout = finance::payout(cash, reserve, payroll, profit, rules)?;
     // Küçülmeden sonra yeniden beklenir; yoksa her ay iş yeri kapanırdı.
     let streaks = Streaks {
@@ -673,34 +681,58 @@ fn spend(
         },
         ..built.streaks
     };
+    let next = Company {
+        cash: cash - payout,
+        capacity: built.capacity - closed_places,
+        project: started.map(|(project, _)| project).or(built.project),
+        streaks,
+        grant: None,
+        wanted: None,
+        ..built
+    };
+    let wanted = finance::wanted_places(&next, month, rules)?;
     Ok(Spending {
-        company: Company {
-            cash: cash - payout,
-            capacity: built.capacity - closed_places,
-            project: started.map(|(project, _)| project).or(built.project),
-            streaks,
-            grant: None,
-            ..built
-        },
+        company: Company { wanted, ..next },
         construction,
         grant,
         returned,
         payout,
         closed_places,
+        opened,
     })
 }
 
-/// Firmanın parasıyla yapım: o ayın iş yeri değeriyle, pay ve tesisin yedek
-/// üstü kasasının yettiği kadar. Artan pay tesiste kalır.
+/// Kaldırılacak iş yerleri: boş kalan tam seviyeler, kaldırma sırasının izin
+/// verdiği kadar (bu ay biten seviyeler deftere eklendikten sonra).
+fn closing(
+    built: &Company,
+    opened: Option<Project>,
+    held: &Holdings,
+    rules: &CompanyRules,
+) -> Result<u64, CompanyError> {
+    let places = finance::closing_places(built, built.jobs, rules)?;
+    let levels = |places: u64| {
+        u32::try_from(places / built.level_places).map_err(|_| CompanyError::Overflow)
+    };
+    let new = opened.map_or(Ok(0), |p| levels(p.places))?;
+    let grown = held.grown(opened.and_then(|p| p.firm), new)?;
+    let (_, removed) = grown.shrunk(levels(places)?)?;
+    mul(u64::from(removed), built.level_places)
+}
+
+/// Firmanın parasıyla yapım: o ayın iş yeri değeriyle, yalnız firmanın parasının
+/// yettiği kadar tam seviye (tesisin kasası katılmaz). Biten seviyeler firmanındır.
 fn granted_project(
     company: &Company,
     grant: Grant,
-    (cash, reserve): (u64, u64),
     place_value: u64,
-    rules: &FoodRules,
+    rules: &CompanyRules,
 ) -> Result<Option<(Project, u64)>, CompanyError> {
-    let money = add(grant.money, cash.saturating_sub(reserve))?;
-    let affordable = money.checked_div(place_value).unwrap_or(0);
+    let level_value = mul(place_value, company.level_places)?;
+    let affordable = mul(
+        grant.money.checked_div(level_value).unwrap_or(0),
+        company.level_places,
+    )?;
     let places = grant.places.min(affordable);
     if places == 0 || company.project.is_some() {
         return Ok(None);
@@ -708,30 +740,32 @@ fn granted_project(
     let project = Project {
         places,
         months_left: rules.build_months,
+        firm: Some(grant.firm),
     };
     Ok(Some((project, mul(places, place_value)?)))
 }
 
-/// Yapım bir ay ilerler; bitince iş yerleri açılır.
-fn build(company: &Company) -> Result<Company, CompanyError> {
+/// Yapım bir ay ilerler; bitince iş yerleri açılır. Biten yapım da döner.
+fn build(company: &Company) -> Result<(Company, Option<Project>), CompanyError> {
     let Some(project) = company.project else {
-        return Ok(company.clone());
+        return Ok((company.clone(), None));
     };
-    let (capacity, project) = match project.months_left {
-        0 | 1 => (add(company.capacity, project.places)?, None),
+    let (capacity, rest, opened) = match project.months_left {
+        0 | 1 => (add(company.capacity, project.places)?, None, Some(project)),
         months => {
             let rest = Project {
                 months_left: months - 1,
                 ..project
             };
-            (company.capacity, Some(rest))
+            (company.capacity, Some(rest), None)
         }
     };
-    Ok(Company {
+    let next = Company {
         capacity,
-        project,
+        project: rest,
         ..company.clone()
-    })
+    };
+    Ok((next, opened))
 }
 
 /// Ayın işçileri, stoku, kârı ve sayaçları; kasa ve iş yerleri sonra değişir.
@@ -740,7 +774,7 @@ fn record(
     plan: &Plan,
     shift: &Shift,
     profit: i64,
-    rules: &FoodRules,
+    rules: &TypeRules,
 ) -> Result<Company, CompanyError> {
     let streaks = plan::capacity_streaks(company, plan.needed, &plan.streaks, rules)?;
     let profits = std::array::from_fn(|i| match i {
@@ -767,7 +801,7 @@ fn explain(
     decision: Decision,
     staff: u64,
     jobs: u64,
-    rules: &FoodRules,
+    rules: &CompanyRules,
 ) -> Result<Decision, CompanyError> {
     let is_short = staff < share(jobs, rules.min_fill_bps)?;
     Ok(match decision {
@@ -808,6 +842,9 @@ fn describe(desk: &Desk, shift: &Shift, values: Values) -> CompanyReport {
         construction: 0,
         grant: 0,
         returned: 0,
+        grant_firm: None,
+        opened_places: 0,
+        opened_for: None,
         payout: 0,
         closing_cash: shift.cash,
         profit: 0,
@@ -822,47 +859,59 @@ mod tests {
     use super::*;
     use crate::finance::tests::{ready, rules};
 
-    /// Kasası boş, yedeği ve maaşı ayrılmış şirketin yapım harcaması.
+    /// 100 seviyeli, bütünüyle bağımsız tesisin defteri.
+    fn independent() -> Holdings {
+        Holdings::independent(100).unwrap()
+    }
+
+    /// Yedeği ve maaşı ayrılmış gıda tesisinin (defterli) yapım harcaması.
     fn spent(company: &Company, cash: u64, reserve: u64, place_value: u64) -> Spending {
+        let held = independent();
         spend(
             company,
             (cash, reserve, 1_000),
             0,
-            place_value,
-            24,
+            (place_value, 24),
+            &held,
             &rules(),
         )
         .unwrap()
     }
 
-    fn granted(by_firm: bool) -> Company {
+    /// Firma 3'ün 5 iş yerlik, 50 kuruşluk yapım parası.
+    fn granted() -> Company {
         Company {
-            by_firm,
             grant: Some(Grant {
                 places: 5,
                 money: 50,
+                firm: 3,
             }),
             ..ready()
         }
     }
 
     #[test]
-    fn a_firm_plant_builds_with_the_grant() {
-        let s = spent(&granted(true), 0, 0, 10);
+    fn a_firm_paid_build_uses_only_the_firm_money_and_belongs_to_the_firm() {
+        let s = spent(&granted(), 1_000, 0, 10);
         assert_eq!((s.construction, s.grant, s.returned), (50, 50, 0));
-        assert_eq!(s.company.project.map(|p| p.places), Some(5));
-        assert_eq!(s.company.grant, None);
-        // Firmanın tesisi payı olmadan kendi parasıyla büyümez.
-        let own = Company {
-            by_firm: true,
-            ..ready()
-        };
-        assert_eq!(spent(&own, 1_000, 0, 10).construction, 0);
+        let project = s.company.project.unwrap();
+        assert_eq!((project.places, project.firm), (5, Some(3)));
+        assert_eq!((s.company.grant, s.company.cash), (None, 1_000));
+        // İş yeri pahalanınca daha az seviye kurulur; tesisin kasası katılmaz,
+        // artan para bütünüyle firmaya döner.
+        let dear = spent(&granted(), 1_000, 0, 12);
+        assert_eq!((dear.construction, dear.grant, dear.returned), (48, 48, 2));
+        assert_eq!(dear.company.project.map(|p| p.places), Some(4));
+        assert_eq!(dear.company.cash, 1_000);
     }
 
     #[test]
-    fn a_taken_over_or_busy_plant_returns_the_grant() {
-        let taken = spent(&granted(false), 0, 0, 10);
+    fn a_rescued_or_busy_plant_returns_the_whole_grant() {
+        let rescued = Company {
+            last_takeover: Some(24),
+            ..granted()
+        };
+        let taken = spent(&rescued, 0, 0, 10);
         assert_eq!(
             (taken.construction, taken.grant, taken.returned),
             (0, 0, 50)
@@ -872,20 +921,98 @@ mod tests {
             project: Some(Project {
                 places: 1,
                 months_left: 2,
+                firm: None,
             }),
-            ..granted(true)
+            ..granted()
         };
         let busy = spent(&building, 0, 0, 10);
         assert_eq!((busy.construction, busy.returned), (0, 50));
+        let none = spent(&granted(), 0, 0, 11);
+        assert_eq!((none.construction, none.returned), (44, 6));
+        let poor = spent(&granted(), 0, 0, 51);
+        assert_eq!(
+            (poor.construction, poor.returned),
+            (0, 50),
+            "bir seviyeye yetmiyor"
+        );
     }
 
-    /// İş yeri pahalanırsa fark tesisin yedek üstü kasasından çıkar, yedekten değil.
+    /// Büyüme adımı önce firmalara sunulur: tesis (gıda ya da ham madde, ikisi de
+    /// bu yoldan) ay sonunda `wanted` ile büyümek ister, kendi kasasıyla ancak
+    /// ertesi ay büyür; yeni seviyeler bağımsızdır.
     #[test]
-    fn a_dearer_place_never_eats_the_reserve() {
-        let enough = spent(&granted(true), 30, 20, 12);
-        assert_eq!((enough.construction, enough.company.cash), (60, 20));
-        let short = spent(&granted(true), 30, 25, 12);
-        assert_eq!((short.construction, short.company.cash), (48, 32));
-        assert_eq!(short.company.project.map(|p| p.places), Some(4));
+    fn own_cash_growth_waits_one_month_for_the_firms() {
+        let first = spent(&ready(), 1_000, 0, 10);
+        assert_eq!((first.construction, first.company.project), (0, None));
+        assert_eq!(first.company.wanted, Some(5));
+        let offered = Company {
+            wanted: Some(5),
+            ..ready()
+        };
+        let next = spent(&offered, 1_000, 0, 10);
+        assert_eq!(next.construction, 50);
+        assert_eq!(next.company.project.map(|p| p.firm), Some(None));
+        assert_eq!(next.company.wanted, None, "yapım sürerken istemez");
+        assert_eq!(spent(&offered, 49, 0, 10).construction, 0, "kasa yetmiyor");
+    }
+
+    /// Biten yapımın seviyeleri parasını ödeyenindir; kayıt bunu söyler.
+    #[test]
+    fn a_finished_build_names_its_payer() {
+        let ending = |firm| Company {
+            project: Some(Project {
+                places: 5,
+                months_left: 1,
+                firm,
+            }),
+            ..ready()
+        };
+        let s = spent(&ending(Some(2)), 0, 0, 10);
+        assert_eq!(s.company.capacity, 105);
+        assert_eq!(s.opened.map(|p| (p.places, p.firm)), Some((5, Some(2))));
+        assert_eq!(
+            spent(&ending(None), 0, 0, 10).opened.map(|p| p.firm),
+            Some(None)
+        );
+    }
+
+    /// Boş seviyeler kaldırma sırasına göre kaldırılır: en çok seviyede eşit iki
+    /// firma varken bir seviye kaldırılamaz, iki seviye kaldırılır.
+    #[test]
+    fn closing_follows_the_removal_order() {
+        let idle = |capacity| Company {
+            capacity,
+            streaks: Streaks {
+                idle: 12,
+                ..Streaks::default()
+            },
+            jobs: 1,
+            ..ready()
+        };
+        let tied = Holdings::independent(2)
+            .and_then(|h| h.transfer(0, 2))
+            .unwrap();
+        let tied = tied.grown(Some(1), 2).unwrap();
+        let close = |company: &Company, held: &Holdings| {
+            let money = (0, 0, 1_000);
+            let s = spend(company, money, 0, (10, 24), held, &rules()).unwrap();
+            s.closed_places
+        };
+        // 4 seviye, adım 1: iki eşit firmanın biri seçilemez.
+        assert_eq!(close(&idle(4), &tied), 0);
+        // 40 seviye, adım 2: her biri birer seviye kaybeder.
+        let forty = Holdings::independent(20)
+            .and_then(|h| h.transfer(0, 20))
+            .unwrap()
+            .grown(Some(1), 20)
+            .unwrap();
+        assert_eq!(close(&idle(40), &forty), 2);
+        let mixed = Holdings::independent(38)
+            .and_then(|h| h.transfer(0, 38))
+            .unwrap()
+            .grown(None, 2)
+            .unwrap();
+        assert_eq!(close(&idle(40), &mixed), 2);
+        assert_eq!(close(&idle(40), &Holdings::independent(40).unwrap()), 2);
     }
 }

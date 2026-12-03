@@ -33,11 +33,12 @@ fn settle(
         price: s.price,
         stock: s.stock,
         buyers: vec![Buyer {
+            plant: 0,
             order: s.order,
             highest: s.highest,
         }],
     });
-    let (regions, routes) = super::settle(&stalls, freights, rules)?;
+    let (regions, routes) = super::settle(Kind::RAW, &stalls, freights, rules)?;
     let deals = regions.map(|region| {
         let deal = region.deals[0];
         Deal {
@@ -52,12 +53,14 @@ fn settle(
     Ok((deals, routes))
 }
 
-/// Bölgeler bir çizgi üzerindedir: 0–1–2–3–4–5; 6'ya yol yoktur.
+/// Bölgeler bir çizgi üzerindedir: 0–1–2–3–4–5; 6'ya yol yoktur. Taşıma
+/// ücreti `FREIGHT`.
+const FREIGHT: u64 = 10;
+
 fn rules() -> TradeRules {
     let all = Region::ALL;
     TradeRules {
         neighbors: (0..5).map(|i| (all[i], all[i + 1])).collect(),
-        freight: 10,
         gap_use_bps: 20_000,
         max_cheap_bps: 2_500,
         reserve_bps: 3_000,
@@ -80,7 +83,12 @@ fn settled(changes: &[(usize, Stall)]) -> ([Deal; N], Vec<Route>) {
     for (i, stall) in changes {
         stalls[*i] = *stall;
     }
-    settle(&stalls, &freights(&rules()).unwrap(), Some(&rules())).unwrap()
+    settle(
+        &stalls,
+        &freights(&rules(), FREIGHT).unwrap(),
+        Some(&rules()),
+    )
+    .unwrap()
 }
 
 fn seller(price: u64, stock: u64) -> Stall {
@@ -94,11 +102,11 @@ fn seller(price: u64, stock: u64) -> Stall {
 #[test]
 fn transport_follows_the_shortest_path() {
     let mut rules = rules();
-    let before = freights(&rules).unwrap();
+    let before = freights(&rules, FREIGHT).unwrap();
     assert_eq!((before[0][5], before[5][0]), (Some(50), Some(50)));
     assert_eq!((before[2][2], before[0][6]), (Some(0), None));
     rules.neighbors.push((Region::ALL[5], Region::ALL[0]));
-    assert_eq!(freights(&rules).unwrap()[1][5], Some(20));
+    assert_eq!(freights(&rules, FREIGHT).unwrap()[1][5], Some(20));
 }
 
 /// 0'ın fiyatı 350; 1'e 360'a, 3'e 380'e gelir. 4'e 390, 5'e 400'dür.
@@ -297,9 +305,9 @@ proptest! {
         freight in 0u64..200,
         reserve_bps in 0u32..20_000,
     ) {
-        let rules = TradeRules { freight, reserve_bps, ..rules() };
+        let rules = TradeRules { reserve_bps, ..rules() };
         let (deals, routes) =
-            settle(&stalls, &freights(&rules).unwrap(), Some(&rules)).unwrap();
+            settle(&stalls, &freights(&rules, freight).unwrap(), Some(&rules)).unwrap();
         for (deal, stall) in deals.iter().zip(&stalls) {
             let units = deal.local.units + deal.imported.units;
             prop_assert!(units <= stall.order.units);
@@ -339,16 +347,17 @@ proptest! {
             ..first.clone()
         };
         let swapped = std::array::from_fn(|i| stalls[swap(i)]);
-        let left = settle(&stalls, &freights(&first).unwrap(), Some(&first)).unwrap().0;
-        let right = settle(&swapped, &freights(&second).unwrap(), Some(&second)).unwrap().0;
+        let left = settle(&stalls, &freights(&first, FREIGHT).unwrap(), Some(&first)).unwrap().0;
+        let right = settle(&swapped, &freights(&second, FREIGHT).unwrap(), Some(&second)).unwrap().0;
         prop_assert!((0..N).all(|i| left[i] == right[swap(i)]));
     }
 }
 
 /// Yalnız yerel ticaret: `(sipariş, bütçe)` çiftlerine düşen miktarlar.
 fn local_units(stock: u64, orders: &[(u64, u64)]) -> Vec<u64> {
-    let buyers = (orders.iter())
-        .map(|(units, budget)| Buyer {
+    let buyers = (orders.iter().enumerate())
+        .map(|(plant, (units, budget))| Buyer {
+            plant,
             order: Order {
                 units: *units,
                 budget: *budget,
@@ -366,7 +375,7 @@ fn local_units(stock: u64, orders: &[(u64, u64)]) -> Vec<u64> {
         stock,
         buyers,
     };
-    let (regions, _) = super::settle(&stalls, &Freights::default(), None).unwrap();
+    let (regions, _) = super::settle(Kind::RAW, &stalls, &Freights::default(), None).unwrap();
     regions[0].deals.iter().map(|d| d.local.units).collect()
 }
 
@@ -386,8 +395,10 @@ prop_compose! {
         price in 0u64..1_000, stock in 0u64..5_000,
         orders in prop::collection::vec((0u64..2_000, 0u64..1_000_000, 0u64..1_500), 1..5),
     ) -> super::Stall {
-        let buyers = (orders.into_iter())
-            .map(|(units, budget, highest)| Buyer { order: Order { units, budget }, highest })
+        let buyers = (orders.into_iter().enumerate())
+            .map(|(plant, (units, budget, highest))| {
+                Buyer { plant, order: Order { units, budget }, highest }
+            })
             .collect();
         super::Stall { price, stock, buyers }
     }
@@ -397,9 +408,9 @@ proptest! {
     /// Çok tesisle de para, sipariş ve stok aşılmaz; tesisin sırası sonucu değiştirmez.
     #[test]
     fn plant_order_does_not_matter(stalls in prop::array::uniform7(any_market())) {
-        let (rules, freights) = (rules(), freights(&rules()).unwrap());
+        let (rules, freights) = (rules(), freights(&rules(), FREIGHT).unwrap());
         let play = |stalls: &[super::Stall; N]| {
-            super::settle(stalls, &freights, Some(&rules)).unwrap()
+            super::settle(Kind::RAW, stalls, &freights, Some(&rules)).unwrap()
         };
         let (regions, routes) = play(&stalls);
         for (region, stall) in regions.iter().zip(&stalls) {

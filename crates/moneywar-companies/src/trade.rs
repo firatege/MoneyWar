@@ -9,7 +9,7 @@ use moneywar_society::Region;
 use serde::{Serialize, Serializer};
 
 use crate::{
-    CompanyError,
+    CompanyError, Kind,
     market::{Order, Purchase, buy},
     math::{BPS, add, mul, ratio, share},
     rules::TradeRules,
@@ -30,14 +30,18 @@ pub enum RouteKind {
     Shortage,
 }
 
-/// Bir ayda bir bölgeden diğerine giden ham madde.
+/// Bir ayda bir bölgeden diğerine giden mal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Route {
+    /// Giden mal: onu üreten türün numarası.
+    pub good: Kind,
     #[serde(serialize_with = "region_name")]
     pub from: Region,
     #[serde(serialize_with = "region_name")]
     pub to: Region,
-    /// Alan tesisin, bölgesindeki sırası.
+    /// Alan tesisin bölgesindeki sırası (`Local.facilities` ve ayın tesis
+    /// kayıtlarındaki yeri). Alınan girdi, bu tesisin türünün `good` girdisidir;
+    /// bir tür bir malı en çok bir girdisinde kullanır.
     pub plant: usize,
     pub kind: RouteKind,
     pub units: u64,
@@ -85,9 +89,12 @@ impl TradeReason {
     }
 }
 
-/// Bir gıda tesisinin siparişi ve kıtlıkta ödeyebileceği en yüksek fiyat.
+/// Malı girdi olarak kullanan bir tesisin siparişi ve kıtlıkta ödeyebileceği en
+/// yüksek fiyat. `plant`, tesisin bölgesindeki sırasıdır; gönderiler ve alım bu
+/// sırayla tesise bağlanır (alıcıların listedeki yeri kullanılmaz).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Buyer {
+    pub plant: usize,
     pub order: Order,
     pub highest: u64,
 }
@@ -106,9 +113,12 @@ impl Stall {
     }
 }
 
-/// Bir tesisin bu ayki bütün alımı.
+/// Bir tesisin bu ayki, bir malın bütün alımı.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Deal {
+    /// Alan tesisin bölgesindeki sırası (`Buyer.plant`) ve sipariş ettiği.
+    pub plant: usize,
+    pub ordered: u64,
     pub local: Purchase,
     /// Dışarıdan alınan, satıcılara ödenen ve bunun ucuz alım kısmı.
     pub imported: Purchase,
@@ -117,15 +127,16 @@ pub(crate) struct Deal {
     pub reason: TradeReason,
 }
 
-/// Bir bölgenin bu ayki alım satımı; `deals` tesislerin sırasındadır.
+/// Bir bölgenin bu ayki, bir malın alım satımı; `deals` alıcıların sırasındadır.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RegionDeal {
     pub deals: Vec<Deal>,
     pub exported: Purchase,
 }
 
-/// Komşular arasında bir adım sayarak en kısa yolların ücreti.
-pub(crate) fn freights(rules: &TradeRules) -> Result<Freights, CompanyError> {
+/// Komşular arasında bir adım sayarak en kısa yolların ücreti; `freight`, malın
+/// bir adım taşınma ücreti.
+pub(crate) fn freights(rules: &TradeRules, freight: u64) -> Result<Freights, CompanyError> {
     let mut steps = [[None; N]; N];
     for (i, row) in steps.iter_mut().enumerate() {
         row[i] = Some(0);
@@ -146,7 +157,7 @@ pub(crate) fn freights(rules: &TradeRules) -> Result<Freights, CompanyError> {
     let mut result = [[None; N]; N];
     for (from, row) in steps.iter().enumerate() {
         for (to, count) in row.iter().enumerate() {
-            result[from][to] = count.map(|c| mul(c, rules.freight)).transpose()?;
+            result[from][to] = count.map(|c| mul(c, freight)).transpose()?;
         }
     }
     Ok(result)
@@ -211,7 +222,7 @@ impl Market<'_> {
         buyer: &Buyer,
         rules: &TradeRules,
     ) -> Result<[Option<Claim>; 2], CompanyError> {
-        let Buyer { order, highest } = *buyer;
+        let Buyer { order, highest, .. } = *buyer;
         let shortage = self.shortage(to, buyer)?;
         let wanted = (self.cheap_units(to, buyer, rules)?).min(order.units - shortage);
         let limit = self.cheap_limit(to).unwrap_or(0);
@@ -237,9 +248,9 @@ impl Market<'_> {
 
     /// Bölgedeki bütün tesislerin istekleri.
     fn region_claims(&self, to: usize, rules: &TradeRules) -> Result<Vec<Claim>, CompanyError> {
-        let buyers = self.stalls[to].buyers.iter().enumerate();
+        let buyers = self.stalls[to].buyers.iter();
         let claims = buyers
-            .map(|(plant, buyer)| self.claims((to, plant), buyer, rules))
+            .map(|buyer| self.claims((to, buyer.plant), buyer, rules))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(claims.into_iter().flatten().flatten().collect())
     }
@@ -330,7 +341,7 @@ impl Market<'_> {
         } else if has_seller(limit) {
             let wanted = self.cheap_units(to, buyer, rules)? > 0
                 || (shortage > 0 && has_seller(buyer.highest));
-            let claims = self.claims((to, 0), buyer, rules)?;
+            let claims = self.claims((to, buyer.plant), buyer, rules)?;
             if wanted && claims.iter().all(Option::is_none) {
                 TradeReason::NoCash
             } else {
@@ -348,8 +359,9 @@ impl Market<'_> {
     }
 }
 
-/// Bütün bölgelerin alım satımı ve bölgeler arası gönderiler.
+/// Bütün bölgelerin, `good` malının alım satımı ve bölgeler arası gönderileri.
 pub(crate) fn settle(
+    good: Kind,
     stalls: &[Stall; N],
     freights: &Freights,
     rules: Option<&TradeRules>,
@@ -385,12 +397,12 @@ pub(crate) fn settle(
         buyers,
         ..open
     };
-    let routes = ship(&market, rules)?;
+    let routes = ship(&market, good, rules)?;
     Ok((deals(&market, &routes, Some(rules))?, routes))
 }
 
 /// İstekler bir satıcının stoğunu aşarsa hepsi aynı oranda azalır.
-fn ship(market: &Market, rules: &TradeRules) -> Result<Vec<Route>, CompanyError> {
+fn ship(market: &Market, good: Kind, rules: &TradeRules) -> Result<Vec<Route>, CompanyError> {
     let mut wishes = Vec::new();
     for to in (0..N).filter(|to| market.buyers[*to]) {
         for claim in market.region_claims(to, rules)? {
@@ -409,6 +421,7 @@ fn ship(market: &Market, rules: &TradeRules) -> Result<Vec<Route>, CompanyError>
             };
             if let Some(freight) = market.freights[from][claim.to].filter(|_| units > 0) {
                 routes.push(Route {
+                    good,
                     from: Region::ALL[from],
                     to: Region::ALL[claim.to],
                     plant: claim.plant,
@@ -459,7 +472,8 @@ fn region_deal(
     let left = (stall.stock.checked_sub(units))
         .ok_or(CompanyError::Inconsistent("satış stoktan fazla"))?;
     let mut deals = Vec::with_capacity(stall.buyers.len());
-    for (plant, buyer) in stall.buyers.iter().enumerate() {
+    for buyer in &stall.buyers {
+        let plant = buyer.plant;
         let into = || (routes.iter()).filter(move |r| r.to == region && r.plant == plant);
         let (units, paid, freight) = total(into())?;
         let (cheap, ..) = total(into().filter(|r| r.kind == RouteKind::Cheap))?;
@@ -472,6 +486,8 @@ fn region_deal(
             budget,
         };
         deals.push(Deal {
+            plant,
+            ordered: buyer.order.units,
             local: buy(&rest, stall.price)?,
             imported: Purchase { units, paid },
             cheap,

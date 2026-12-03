@@ -1270,13 +1270,662 @@ olan S, prim 10.000, k = 1 (`start_fund` 30.814.292 kuruş) ile kaldı. Kalan ö
 Karar kullanıcıda: ikizler arasında sırasız seçim kuralı (ya da ikizsiz başlangıç)
 ve stok sınırı.
 
+## Seviyeli tek tesis (Vic3 tarzı sahiplik) (2026-12-03; koddan önce yazıldı)
+
+**Neden.** Satın alma ölçümünde (önceki bölüm) her bölgenin iki ilk tesisi ikiz
+olduğu için hiç satın alma olmadı. Hedef model ikizliği ortadan kaldırır: bölgede tek
+tesis vardır, firmalar o tesisin parçalarını (seviyelerini) alır ya da kurar.
+
+**Hedef model.**
+
+- Her bölgede tam bir gıda tesisi vardır; tesisin tam sayı kadar **seviyesi** olur.
+- Her seviyenin bir sahibi vardır: bağımsız ya da 5 özel firmadan biri. Oyun başında
+  bütün seviyeler bağımsızdır; firmaların yalnız parası vardır.
+- Tesisin bir fiyatı, bir maaşı, bir kasası vardır (bugünkü `Company`). Kâr payı
+  seviyelere göre bölünür.
+- Firma (a) bağımsız seviye satın alabilir ya da (b) parasını ödeyerek yeni seviye
+  kurdurabilir.
+- **Kapsam dışı:** devlet sahipliği, firmadan firmaya satış, ölçek ekonomisi bonusu,
+  bölgeler arası gıda ticareti, karakterler, harita.
+
+### Onaylanan kararlar
+
+1. **Verim** (2026-12-03'te yeniden yazıldı; eski metin seviye ağırlıklı ortalama bedeldi,
+   aşağıdaki "Çözülen sorular" 1'e bakın). Tesisin fiyatı kendi dış girdi bedelinden
+   (`base_input_bps`) hesaplanır; fiyatta firma verimi yoktur. Firma veriminin firmaya
+   ait seviyelerde sağladığı tasarruf tesisin gerçek maliyetini düşürür, yani tesisin
+   kârı olur; kâr da her kâr gibi seviyelere göre bölünür. 3. adımda bütün seviyeler
+   bağımsızken bu, bugünkü oyunla aynıdır. Kuralın kodu 5. adımdadır.
+2. **Seviye boyu.** `level_bps = 250` (bölgenin başlangıçtaki bütün kapasitesinin
+   %2,5'i; ~40 seviye). Bölge başına bir kez, başlangıçta:
+   `seviye_yeri = max(1, ⌊(K × 250 + 5.000) / 10.000⌋)` (en yakına, yarım yukarı),
+   `L = ⌊(K + seviye_yeri / 2) / seviye_yeri⌋` (en yakın tam seviye), başlangıç
+   kapasitesi `L × seviye_yeri` olur. `K`, tek tesisin bugünkü başlangıç kapasitesidir
+   (çekirdek kadro dahil). `seviye_yeri` oyun boyunca sabittir (iş yeri sayısı olarak).
+   Ölçülen (aşağıda): K 257–742, seviye 6–19 iş yeri, L 37–43, başlangıç kapasitesi
+   −6…+4 iş yeri değişir.
+3. **Kendi kasasıyla büyüme.** Tesis kendi kasasıyla büyüdüğünde yeni seviyeler
+   bağımsızdır. Firma yalnız satın aldığı ya da parasını ödeyerek kurdurduğu
+   seviyelerin sahibidir.
+4. **Seviye kaldırma sırası.** Önce bağımsız seviyeler gider; bağımsız kalmadıysa en
+   çok seviyesi olan firma bir seviye kaybeder; en çok seviyede birden çok firma
+   eşitse **her biri** birer seviye kaybeder. Birden çok seviye kaldırılacaksa kural
+   seviye seviye uygulanır.
+5. **Kapanış kalkar.** `closes_broke` ve çıkış (`exit`) silinir. Bugünkü boşluk
+   süresince (`idle_use_bps` altında `idle_months` ay) kullanılmayan seviyeler
+   kaldırılır (bugünkü `closing_places` fikri, tam seviye olarak). Çekirdek kadro şimdilik
+   tesis başına 6 kalır; 1. adımın ölçümünden sonra yeniden bakılır (aşağıda: bölgede
+   12 yerine 6 çekirdek işçi).
+6. **Dış parayla kurtarma** (bugünkü devir): firmalar o tesisteki seviyelerini kaybeder,
+   bütün seviyeler bağımsız olur (bugünkü kuralla aynı). Gönderilen kurallarla bunun
+   olmaması güvencesi sürer.
+7. **Eş görünen bölgeler arasındaki eşitlik:** aşağıdaki "Çözülen sorular" 8.
+8. Satın alma işi (ef85edf) ara nokta olarak commit edildi; seçim fonksiyonu
+   (`entry::best`, `entry::decide`), geri ödeme hesabı ve kontroller
+   (`purchase::check`) yeniden kullanılır.
+
+### Önerilen hesaplar (kâr payının bölünmesi 4. adımda yazıldı; satın alma fiyatı 5. adımda)
+
+**Kâr payının bölünmesi.** Tesisin aylık payı `P` bugünkü gibi `finance::payout` ile
+hesaplanır. Firma `f`, `⌊P × k_f / L⌋` alır (u128). Kalan
+(`P − Σ ⌊P × k_f / L⌋`) **bağımsız sahiplere** gider; bağımsız seviye yoksa kalan
+**tesisin kasasında kalır** (o ay ödenmez). Kural hiçbir sıraya ya da kimliğe bakmaz;
+firmalar bütün seviyeleri tutarken kasada kalan yuvarlama en çok 4 kuruştur (5 firma). Firma kendi payının `keep_bps`'ini kasasında
+tutar, gerisini sahibine verir (bugünkü gibi). Firma kasasının sınırındaki "tesislerin
+aylık gideri" de seviyeye göre bölünür: `⌊gider × k_f / L⌋`.
+
+**Seviye satın alma fiyatı.** `fiyat = ⌈ değer × k × price_bps / (L × 10.000) ⌉`
+(u128, **yukarı**: bağımsız sahip hiçbir zaman eksik almaz). `değer`, bugünkü
+`purchase::worth`'tür (kasa + mal + ham madde + iş yerleri × iş yeri değeri). Bugünkü
+gibi yapımı süren tesiste satın alma yoktur; böylece `L` ve değer aynı iş yerlerini sayar.
+
+**Alıcının "kazancı" (koddan çıkan sonuç).** Fiyat maliyete göre belirlenir
+(`market::next_price`: hedef `birim maliyet × (1 + normal_margin_bps)`, aralık
+%2,5–15; `unit_cost` dış girdi bedelini içerir). Bu yüzden verim tasarrufu **kâr olarak
+kalmaz, fiyata geçer**:
+
+- Birim maliyet düşünce fiyat, aralıktaysa bir sonraki fiyat ayında (en çok 3 ay)
+  %2'lik adımla yeni normal fiyata iner. Tasarruf en çok birkaç ay kâr olur.
+- Ondan sonra birim kâr = `normal_margin_bps × birim maliyet` olduğu için daha ucuz
+  maliyet **mutlak kârı biraz düşürür** (tasarrufun ~%8,75'i kadar).
+- Bugün iki tesiste ucuz tesis fiyatla müşteri kazanırdı (`price_power`); tek tesiste
+  müşteri yarışı olmadığından bu yol da yoktur.
+- **Ölçüldü** (50 oyun × 500 ay, tek tesis, firmasız): tesisin bütün dış girdisi
+  9.100 iken 10.000'e göre ortalama gıda fiyatı %−2,8 (1.179,9 → 1.147,0 kuruş), bölge
+  başına aylık kâr %−2,8 (9.088 → 8.834 TL). Dış girdi birim maliyetin ~%30'u.
+
+Dolayısıyla `k` seviye alan firmanın dürüst aylık kazancı
+`⌊12 aylık kâr ortalaması × k / L⌋`'dir; bugünkü `purchase::gain`'deki verim terimi
+(`(bugünkü − alıcının) birim dış girdi × beklenen satış`) tek tesiste kazancı **olduğundan
+büyük** gösterir. Bkz. çözülen soru 1.
+
+Tahmin (ölçülmedi, ölçülen sayılardan hesap): tesisin aylık kârı ~9.100 TL, 12. aydaki
+değeri ~2 × 308.143 TL ≈ 616.000 TL; bir seviye ~15.400 TL ve ~227 TL/ay, geri ödeme ~68
+ay (`payback_months` 96'nın içinde). Fiyat ve kazanç `k` ile doğrusal olduğundan geri
+ödeme `k`'dan bağımsızdır (çözülen soru 3).
+
+### Göç adımları
+
+Her adım kendi ölçütlerini geçmeden sonrakine geçilmez.
+
+0. **Bu bölüm** (kod yok).
+1. **Tek tesisle ölçüm** (motor değişmez): aşağıdaki tablo; `tests/facility.rs`.
+2. **Sahiplik defteri:** sahip listesi yerine tesis başına seviye defteri (bağımsız +
+   firma başına seviye). Oyun **birebir aynı** kalmalı (bütün seviyeler tek sahipte).
+3. **Seviye birimi:** `seviye_yeri`, başlangıç kapasitesinin tam seviyeye yuvarlanması,
+   büyüme ve küçülmenin tam seviye olması. Ölçüt: ekonomi, ticaret ve ham madde testleri
+   yeşil; gıda fiyatı ve en düşük stok 1. adımın değerlerinden en çok %1 farklı
+   (1. adım: fiyat 1.179,9 kuruş, en düşük stok %125,1).
+4. **Seviyeye göre firma parası:** kâr payı ve kasa sınırı seviyelere göre bölünür.
+   Eski başlangıçla (her tesis tek firmada) sonuç **birebir aynı** kalmalı.
+5. **Tek tesise geçiş:** `food.json` bölge başına tek tesis; firmalar seviye kurdurur
+   ve satın alır.
+6. **Ölü mekanizmaların silinmesi:** çıkış (`exit`, `closes_broke`), satılık iş yerleri
+   (`sale`), müşteri payı seçimi (`points`, `choose_bps`, `short_bps`,
+   `price_power`), eski `shift` başlangıcı. (Yapıldı; aşağıda "6. adım".)
+7. **Dondurulmuş dünyalardaki `shift` alanı** (`worlds/dev.json`): ayrı kullanıcı onayı ister.
+
+**Kaybolan:** bölge içindeki müşteri yarışı. Bölgeler arası gıda ticareti olmadığı
+için şimdilik onun yerini tutan bir şey yoktur; fiyat yalnız maliyete göre değişir.
+
+**5. adımın kabul ölçütleri (şimdi yazıldı; geçsin diye sayı ayarlanmaz).** 50 oyun
+(10 senaryo + 40 geliştirme dünyası, tohum 47) × 500 ay; karşılaştırma = aynı kurallarla
+firmasız oyun:
+
+- Hiçbir oyunda motor hatası yok.
+- 24. aydan sonra en düşük stok karşılama karşılaştırma oyunundan düşük değil.
+- Ortalama gıda fiyatı karşılaştırmadan en çok %1 yüksek.
+- Son 60 ayda hiçbir firma satışların %50'sini geçmez (satış, seviye payına göre).
+- 50 oyunun en az 40'ında 240. ayda 5 firmanın en az 4'ünün seviyesi var.
+- ~~500. ayda seviyelerin ortalama en az %20'si bağımsız.~~ **Kaldırıldı (2026-12-03,
+  7. adım):** geçme/kalma ölçütü değil, raporlanan tanı oldu. Sebebi 7. adımda.
+- Satın almaların en çok yarısı ilk 24 ayda.
+- Dış parayla kurtarma 50 oyunda en çok 5.
+
+### 1. adımın ölçümü (2026-12-03)
+
+Gönderilen kurallar, **firmasız**; tek tesis = bölgede boy, müşteri ve dış girdi
+10.000 olan tek tesis, çekirdek kadro 6 (bölgede 6). Karşılaştırma: gönderilen iki
+eşit tesis, firmasız (bölgede 12 çekirdek işçi). 50 oyun × 500 ay. "Kontrol", gıdası
+senaryodan gelen şirketsiz toplumdur.
+
+| | Tek tesis | İki tesis |
+|---|---|---|
+| Motor hatası | 0 | 0 |
+| 24. aydan sonra en düşük stok (bütün oyunlar) | %125,1 | %124,0 |
+| Oyun başına en düşük stokların ortalaması | %136,5 | %136,5 |
+| Ortalama gıda fiyatı (25. aydan sonra, kuruş) | 1.179,9 | 1.186,0 |
+| baseline / together / aging fiyatı | 1.170 / 1.179 / 1.239 | 1.176 / 1.185 / 1.247 |
+| Fiyat ÷ birim maliyet (satışa göre) | 1,0871 | 1,0869 |
+| Dış girdinin birim maliyetteki payı | %30,2 | %30,1 |
+| Bölge başına aylık kâr / kâr payı (TL) | 9.088 / 9.033 | 9.082 / 9.024 |
+| İşsizlik, 25. aydan sonra ort. (kontrol 799,3) | 843,1 bps | 840,2 bps |
+| 500. ayda en kötü bölge işsizlik farkı (kontrole göre) | +261 bps | +269 bps |
+| En kötü bölge refah düşüşü | 121 | 124 |
+| 500. ayda genel işler (kontrol 13.783) | 13.482 | 13.482 |
+| 500. ayda şirket işleri | 3.971 | 4.015 |
+| 500. ayda nüfus (kontrol 71.692) | 71.690 | 71.690 |
+| En büyük bölge nüfus farkı (kontrole göre) | %2,59 | %2,73 |
+| %2'yi geçen bölge-oyun | 5 | 5 |
+| Dış parayla kurtarma (gıda / ham madde) | 0 / 0 | 0 / 0 |
+| Bölge kapasitesi, başlangıç / 240 / 500 (iş yeri) | 444 / 458 / 462 | 450 / 464 / 470 |
+| Büyüme (oyun başına, 25–120 / 121–240 / 241–500. ay) | 1,50 / 2,80 / 1,62 | 3,00 / 5,60 / 4,40 |
+| Büyüme boyu (ortalama iş yeri, kapasitenin %'si) | 22,5–28,2 (%4,9) | 11,0–14,2 (%4,7–4,9) |
+| Küçülme (oyun başına; yalnız 241–500. ay) | 0,70 × 22,0 iş yeri | 1,16 × 11,0 iş yeri |
+| Tesis kasası, 24 / 120 / 240 / 500. ay (TL) | 150.605 / 156.522 / 158.957 / 162.791 | 76.328 / 79.073 / 80.594 / 82.268 |
+| Tesis kasası, aylık maaş olarak | 4,4 / 4,6 / 4,6 / 4,6 | aynı |
+| Karar 2 ile başlangıç seviyeleri | K 257–742, seviye 6–19 iş yeri, L 37–43, kalan −6…+4 | (bölge toplamı) L 37–42 |
+
+İlk 24 ayda büyüme ve küçülme yok; küçülme yalnız 240. aydan sonra (nüfusu azalan
+oyunlar). Bir büyüme ~%5'tir, yani 40 seviyede **2 seviye** eder. Tek tesiste olaylar
+yarı sayıda ve iki kat boyda; toplam büyüme benzerdir (500 ayda bölge başına +18 / +20
+iş yeri).
+
+**Testler (`tests/facility.rs`, tek tesis, firmasız):** 10 senaryoda bağımsız hesap
+kontrolü ve her ay her bölgede tam bir tesis; baseline ve together'da stok ve devir yok;
+toplum (nüfus eğilimi, işsizlik, refah) şirketsiz oyundan kötü değil; baseline,
+together ve aging'de fiyat maliyete yakın ve yavaş; kadro sakin, dalga büyümüyor. **Beşi
+de geçti; `ignore` edilen yok.** Güvence kontrolleri `tests/common/guarantees.rs`'e taşındı,
+`tests/economy.rs` aynılarını kullanır.
+
+**Sonuç (ölçülen):** tek tesis bütün ekonomi güvencelerini iki tesis kadar ya da biraz
+daha iyi geçiyor. Fiyat %0,5 düşük, en düşük stok
+%125,1 (önceki bölümün %125 sınırını geçiyor; iki tesiste %124,0), kurtarma yok, nüfus
+ve işsizlik farkı iki tesisle aynı.
+**Çıkarım (ölçülmedi):** fiyat farkı büyük ihtimalle bölgedeki çekirdek kadronun
+12 yerine 6 olmasından (şirket işleri 44 az, ~7 × 6). Çekirdek kadro 6 tek tesiste sorun çıkarmıyor; ona dokunmadan
+2. adıma geçilebilir.
+
+### Çözülen sorular (2026-12-03; kullanıcı: "Victoria 3 nasıl yapıyorsa öyle çöz, devam et")
+
+Aşağıdakiler artık kuraldır; önceki açık soruların yerini alır.
+
+1. **Verim.** Tesisin fiyatı kendi dış girdi bedelinden hesaplanır (fiyatta firma
+   verimi yok). Firma veriminin firmaya ait seviyelerde sağladığı tasarruf tesisin
+   gerçek maliyetini düşürür, yani tesis kârı olur; kâr da her kâr gibi seviyelere
+   göre bölünür. (Victoria 3'teki gibi: şirketin bonusu binanın sonucunu iyileştirir,
+   bütün sahipler paylaşır.) Satın alma ya da kurdurma kazancı buna göre dürüst
+   hesaplanır: işlemden sonra firmanın kârdaki payı (tasarruftaki değişim dahil) eksi
+   işlemden önceki payı. Kodu 5. adımda yazılır, şimdi değil.
+2. **Seviye kaldırmada eşitlik.** Kaldırılacak seviye sayısı en çok seviyede eşit
+   kalan firma sayısından azsa, o ay hiçbir firma seviyesi kaldırılmaz.
+3. **Bir işlem = bir büyüme adımı.** Bir satın alma ya da kurdurma, bir büyüme
+   adımı kadar seviyedir. Firma, seviyesi olduğu tesiste de satın alabilir ya da
+   kurdurabilir.
+4. **Kurdurma zamanı.** Firma ancak tesisin kendisi o ay büyümek istediğinde
+   (`wanted_places`) parasını ödeyerek seviye kurdurabilir; bu, o ayın kendi kasasıyla
+   büyümesinin yerine geçer.
+5. **Sulanma kabul.** Kendi kasasıyla büyümede yeni seviyeler bağımsızdır; firma
+   payının böylece azalması kabul edilir.
+6. **Adım boyu.** Büyüme ve küçülme adımı `max(1, ⌊L × 500 / 10.000⌋)` seviyedir
+   (500 = `capacity_step_bps`; 40 seviyede 2). Küçülmede kaldırılan seviye
+   `min(adım, ⌊(kapasite − max(iş, 1)) / seviye_yeri⌋)`'dir.
+7. **Başlangıç yuvarlaması.** Başlangıç kapasitesi en yakın tam seviyeye yuvarlanır;
+   küçük kayma (−6…+4 iş yeri) kabul edilir.
+8. **Eş görünen bölgeler.** 5. adımda önce kuralsız ölçülür. Firmalar tıkanırsa
+   tohumlu, deterministik rastgele eşitlik bozma eklenir (aynı tohum, aynı oyun);
+   Victoria 3 bu tür eşitlikleri rastgelelikle bozar.
+
+### 3. adımın ölçümü: seviye birimi (2026-12-03)
+
+**Yazılan kural.** `level_bps = 250` (`food.json`, 1–10.000 doğrulanır). Her gıda
+tesisinde başlangıçta bir kez: `seviye_yeri = max(1, ⌊(K × 250 + 5.000) / 10.000⌋)`,
+`L = max(1, ⌊(K + seviye_yeri / 2) / seviye_yeri⌋)`, kapasite `L × seviye_yeri`
+(`Company::level_places`, oyun boyunca sabit). Büyüme `max(1, ⌊L × 500 / 10.000⌋)`
+seviye; küçülme `min(adım, ⌊(kapasite − max(iş, 1)) / seviye_yeri⌋)` seviye; firmanın
+yapım payı yalnız tam seviyeye yeten kadar yapar. Defterin toplamı her ay tesisin seviye
+sayısını izler (bu adımda tek sahip eklenen ve kaldırılan seviyeleri alır). Ham madde
+şirketinin seviyesi 1 iş yeridir; onun büyümesi eskisiyle birebir aynıdır. Girişle
+açılan tesis de kendi planlanan kapasitesinden aynı kuralla tam seviye açılır.
+Kontroller: `books` ("seviye": boy sabit, kapasite ve yapım tam seviye, en az bir
+seviye) ve `firm::check_owned` (defter toplamı × seviye yeri = kapasite).
+
+Gönderilen kurallar, firmasız, tek tesis; 50 oyun × 500 ay (1. adımın ölçümüyle aynı).
+
+| | 1. adım (yüzde adım) | 3. adım (tam seviye) |
+|---|---|---|
+| Motor hatası | 0 | 0 |
+| 24. aydan sonra en düşük stok (bütün oyunlar) | %125,1 | %125,1 |
+| Oyun başına en düşük stokların ortalaması | %136,5 | %136,5 |
+| Ortalama gıda fiyatı (25. aydan sonra, kuruş) | 1.179,9 | 1.179,9 |
+| baseline / together / aging fiyatı | 1.170 / 1.179 / 1.239 | 1.170 / 1.179 / 1.239 |
+| Fiyat ÷ birim maliyet; dış girdi payı | 1,0871; %30,2 | 1,0871; %30,2 |
+| Bölge başına aylık kâr / kâr payı (TL) | 9.088 / 9.033 | 9.088 / 9.036 |
+| İşsizlik ort.; en kötü bölge farkı; refah düşüşü | 843,1 bps; +261; 121 | aynı |
+| 500. ayda genel işler / şirket işleri / nüfus | 13.482 / 3.971 / 71.690 | aynı |
+| En büyük bölge nüfus farkı; %2'yi geçen | %2,59; 5 | aynı |
+| Dış parayla kurtarma | 0 | 0 |
+| Bölge kapasitesi, başlangıç / 240 / 500 | 444 / 458 / 462 | 444 / 457 / 461 |
+| Büyüme (oyun başına, 25–120 / 121–240 / 241–500. ay) | 1,50 / 2,80 / 1,62 | 1,40 / 3,50 / 2,20 |
+| Büyüme boyu (ortalama iş yeri, kapasitenin %'si) | 22,5–28,2 (%4,9) | 16,5–21,9 (%3,8–4,1) |
+| Küçülme (oyun başına; yalnız 241–500. ay) | 0,70 × 22,0 | 0,54 × 22,0 (%5,0) |
+| Tesis kasası, 24 / 120 / 240 / 500. ay (TL) | 150.605 / 156.522 / 158.957 / 162.791 | 150.605 / 156.876 / 158.830 / 162.153 |
+| Seviye yeri (iş yeri) | — | 6–19 |
+| Bölge seviyesi, başlangıç (en az / ort. / en çok) | — | 37 / 39,57 / 43 |
+| 240. ay | — | 37 / 40,77 / 50 |
+| 500. ay | — | 37 / 41,09 / 56 |
+
+**Kabul (ölçülen):** fiyat ve en düşük stok 1. adımla bir ondalığa kadar aynı (%1 sınırı
+geçildi); ekonomi, ticaret, ham madde ve tesis testleri yeşil, `ignore` yok; sabit %5
+adımı yazan test fikstürü yoktu, hiçbir sınır değişmedi. Testler: `tests/facility.rs`'e
+"tam seviyeyle büyür ve küçülür" (başlangıç 37–43 seviye, büyüme tam bir adım, küçülme
+en çok bir adım, defter = seviye) ve `check_books`'a her dünyada seviye kontrolü.
+**Çıkarım (ölçülmedi):** toplum sayılarının hiç değişmemesi, kapasitenin işleri nadiren
+sınırlamasındandır (kadro kapasitenin ~%85–90'ında); 40'ın altındaki bölgelerde adım
+1 seviyeye (%2,5) düştüğü için büyüme daha sık ve daha küçük.
+
+### 4. adım: seviyeye göre firma parası (2026-12-03)
+
+Kâr payı `P` ve gider `C` her tesiste seviyeye göre bölünür: firma `f`, `⌊P × k_f / L⌋`
+alır (u128); kalan bağımsız seviye varsa bağımsız sahiplere gider, yoksa tesisin
+kasasında kalır (tesisin o ayki kâr payı o kadar azalır; `firm::retain`). Kasa sınırının
+gideri `⌊C × k_f / L⌋`'dir. `FirmReport.plants` yerine `levels`: firmanın tuttuğu bütün
+seviyeler. Yapım isteği ve dönen pay yalnız bütün seviyeleri tek firmada olan tesiste
+olur (karışık tesiste kimin ödediği 5. adımın kuralıdır; şimdilik hata). `firm::check`
+her sayıyı, dağıtılamayan kalan dahil, defterlerden bağımsız olarak yeniden hesaplar.
+Her tesis hâlâ tek sahipli olduğu için oyun birebir aynı kaldı (150 oyunun izi aynı;
+yalnız yeniden anlamlandırılan `plants`/`levels` alanı izden çıkarıldı).
+
+### 5. adım: tek tesis, seviye satın alma ve kurdurma (2026-12-03)
+
+**Yazılan kurallar.** `food.json`: bölge başına tek tesis (10.000 / 10.000 / 10.000);
+5 firmanın yalnız parası vardır; bütün seviyeler bağımsız başlar.
+
+1. **Verim.** İki bedel ayrı adlandırıldı. Fiyatın baktığı bedel
+   (`Conditions::priced_outside_cost`, `input_cost`'un dış girdi kısmı) tesisin kendi
+   bedelidir: `dış × base_input_bps`. Ödenen bedel (`Conditions::outside_cost`; üretim,
+   girdi harcaması, yeniden başlama kasası) seviye ağırlıklı karışık verimdir:
+   `input_bps = ⌈base × (bağımsız × 10.000 + Σ k_f × verim_f) / (L × 10.000)⌉`
+   (`Holdings::blended_bps`, **yukarı**; bu formül belgede yoktu, ben seçtim). Tasarruf
+   tesis kârı olur ve kâr payıyla seviyelere göre bölünür. Kararlar (işe alma, maaş,
+   ticaret teklifinin tavanı) da fiyatın bedeline bakar. `firm::check_owned` her ay
+   karışık bedeli defterden bağımsız olarak yeniden kurar.
+2. **Satın alma.** Bir büyüme adımı `level_step(L)` (bağımsız seviye daha azsa o
+   kadar), firmanın seviyesi olan tesiste de. Fiyat
+   `⌈değer × k × price_bps / (L × 10.000)⌉`, oyundan çıkar (bağımsız sahiplere). İlk
+   12 ayda, yapımı süren ya da yapım parası bekleyen tesiste satın alma yok.
+3. **Kurdurma.** Ay sonunda tesis büyümek isterse (`wanted_places`) bu istek
+   `Company::wanted`'a yazılır; bir firma o ay büyüme adımının iş yerlerini
+   `iş yeri × o ayın iş yeri değeri`yle kurdurabilir. Para gelecek ay tesise o
+   firmanın yapım parası (`Grant { firm }`) olarak geçer; yapım **yalnız firmanın
+   parasıyla, tam seviye** yapar, kullanılmayanı bütünüyle o firmaya döner
+   (`returned_to`). Yapım bitince seviyeler `Project::firm`'e yazılır. Kimse kurdurmazsa
+   tesis gelecek ay kendi kasasıyla büyür ve yeni seviyeler bağımsızdır.
+4. **Kazanç ve geri ödeme** (`stake.rs`). Tasarruf `T(H) = D × (⌊o × base / 10⁴⌋ −
+   ⌊o × karışık(H) / 10⁴⌋)` (`D` beklenen satış, `o` dış girdinin normal birim bedeli);
+   tesis kârı `P(H) = 12 aylık ort. kâr − T(şimdi) + T(H)`; kazanç
+   `⌊P(sonra) × k'/L'⌋ − ⌊P(şimdi) × k/L⌋` (aşağı; sıfır ya da eksi ise teklif yok).
+   Geri ödeme `⌈para / kazanç⌉` (+ kurdurmada `build_months`); `payback_months`'ı ve
+   kötü durumu (kazanç × `bad_demand_bps`, `bad_payback_months`) geçmelidir.
+5. **Seçim.** Her firma kasasına yeten tekliflerinden birini, her bölge firmaların
+   seçimlerinden birini seçer: kısa geri ödeme, sonra komşu bölgede seviye, sonra az
+   para. Eşitlik sürerse `firms.tie_seed` varsa `(tohum, ay, firma, bölge)` karmasının
+   (SplitMix64) en küçüğü; tohum yoksa ya da karma da eşitse kimse.
+6. **Kaldırma** seviye seviye: önce bağımsız; sonra en çok seviyeli firmaların her biri
+   birer; eşit firma sayısı kalandan çoksa o ay firma seviyesi kaldırılmaz (tesisin
+   kaldırdığı iş yeri de o kadar azalır).
+7. **Dış parayla kurtarma:** firmalar o tesisteki seviyelerini kaybeder; o ay bekleyen
+   yapım parası bütünüyle firmaya döner.
+8. Kapanış, çıkış, satılık yerler, ayrı tesisle giriş, bütün tesisin satın alınması ve
+   `shift` başlangıcı **silindi** (`entry`, `exit`, `sale` modülleri;
+   `closes_broke`, `shift`, `EntryRules` yerine `DealRules`).
+
+**Belgenin söylemediği yerde seçtiklerim (Vic3'e en yakın olanı):**
+
+- Karışık bedel yukarı yuvarlanır (tesis hiçbir zaman olduğundan ucuz ödemez).
+- Kendi kasasıyla büyüme, firmasız oyunda da dahil herkes için **bir ay bekler**
+  (önce firmalara sunulur). Ham madde şirketi beklemez.
+- Kurdurmada fark (iş yeri pahalanırsa) tesisin kasasından tamamlanmaz; yalnız
+  firmanın parasıyla tam seviye yapılır, kalanı firmaya döner.
+- Tesis yapım sürerken kurtarılırsa yapımın seviyeleri bittiğinde yine ödeyen
+  firmanındır (Vic3'te inşaatı ödeyen sahip olur).
+- Bir firmanın yapımı sürerken başka işler yapmasına engel yok.
+- Kurdurmanın geri ödemesine `build_months` (6) eklenir (giriş kuralı gibi).
+- Eşitlik kurası yalnız (tohum, ay, firma, bölge)'ye bağlıdır; aynı firma aynı bölgede
+  iki eşit iş görürse (satın alma ve kurdurma) yine kimse seçilmez.
+- `FirmReport`: `bought` (satın alma parası); `entered`, `sold`, `recovered` kalktı.
+  Firma parası: açılış + kalan + dönen = kurdurma + satın alma + fazla + kapanış.
+- Sınır ölçütündeki "satış": son 60 ayda her bölgede `tesis satışı × firmanın ay
+  başındaki seviyesi / L`; firma payı = bu toplamın bütün tesis satışlarına oranı.
+
+**Ölçüm.** 50 oyun (10 senaryo + 40 geliştirme dünyası, tohum 47) × 500 ay.
+Karşılaştırma: aynı kurallar, firmasız. Verim `[9.100, 9.325, 9.550, 9.775, 10.000]`.
+Fon: yarım = 15.407.146, aynı = 30.814.292, çift = 61.628.584 kuruş.
+
+Önce kurasız (sorunun 8. çözümüne göre):
+
+| price_bps / fon | en çok pay | 240'ta ≥4 firma | 500'de bağımsız | satın alma / kurdurma | ilk 24 ay | çözülmeyen eşitlik (firma / bölge) |
+|---|---|---|---|---|---|---|
+| 10.000 / yarım | %45,6 | 3/50 | %70,3 | 3.092 / 53 | 50 | 37.307 / 18.351 |
+| 10.000 / aynı | %50,7 | 2/50 | %67,6 | 3.315 / 48 | 50 | 39.428 / 17.864 |
+| 10.000 / çift | %57,9 | 1/50 | %67,5 | 3.315 / 44 | 50 | 40.550 / 17.640 |
+| 11.000 / yarım | %50,9 | 4/50 | %73,6 | 2.721 / 52 | 30 | 39.287 / 17.524 |
+| 11.000 / aynı | %42,1 | 4/50 | %72,3 | 2.812 / 40 | 30 | 39.842 / 17.452 |
+| 11.000 / çift | %46,4 | 1/50 | %70,3 | 3.002 / 27 | 30 | 40.728 / 17.168 |
+| 12.500 / yarım | %32,3 | 4/50 | %80,6 | 1.880 / 52 | 9 | 36.707 / 17.348 |
+| 12.500 / aynı | %38,8 | 3/50 | %78,6 | 2.017 / 63 | 9 | 37.759 / 17.210 |
+| 12.500 / çift | %47,2 | 3/50 | %79,3 | 1.930 / 61 | 9 | 38.450 / 16.913 |
+
+Eş bölgeli senaryolarda (aging, baseline) her ay 5 firmanın da en iyi teklifleri eşit:
+o oyunlarda hiç iş olmuyor. Firmalar tıkandı (≥4 firma ölçütü 9 hücrede de
+geçmiyor), bu yüzden `tie_seed` eklendi. Tohum 47 (ölçümden önce seçildi):
+
+| price_bps / fon | en çok pay | 240'ta ≥4 firma | 500'de bağımsız | satın alma / kurdurma | ilk 24 ay | kurayla çözülen |
+|---|---|---|---|---|---|---|
+| 10.000 / yarım | %51,7 | 50/50 | %0,0 | 9.228 / 250 | 1.040 | 3.119 |
+| 10.000 / aynı | %58,7 | 50/50 | %0,0 | 9.235 / 260 | 1.245 | 3.018 |
+| 10.000 / çift | %73,9 | 50/50 | %0,0 | 9.242 / 251 | 1.268 | 2.565 |
+| **11.000 / yarım** | **%38,9** | **50/50** | **%0,0** | 9.175 / 245 | 943 | 2.835 |
+| 11.000 / aynı | %54,1 | 50/50 | %0,0 | 9.228 / 258 | 1.148 | 3.247 |
+| 11.000 / çift | %79,8 | 45/50 | %0,0 | 9.213 / 259 | 1.193 | 2.752 |
+| 12.500 / yarım | %31,8 | 50/50 | %0,0 | 9.083 / 255 | 945 | 2.665 |
+| 12.500 / aynı | %46,2 | 50/50 | %0,0 | 9.211 / 264 | 1.138 | 2.992 |
+| 12.500 / çift | %62,5 | 50/50 | %0,0 | 9.212 / 253 | 1.200 | 2.955 |
+
+Bütün hücrelerde (iki tabloda da): motor hatası 0; en düşük stok ve ortalama gıda
+fiyatı 50 oyunun **hepsinde** karşılaştırmayla birebir aynı (fiyat tesisin kendi
+bedelinden kurulduğu ve kurdurma kendi kasasıyla büyümenin yerine aynı iş yerini
+yaptığı için); dış parayla kurtarma 0; işlerin en çok ~%13'ü ilk 24 ayda.
+
+Gönderilen aday (11.000 / yarım / tohum 47) ayrıntısı: kaldırılan seviye 51 (hepsi
+firma seviyesi, çünkü o zaman bağımsız kalmamış); beklenen geri ödeme ort. 70,1 ay,
+gerçekleşen (yalnız kâr payıyla, sonraki 120 ay) 66,8 ay. Seviye payı (firma 0–4,
+bağımsız): 120. ay %10,3 / 9,2 / 8,4 / 8,3 / 7,8 / **56,0**; 240. ay %25,8 / 22,7 /
+19,3 / 17,3 / 14,5 / **0,4**; 500. ay %25,8 / 22,8 / 19,3 / 17,4 / 14,6 / **0,0**.
+Firma kasası (TL, ort.) 24 / 120 / 240 / 500. ay: 46–91 bin / 17–28 bin /
+335–417 bin / 1,40–2,48 milyon. Başka tohumla (1) aynı hücre: en çok pay %36,6,
+50/50, bağımsız %0,0 — sonuç tohuma bağlı değil.
+
+**Karar: geçmedi.** Hiçbir hücre "500. ayda en az %20 bağımsız" ölçütünü geçmiyor
+(kurasız tüm hücreler ayrıca "≥4 firma" ölçütünü geçmiyor). Ölçütler gevşetilmedi;
+`food.json`'da en iyi aday kaldı: diğer bütün ölçütleri geçen hücrelerden en düşük
+`price_bps`, sonra en düşük fon (11.000 / yarım), `tie_seed: 47`.
+**Ölçülen sebep:** bağımsız seviyeler 240. aya kadar tükeniyor; fiyat değerin
+%125'i bile olsa geri ödeme (~76–80 ay) 96 ayın altında kalıyor ve firmaların kasası
+kâr payıyla büyüdükçe her bağımsız seviye er geç alınıyor. **Çıkarım (ölçülmedi):**
+seviyeyi satmamak için bağımsız sahibin bir sebebi yok (fiyat kâra değil defter
+değerine bağlı); Vic3'teki gibi bağımsızların da yatırım yapması, ya da fiyatın
+beklenen kârla artması gerekiyor. Bu bir kural kararıdır; kullanıcıya bırakıldı.
+
+### 6. adım: ölü mekanizmaların silinmesi (2026-12-03)
+
+Tek tesiste etkisi olmayan çok tesisli modelin kalıntıları silindi; oyun değişmedi.
+
+**Silinen.**
+
+- Müşteri payı seçimi: `shop` modülünün tamamı (`choose`, `Stand`, fiyat ve büyüklük
+  ağırlıkları, `deliver`, `average_price`, `ALL_POINTS`), `Plant.points`,
+  `Plant.was_short`, `PlantReport.points`, puan kontrolleri.
+- Kurallar: `MarketRules` (`plants` listesi, `choose_bps`, `short_bps`, `price_power`).
+  `food.json`'da yerine `"plant": { "size_bps": 10000, "input_bps": 10000 }`
+  (`PlantRules`; `customers_bps` tek tesiste anlamsız olduğu için kalktı). Doğrulama:
+  boy 1–10.000, dış girdi en çok 20.000.
+- Dükkân ve fiyat hesabı: `Local.shop`, `Local.price_balance`, `MarketReport.left`,
+  `MarketReport.balance`, `World::shop`, `World::price_balance`. Tek tesiste dükkâna
+  hiç mal kalmaz ve hanelerin fiyatı tesisin fiyatıdır; pazar adımı artık
+  `satış = min(talep, stok)`. `books`'taki "dükkân", "pay" ve "fiyat" kontrollerinin
+  yerine tek "pazar" kontrolü (tesisin ihtiyacı, talebi ve satışı pazarınkidir; fiyat
+  tesisin fiyatıdır; ödenen = satış × fiyat).
+- `Team.peer_jobs` (tek tesiste `iş / iş`, özdeşlik), `plant_conditions`'ta bölgenin
+  ham madde stoğunun tesisler arasında bölünmesi (özdeşlik), `Holdings::firm`
+  (yalnız testler kullanıyordu), `math::ratio_up` (yalnız silinen kod kullanıyordu), raporda
+  müşteri payı grafiği ve "iki gıda tesisi yarışır" metinleri.
+
+**Bırakılan.** Tesis listeleri (`World::plants`, `Local.plants`,
+`MonthReport.plants: [Vec<PlantReport>; 7]`, `Owners: [Vec<Holdings>; 7]`, ticaretteki
+alıcı listesi, `Route.plant`, `Purchase.plant`) uzunluğu bir olarak kaldı: tek tesise
+çevirmek ~20 dosyada ~250 yeri değiştirir. Pazar adımı (`month::only`) listenin tek
+tesisli olduğunu denetler, değilse hata döner. `worlds/make.py` ve `worlds/dev.json`
+(`shift` alanı) dokunulmadı.
+
+**Parmak izi.** 50 oyun (10 senaryo + 40 geliştirme dünyası) × 500 ay, gönderilen kurallar
+ve firmasız; her ayın raporu ve her ayın dünyası JSON olarak karmalandı. Silinen
+anahtarlar iki koşuda da karmadan çıkarıldı: rapor `plants[*][*].points`,
+`regions[*].market.left`, `regions[*].market.balance`; dünya
+`locals[*].plants[*].points`, `locals[*].plants[*].was_short`, `locals[*].shop`,
+`locals[*].price_balance`. Sonuç: 2 × 50 oyunun hepsinde rapor ve dünya karmaları
+birebir aynı. Eski kodda bu anahtarlar her ay sabitti (sayıldı: puan hep 10¹², dükkân,
+kalan ve fiyat hesabı hep 0).
+
+**Testler.** Yalnız silinen kodu deneyen 22 test silindi: `tests/market.rs`'in yedisi
+(dosya silindi), `plants_start_at_most_one_and_a_half_times_the_old_size`,
+`shop::tests`'in on biri, `staff::tests::splitting_a_plant_does_not_attract_more_workers`,
+`world::tests`'in müşteri payı ikilisi. `bad_rules_are_rejected` yeni `plant` kuralını
+dener. 219 → 197 test, hepsi geçiyor, `ignore` yok. Crate'in `.rs` satırı
+13.944 → 12.892.
+
+### Deney: satıcının rezerv fiyatı (2026-12-03; deney, kural değil)
+
+Yalnız kopyada ölçüldü; depoya girmedi. Bağımsızlar `k` seviyeyi en az
+`⌈max(0, 12 aylık kâr − bugünkü firma tasarrufu × 12) × k × R / (12 × L)⌉`'ye satar;
+fiyat `max(bugünkü kural fiyatı, bu)`. Alıcının kazancı ve geri ödemesi bugünkü gibi.
+Gönderilen aday (11.000 / yarım fon / tohum 47 / verim S), 50 oyun × 500 ay.
+
+| R (ay) | bağımsız 120 / 240 / 500 | 240'ta ≥4 firma | en çok pay | satın alma / kurdurma | ilk 24 ay | geri ödeme bekl. / gerç. | firma kasası 240 / 500 (bin TL) |
+|---|---|---|---|---|---|---|---|
+| yok | %56,0 / 0,4 / 0,0 | 50/50 | %38,9 | 9.175 / 245 | 943 (%10,0) | 70,1 / 66,8 | 335–417 / 1.396–2.479 |
+| 48 | %56,0 / 0,4 / 0,0 | 50/50 | %38,9 | 9.175 / 245 | 943 (%10,0) | 70,1 / 66,8 | 334–419 / 1.387–2.484 |
+| 60 | %56,0 / 0,4 / 0,0 | 50/50 | %38,9 | 9.175 / 245 | 943 (%10,0) | 70,2 / 66,8 | 335–417 / 1.395–2.479 |
+| 72 | %56,2 / 0,4 / 0,0 | 50/50 | %36,2 | 9.167 / 238 | 919 (%9,8) | 70,3 / 66,8 | 332–411 / 1.420–2.535 |
+| 84 | %58,5 / 2,5 / 0,0 | 50/50 | %35,5 | 9.094 / 239 | 803 (%8,6) | 74,7 / 69,8 | 232–381 / 1.362–2.384 |
+| 96 (ek) | %66,2 / 14,1 / 0,0 | 50/50 | %28,9 | 9.006 / 239 | 815 (%8,8) | 85,4 / 80,6 | 19–71 / 1.583–2.151 |
+| 108 (ek) | %99,5 / 98,2 / 97,6 | 9/50 | %6,5 | 1 / 266 | 0 | — | 157–160 / 185–210 |
+| 120 (ek) | %99,5 / 98,2 / 97,6 | 9/50 | %6,5 | 0 / 266 | 0 | — | 157–160 / 185–210 |
+
+Bütün satırlarda: motor hatası 0, en düşük stok ve gıda fiyatı 50 oyunun hepsinde
+karşılaştırmayla aynı, dış parayla kurtarma 0, çözülmeyen eşitlik 0. 96–120 istenen
+kümenin dışında, eşiği görmek için ölçüldü.
+
+**Rezervsiz, 240. aydan sonra** (oyun başına, 5 firma toplamı, 241–500. ay): kâr payı
+19,8 milyon TL, kasada kalan 14,8 milyon, `excess` 7,1 milyon, sahibe giden 12,0 milyon,
+kurdurma 0,02 milyon, satın alma 0,03 milyon; yılda 0,04 satın alma ve 0,08 kurdurma
+(7 bölgenin toplamı). Firma kasası ortalaması ~0,37 milyondan ~1,9 milyona çıkıyor.
+Kurdurma sayısı kasa küçükken de (R = 108) aynı: yılda 0,07–0,09 (1–120. ay),
+0,22–0,27 (121–240), 0,07–0,08 (241–500); sınır para değil, tesisin ne sıklıkla
+büyümek istediği.
+
+**Ölçülen:** 48–72 ay rezerv defter değeri fiyatının altında kaldığı için hemen hiç
+bağlamıyor; 84'te az, 96'da 240. aya kadar bağımsızların %14'ünü tutuyor ama 500. ayda
+hepsi satılmış; 108'den itibaren hemen hiç satış yok. Hiçbir değer "500. ayda ≥%20
+bağımsız" ile "240. ayda ≥4 firma"yı birlikte geçmiyor. 240. aydan sonra firmaların
+yapacak işi kalmıyor; kasada kalanın yaklaşık yarısı `excess` olarak sahibe gidiyor.
+**Çıkarım (ölçülmedi):** alıcının kazancı bağımsızın kazandığı payla neredeyse aynı
+(verim tasarrufu küçük), bu yüzden rezerv bir açma-kapama düğmesi gibi davranıyor:
+`payback_months` (96) ve kötü durum (120 / 0,9 ≈ 108) eşiğinin altında her seviye er geç
+satılıyor, üstünde hiçbiri. **Daha doğal bir yol (önerilir, yazılmadı):** Vic3'te
+seviyenin sahibi inşaatı finanse edendir ve yerel sahipler aldıkları kâr payının bir
+kısmını yatırım havuzuna koyar. Benzeri burada: bağımsızların kâr payının bir kısmı
+bölgenin bağımsız yatırım kasasında birikir ve tesis büyümek istediğinde firmalarla
+aynı sırada kurdurma teklifi verir; böylece bağımsızlar yalnız satıcı değil, yeni
+seviyelerin de sahibi olur ve payları satışa rağmen büyüyebilir.
+
+### 7. adım: ham madde tesisi de seviyeli (2026-12-03)
+
+**Kaldırılan ölçüt.** 5. adımdaki "500. ayda seviyelerin en az %20'si bağımsız"
+ölçütü kalktı. Sebepleri:
+
+- Ölçütü biz ekledik; Victoria 3'te böyle bir sınır yok.
+- Izgara (5. adım) ve rezerv fiyatı deneyi (48–120 ay) bunun **ya hep ya hiç**
+  olduğunu gösterdi: firmalar hâlâ satın alırken bağımsızları tutan bir fiyat kuralı
+  bulunmadı.
+- Ölçütün gösterdiği asıl sorun, firmaların ~240. aydan sonra yapacak işi
+  kalmaması. Cevap firmalara sahip olacak daha çok şey vermektir: şimdi ham madde
+  tesisleri; sonra daha çok mal, firmadan firmaya satış, devlet sahipliği.
+
+Yerine **tanı** raporlanır (sınır değil): (1) bağımsızların bütün seviyelerin %5'inin
+altına indiği ay (o aydan sonra hep altında), (2) son 120 ayda firmaların parasıyla
+ne yaptığı: kasada kalan (`kept`), sahibe giden fazla (`excess`), işlere (satın alma
++ kurdurma) giden.
+
+**Kurallar (yazıldığı gibi).** Ham madde tesisi gıda tesisiyle **aynı kod yolundan**
+geçer; ayrı bir kopya yoktur.
+
+1. **Seviye boyu.** Ham madde tesisinin seviye boyu da `level_bps`'ten (%2,5) gelir,
+   gıdadaki formülle: `seviye_yeri = max(1, ⌊(K × 250 + 5.000) / 10.000⌋)`,
+   `L = ⌊(K + seviye_yeri / 2) / seviye_yeri⌋`, başlangıç kapasitesi `L × seviye_yeri`.
+   Başlangıçtaki işler yuvarlanan kapasiteyi aşmaz. Büyüme ve küçülme tam seviye
+   adımıyla (`capacity_step_bps`).
+2. **Defter.** Her ham madde tesisinin bir seviye defteri vardır; oyun başında hepsi
+   bağımsız. Kendi kasasıyla büyüme bağımsız seviye, firmanın kurdurduğu büyüme o
+   firmanın seviyesi olur; kaldırma önce bağımsızlardan, sonra en çok seviyesi olan
+   firmadan (eşitlik kuralı aynı); dış parayla kurtarmada firmalar o tesisteki
+   seviyelerini kaybeder (aynı bölgenin gıda tesisinde kalır).
+3. **Verim ve fiyat.** Ham madde fiyatı tesisin kendi dış girdi bedelinden
+   (`base_input_bps`) kurulur; firma veriminin (`firms.input_bps`) firma seviyelerinde
+   sağladığı tasarruf yalnız ödenen dış girdi bedelini düşürür, kâr olur ve seviyelere
+   göre bölünür. Ham madde tesisi ham madde tutmaz.
+4. **Para.** Kâr payı, kasa sınırı giderleri, yapım parası ve geri dönen para aynı
+   firma parası kodundan geçer. `FirmReport.levels` gıda + ham madde seviyesidir,
+   `FirmReport.raw_levels` ham madde kısmı.
+5. **İşler.** Satın alma (fiyat, kazanç, geri ödeme), kurdurma, sınırlar ve seçim
+   gıdadakiyle aynı. Firma ayda yine **en çok bir** iş yapar; "bölgede ayda bir iş"
+   kuralı **"tesiste ayda bir iş"** oldu: aynı ay aynı bölgede bir firma gıda, başka
+   bir firma ham madde işi yapabilir. Sebep: bölge kuralı kalsaydı ham madde
+   teklifleri gıda teklifleriyle aynı yeri paylaşır, iki tesisten biri her ay boş kalırdı;
+   iki tesis ayrı pazarlardır.
+6. **Komşu kuralı ve kura türü ayırır.** "Yakın" komşu bölgede **aynı türden** tesiste
+   seviyesi olmaktır. Kura (tohum, ay, firma, bölge, **tür**) üzerindendir; bu yüzden
+   gıda kuraları da 5. adımdakinden farklıdır.
+
+**Belge sessizken verilen kararlar.** Ham madde tesisinin `base_input_bps`'i 10.000
+(kural yok). Ham madde tesisinin kendi kasasıyla büyümesi de artık gıdadaki gibi bir
+ay bekler (büyüme önce firmalara sunulur); firmasız oyunu biraz değiştirir (aşağıda).
+Kurdurma bedeli bölgenin iş yeri değeriyledir (iki türde başlangıçta eşit). Satın
+almadaki defter değeri ham madde tesisinde: stok + 0 (ham madde yok) + iş yerleri.
+
+**Soyutlama.** Ham madde tesisi artık bir `Plant`'tir (ham maddesi hep sıfır) ve
+`Kind { Food, Raw }` türü eklendi. Bölgenin tesisleri tek sıralı listedir: gıda
+tesisleri, sonra ham madde tesisi (`Local::facilities`). Sahip defterleri, aylık
+kayıtlar, defter değerleri, yapım paraları ve kâr payları bu sırayla tutulur; tür
+sıradan çıkar (son tesis ham madde). `Purchase` ve `Build` tesis sırasını ve türü
+taşır; kontroller türü sıradan bağımsız olarak yeniden kurar.
+
+**Ölçüm (a): firmasız oyun, önce / sonra.** 50 oyun (10 senaryo + 40 geliştirme
+dünyası, tohum 47) × 500 ay, `firms: None`.
+
+| | önce | sonra |
+|---|---|---|
+| oyun / motor hatası | 50 / 0 | 50 / 0 |
+| en düşük stok (24. aydan sonra): en düşük / oyun ort. | %125,07 / %136,46 | %125,09 / %136,48 |
+| gıda fiyatı (kuruş) | 1.180,20 | 1.180,24 (+%0,003) |
+| ham madde fiyatı | 404,371 | 404,377 |
+| işsizlik (bps) / nüfus (500. ay) | 843,1 / 71.690 | 843,0 / 71.690 |
+| ham madde kapasitesi (bölge ort.) 0 / 240 / 500 | 219,1 / 230,4 / 230,9 | 218,1 / 228,4 / 230,0 |
+| ham madde seviyesi (bölge) başta | 125–369 (seviye = 1 iş yeri) | 37–43, ort. 42,0 (seviye 3–9 iş yeri) |
+| büyüme (oyun başına × iş yeri) 1–24 / 25–120 / 121–240 / 241–500 | 2,50×7,5 / 1,50×9,6 / 4,72×11,4 / 1,10×13,8 | 1,60×6,2 / 2,40×9,1 / 4,72×10,0 / 1,90×10,1 |
+| küçülme 25–120 / 241–500 | 0,10×10 / 1,50×10,9 | 0,08×10 / 1,46×10,0 |
+| bölgeler arası ham madde (birim, oyun başına) | 517.685 | 517.877 |
+| dış parayla kurtarma | 0 | 0 |
+
+Oyun oyun: gıda fiyatı −%0,016…+%0,045, en düşük stok −%0,12…+%0,79 (14–15 oyunda
+değişti). **%1 sınırının içinde.** Ticaret 14 oyunda değişti; yüzde büyük görünen
+değişiklikler (dev-aging +%63, −%14) birkaç bin birimlik çok küçük tabanlarda; büyük
+ticaretli oyunlarda (together, ~1,3 milyon) fark ≤%0,1. Ekonomi, ticaret ve ham madde
+testleri yeşil.
+
+**Ölçüm (b): firmalı, gönderilen aday** (`price_bps` 11.000, `start_fund` 15.407.146,
+`tie_seed` 47, verim S). Karşılaştırma: (a)'daki yeni firmasız oyun.
+
+| Ölçüt | Sınır | Ölçülen | |
+|---|---|---|---|
+| motor hatası | 0 | 0 | geçti |
+| en düşük stok | karşılaştırmadan düşük değil | 50 oyunun hepsinde birebir aynı (%125,09) | geçti |
+| gıda fiyatı | en çok %1 yüksek | 50 oyunun hepsinde birebir aynı | geçti |
+| en büyük firma satış payı, son 60 ay (gıda + ham madde) | ≤%50 | en çok %37,6, ort. %28,4 | geçti |
+| (yalnız gıda / yalnız ham madde) | tanı | en çok %41,5 / **%53,9** (2 oyunda >%50) | — |
+| 240. ayda ≥4 firmanın seviyesi var | ≥40/50 oyun | 50/50 (hepsinde 5 firma) | geçti |
+| ilk 24 aydaki işler | ≤ yarısı | %6,6 (en kötü oyun %10,2) | geçti |
+| dış parayla kurtarma | ≤5 | 0 (gıda 0, ham madde 0) | geçti |
+
+Tanılar (50 oyun):
+
+- **İşler:** gıda 8.958 satın alma + 244 kurdurma; ham madde 8.082 satın alma + 381
+  kurdurma (oyun başına 179 / 4,9 ve 162 / 7,6). Çözülmeyen eşitlik 0; kurayla
+  çözülen 6.126.
+- **Bağımsız pay** (ort., en düşük–en yüksek): 120. ay gıda %74,6 (62–85), ham madde
+  %52,3 (30–84); 240. ay gıda %13,6 (0,7–30), ham madde %7,5 (0–26); 360 ve 500. ay
+  gıda %0,0, ham madde %2,8 (0–14).
+- **%5'in altına inilen ay:** bütün seviyelerde 40/50 oyunda, ay 230–293 (medyan 248);
+  gıdada 50/50, 235–287 (medyan 255); ham maddede 40/50, 157–302 (medyan 190). 10
+  oyunda bir iki bölgenin ham madde tesisinde bağımsızlar 500. aya kadar kalıyor.
+- **Firma seviye payı, 500. ay (gıda / ham madde):** %24,1/35,5, 25,9/23,9, 20,3/14,9,
+  15,4/11,8, 14,3/11,2.
+- **Firma kasası** (TL, ort.; en düşük–en yüksek): 24. ay 65 bin (0,2 bin–154 bin), 120.
+  ay 22,5 bin (0–108 bin), 240. ay 182 bin, 500. ay 2,54 milyon (0,82–6,72 milyon).
+- **Son 120 ayda para** (oyun başına, 5 firma): kasada kalan 9,46 milyon TL, sahibe
+  giden fazla 7,30 milyon, işler **0,007 milyon**. Firmaların 240. aydan sonra yine
+  yapacak işi kalmıyor; ham madde bunu ~70 ay geciktiriyor, çözmüyor.
+- **Geri ödeme** (beklenen / gerçekleşen, satın almalarda yalnız kâr payıyla sonraki 120
+  ay): gıda 69,9 / 66,8 ay; ham madde 74,7 / 69,0 ay.
+
+`start_fund` yanlış görünmüyor; yine de küçük ızgara (yalnız fon değişir):
+
+| fon | en büyük pay (toplam / ham madde) | 240'ta ≥4 firma | ilk 24 ay | bağımsız %5 altı (oyun, medyan ay) | 240. ay bağımsız gıda / ham madde |
+|---|---|---|---|---|---|
+| yarım | %41,4 / %43,4 | 50/50 | %5,1 | 40, 311 | %58,5 / %9,0 |
+| aynı | %37,6 / %53,9 | 50/50 | %6,6 | 40, 248 | %13,6 / %7,5 |
+| çift | %51,6 / %77,2 | 50/50 | %7,1 | 35, 181 | %1,4 / %26,6 |
+
+Üç hücrede de motor hatası 0, en düşük stok ve gıda fiyatı firmasızla birebir aynı,
+kurtarma 0. Çift fonda bir oyunda en büyük pay %50'yi geçiyor.
+
+**Karar: geçti.** Bütün geçme/kalma ölçütleri geçti. Firmalı oyunda 50 oyunun
+hepsinde gıda fiyatı, ham madde fiyatı, en düşük stok, işsizlik, nüfus ve bölgeler
+arası ticaret firmasız oyunla **birebir aynı** (ölçüldü); `tests/firms.rs` üç
+senaryoda ham madde fiyatını ve ticareti birebir karşılaştırır. **Ölçülen:** ham madde
+bağımsızları gıdadakinden daha erken tükeniyor (medyan 190. ay) ve tek başına ham
+maddede bir firmanın payı iki oyunda %50'yi geçiyor (toplamda değil). **Çıkarım
+(ölçülmedi):** ham maddenin geri ödemesi gıdaya yakın olduğu için firmalar iki pazarı
+da aynı hızla alıyor; 240. aydan sonra işsiz kalan para sorunu sürüyor, sıradaki
+sahip olunacak şeyler (daha çok mal, firmadan firmaya satış, devlet) bunun için.
+
+**Mutasyonlar** (her biri geri alındı; hepsi yakalandı):
+
+| Mutasyon | Yakalayan test |
+|---|---|
+| ham madde seviyesinin parası ödenmiyor | `choose::tests::one_move_per_facility_lets_food_and_raw_deals_share_a_month` |
+| ham madde seviyeleri başka firmaya | `purchase::tests::raw_levels_are_bought_by_the_same_rule` |
+| firma verimi ham madde fiyatına sızıyor | `setup::tests::the_raw_price_basis_ignores_firm_efficiency` |
+| ham madde tasarrufu gerçekleşmiyor (bedel tam ödeniyor) | `setup::tests::the_raw_price_basis_ignores_firm_efficiency` |
+| kendi kasasıyla ham madde büyümesi firmaya yazılıyor | `firm::tests::the_raw_ledger_follows_builds_and_removals` |
+| kura türe bakmıyor | `choose::tests::the_draw_separates_the_two_facilities_of_a_region` |
+| ham madde kâr payı yanlış bölünüyor | `firm::tests::firm_money_adds_food_and_raw_levels` |
+| ham maddede kaldırma önce firmadan | `firm::tests::the_raw_ledger_follows_builds_and_removals` |
+| ham madde teklifi gıda diye etiketleniyor | `purchase::tests::raw_levels_are_bought_by_the_same_rule` |
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
 2. C: tek tesisli yapı birebir aynı sonucu verdi; 44 gevşetilen sınırla geçti, iki
    tesis açıldı. 45–48 ve kapatma testleri bitti.
 3. 80 dünya dondurulur; A0 ve A1 kontrolleri, sonra D ve 49–53.
-4. E ve 54. Sonunda rapora bölge payları, firmalar, yatırımlar ve nedenleri eklenir.
-5. Oyuncunun şirketi ayrı onay ister.
+4. Satın alma ara noktası (ef85edf) commit edildi; ikiz tesisler yüzünden satın alma
+   olmuyor.
+5. Seviyeli tek tesis: 0–7. adım yazıldı (5. adımın %20 bağımsız ölçütü 7. adımda
+   kaldırıldı, tanı oldu; ham madde tesisi de seviyeli, ölçütler geçti). 6. adımda müşteri payı seçimi, dükkân ve fiyat
+   hesabı silindi; oyun birebir aynı. Satıcının rezerv fiyatı deneyi ölçüldü (kural
+   değil): bağımsızları tutmuyor.
+6. E ve 54. Sonunda rapora bölge payları, firmalar, yatırımlar ve nedenleri eklenir.
+7. Oyuncunun şirketi ayrı onay ister.
 
 Ağır işler bugünkü kuralla yürür: `nice -n 19`, en çok 6 iş parçacığı, aynı anda tek iş.

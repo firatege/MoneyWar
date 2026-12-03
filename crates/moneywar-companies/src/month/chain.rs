@@ -1,0 +1,161 @@
+//! Ayın mal zinciri: katman katman ticaret, satış ve üretim.
+//!
+//! İş sırası tür tablosundan çıkar (`Types::work_order`): hanelere satan türler
+//! (0. katman) ay ortasında satar, üretir ve girdilerini sipariş eder
+//! (`Office::serve_households`). Sonra her `k = 1, 2, …` katmanı için önce bu katmanın
+//! mallarının ticareti mal başına çözülür (`trade::settle`), sonra bu katmanın
+//! tesisleri o satışla üretir ve kendi girdilerini sipariş eder. Bir mal,
+//! onu kullanan bütün tesisler sipariş verdikten sonra satılır.
+//!
+//! **Zamanlama (bugünkü gıda/tarla düzeni):** satıcı ay başındaki stoğundan
+//! (ve ay başı fiyatıyla) satar; bu ayın üretimi stoğa ancak satıştan sonra
+//! girer, alıcısına en erken gelecek ay satılır. Alıcı da aldığı girdiyi
+//! gelecek ay kullanır: bu ay ay başındaki girdi stoğuyla üretir.
+
+use moneywar_society::Region;
+
+use super::{Midmonth, Office, Opening, Stage, cook, trade_sale};
+use crate::{
+    CompanyError, Kind, Route, inputs,
+    rules::TradeRules,
+    trade::{self, Buyer, Deal, Freights, RegionDeal, Stall},
+    world::try_regions,
+};
+
+const N: usize = Region::COUNT;
+
+/// Bütün bölgelerin, katman katman alım satımı.
+#[derive(Debug, Clone)]
+pub(crate) struct Traded {
+    /// Bölge başına, mal başına alım satım; ticaret sırasıyla (katman, sonra tür
+    /// numarası).
+    pub deals: [Vec<(Kind, RegionDeal)>; N],
+    /// Bütün malların gönderileri, ticaret sırasıyla.
+    pub routes: Vec<Route>,
+}
+
+/// Bütün katmanların ticareti ve satıcıların işi. `offices` ve `openings`
+/// bölge sırasıyladır; `middles`, 0. katmanın işinden sonraki bölgelerdir.
+pub(crate) fn trade(
+    offices: &[Office<'_>; N],
+    openings: &[Opening; N],
+    middles: [Midmonth; N],
+    (freights, rules): (&[Freights], Option<&TradeRules>),
+) -> Result<([Midmonth; N], Traded), CompanyError> {
+    let order = offices[0].types.work_order()?;
+    let mut middles = middles;
+    let mut deals: [Vec<(Kind, RegionDeal)>; N] = std::array::from_fn(|_| Vec::new());
+    let mut routes = Vec::new();
+    for layer in order.iter().skip(1) {
+        for good in layer {
+            let stalls = try_regions(|r| stall(&openings[r.index()], &middles[r.index()], *good))?;
+            let none = Freights::default();
+            let paths = freights.get(good.index()).unwrap_or(&none);
+            let (settled, shipped) = trade::settle(*good, &stalls, paths, rules)?;
+            for (list, deal) in deals.iter_mut().zip(settled) {
+                list.push((*good, deal));
+            }
+            routes.extend(shipped);
+        }
+        let mut each = middles.into_iter();
+        middles = try_regions(|region| {
+            let i = region.index();
+            let middle = (each.next()).ok_or(CompanyError::Inconsistent("bölge eksik"))?;
+            offices[i].work_layer(&openings[i], middle, layer, &deals[i])
+        })?;
+    }
+    Ok((middles, Traded { deals, routes }))
+}
+
+impl Office<'_> {
+    /// `kinds` türlerinin tesisleri, mallarının satışıyla üretir ve kendi
+    /// girdilerini sipariş eder. Diğer tesisler olduğu gibi kalır.
+    fn work_layer(
+        &self,
+        opening: &Opening,
+        middle: Midmonth,
+        kinds: &[Kind],
+        deals: &[(Kind, RegionDeal)],
+    ) -> Result<Midmonth, CompanyError> {
+        let Midmonth { stages, .. } = middle;
+        let stages = (opening.desks.iter().zip(stages))
+            .map(|(plant, stage)| match stage {
+                Stage::Waiting(staffing) if kinds.contains(&plant.kind) => {
+                    let deal = (deals.iter().find(|(good, _)| *good == plant.kind))
+                        .ok_or(CompanyError::Inconsistent("malın ticareti yok"))?;
+                    let sale = trade_sale(&deal.1)?;
+                    cook(plant, staffing, sale, self.rules.of(plant.kind)?).map(Stage::Buyer)
+                }
+                other => Ok(other),
+            })
+            .collect::<Result<_, CompanyError>>()?;
+        Ok(Midmonth { stages, ..middle })
+    }
+}
+
+/// Bölgenin `good` malındaki tezgâhı: üreticinin ay başı fiyatı ve stoğu,
+/// malı girdi olarak kullanan tesislerin siparişleri (tesis sırasıyla; her
+/// alıcı tesisin bölgedeki sırasını taşır). Alıcılar sipariş vermiş olmalıdır.
+/// Bölgede üretici yoksa alıcı da olamaz; tezgâh boştur.
+pub(crate) fn stall(
+    opening: &Opening,
+    middle: &Midmonth,
+    good: Kind,
+) -> Result<Stall, CompanyError> {
+    let mut sellers = opening.desks.iter().filter(|plant| plant.kind == good);
+    let (seller, None) = (sellers.next(), sellers.next()) else {
+        return Err(CompanyError::Inconsistent("bölgede bir maldan iki üretici"));
+    };
+    let mut buyers = Vec::new();
+    for (at, (plant, stage)) in opening.desks.iter().zip(&middle.stages).enumerate() {
+        let Some(i) = plant.inputs.iter().position(|input| input.good == good) else {
+            continue;
+        };
+        let Stage::Buyer(kitchen) = stage else {
+            return Err(CompanyError::Inconsistent("alıcı henüz sipariş vermedi"));
+        };
+        let bin = (kitchen.bins.get(i)).ok_or(CompanyError::Inconsistent("sipariş eksik"))?;
+        buyers.push(Buyer {
+            plant: at,
+            order: bin.order,
+            highest: inputs::highest(
+                (plant.desk.company.price, plant.desk.now.priced_outside_cost),
+                (&plant.inputs, &plant.materials),
+                i,
+            )?,
+        });
+    }
+    match seller {
+        Some(seller) => Ok(Stall {
+            price: seller.desk.company.price,
+            stock: seller.desk.company.stock,
+            buyers,
+        }),
+        None if buyers.is_empty() => Ok(Stall {
+            price: 0,
+            stock: 0,
+            buyers,
+        }),
+        None => Err(CompanyError::Inconsistent("bölgede girdinin üreticisi yok")),
+    }
+}
+
+/// Bölgenin `good` alımlarından `at` sıradaki tesisinki: tam bir tane olmalı.
+pub(crate) fn deal_of(
+    deals: &[(Kind, RegionDeal)],
+    good: Kind,
+    at: usize,
+) -> Result<&Deal, CompanyError> {
+    let mut found = (deals.iter())
+        .filter(|(g, _)| *g == good)
+        .flat_map(|(_, deal)| deal.deals.iter().filter(|d| d.plant == at));
+    match (found.next(), found.next()) {
+        (Some(deal), None) => Ok(deal),
+        _ => Err(CompanyError::Inconsistent(
+            "tesisin alımı yok ya da iki kez",
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,56 +1,42 @@
-//! Gıda şirketinin kuralları. Hepsi oyun değeridir, gerçek istatistik değildir.
+//! Şirketlerin kuralları: mallar, tesis türleri, bölgeler ve bütün tesislerin
+//! ortak davranış kuralları. Hepsi oyun değeridir, gerçek istatistik değildir.
 
 use moneywar_society::Region;
 use serde::Deserialize;
 
-use crate::{
-    CompanyError, EntryRules, PurchaseRules,
-    math::{BPS, share},
+use std::collections::BTreeMap;
+
+pub use crate::catalog::{
+    FacilityRules, FeedRules, GoodRules, GoodTrade, InputRules, Local, OrderRules, ResourceRules,
+    Shipping, StartRules,
 };
+use crate::{CompanyError, DealRules, PurchaseRules, kinds::Types, math::BPS};
 
 /// Para ve verim için üst sınır; toplum simülasyonununkiyle aynıdır.
 pub(crate) const MAX_VALUE: u64 = 1_000_000;
+/// Bölge tablosunun anahtarları, `Region::ALL` sırasıyla.
+pub(crate) const REGION_KEYS: [&str; Region::COUNT] = [
+    "marmara",
+    "ege",
+    "akdeniz",
+    "ic_anadolu",
+    "karadeniz",
+    "dogu_anadolu",
+    "guneydogu_anadolu",
+];
 const MAX_MONTHS: u32 = 120;
-/// En verimli toprak normalin 10 katıdır.
-const MAX_LAND_BPS: u32 = 10 * BPS;
-pub(crate) const MAX_PLANTS: usize = 7;
-/// Tesislerin başlangıçtaki toplam boyu, tek şirketin en çok 1,5 katıdır.
-const MAX_TOTAL_SIZE_BPS: u32 = BPS + BPS / 2;
-const MAX_POWER: u32 = 32;
-const MAX_CORE_CREW: u64 = 1_000;
-/// Firma kayması bölge sayısından küçük olmalıdır. Bölge sayısı (7) asal
-/// olduğundan bir firmanın tesisleri hep ayrı bölgelere düşer.
-const MAX_SHIFT: u32 = 6;
-const _: () = assert!(MAX_SHIFT as usize + 1 == Region::COUNT);
 /// En çok firma sayısı ve bir firmanın en çok başlangıç kasası (kuruş).
 const MAX_FIRMS: usize = 16;
 const MAX_FUND: u64 = 1_000_000_000_000_000;
-/// Satın alma fiyatı, defter değerinin en çok bu katı.
+/// Satın alma fiyatı, defter değeri payının en çok bu katı.
 const MAX_PRICE_BPS: u32 = 3 * BPS;
 
-/// Ham madde şirketinin gıda şirketinden farkı ve ham madde siparişi.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RawRules {
-    /// Bir işçinin normal toprakta bir ayda ürettiği ham madde.
-    pub output_per_worker: u64,
-    /// Üretilen ham madde başına dış girdi (kuruş).
-    pub input_cost: u64,
-    /// Üretimden sonra gıda şirketinde kalması istenen ham madde, aylık talebe
-    /// göre; farkın bir ayda ne kadarı sipariş edilir?
-    pub spare_bps: u32,
-    pub speed_bps: u32,
-}
-
-/// Tesislerin sahibi olan firmalar ve yatırım kasaları. Firma sayısı
-/// `input_bps` listesinin uzunluğudur.
+/// Tesis seviyelerinin sahibi olan firmalar ve yatırım kasaları. Firma sayısı
+/// `input_bps` listesinin uzunluğudur. Oyun başında bütün seviyeler bağımsızdır;
+/// firmaların yalnız parası vardır.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FirmRules {
-    /// Eski başlangıç: firma `i`, her bölgenin `k` numaralı tesislerinden
-    /// `(i + k × kayma) mod 7` numaralı bölgedekinin sahibidir (tam 7 firma).
-    /// `None`: ilk tesislerin hepsi bağımsızdır.
-    pub shift: Option<u32>,
     /// Her firmanın başlangıç kasası (kuruş). Kasa sınırı bunun altına inmez.
     pub start_fund: u64,
     /// Tesisin kâr payından firma kasasında kalan kısım.
@@ -59,24 +45,26 @@ pub struct FirmRules {
     pub cap_months: u32,
     /// …her ay bu kadarda biri.
     pub cap_payout_months: u32,
-    /// Firmaların verimi, firma başına bir değer: tesislerinin dış girdi bedeli
-    /// bununla çarpılır (10.000 = normal). Bağımsız sahibin devraldığı tesiste
-    /// verim kalır; firmanın satın aldığı tesis alıcının verimine geçer.
+    /// Firmaların verimi, firma başına bir değer (10.000 = normal): tesisin
+    /// gerçekten ödediği dış girdi bedeli seviye ağırlıklı ortalamayla düşer;
+    /// fiyat tesisin kendi bedelinden kurulur.
     pub input_bps: Vec<u32>,
-    /// Firmalar olmadıkları bölgelere girer mi?
-    pub entry: Option<EntryRules>,
-    /// Firmalar bağımsız tesis satın alır mı? Giriş kuralı da olmalıdır.
+    /// Firmalar seviye kurdurur (ve satın alma kuralı varsa satın alır) mı?
+    /// Yoksa firmaların hiç işi yoktur.
+    pub deals: Option<DealRules>,
+    /// Firmalar bağımsız seviye satın alır mı? İşlem kuralı da olmalıdır.
     pub purchase: Option<PurchaseRules>,
+    /// Eşitliği bozan kuranın tohumu. Yoksa eşit kalan seçimde kimse seçilmez.
+    #[serde(default)]
+    pub tie_seed: Option<u64>,
 }
 
-/// Bölgeler arası ham madde ticareti.
+/// Bölgeler arası ticaret; taşıma ücreti malın kuralındadır (`GoodRules.trade`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TradeRules {
     /// Komşu bölgeler; her komşuluk iki yönlüdür ve bir adımdır.
     pub neighbors: Vec<(Region, Region)>,
-    /// Bir birimin bir adım taşınma ücreti (kuruş).
-    pub freight: u64,
     /// Siparişin ucuz alınan kısmı, fiyat farkı yüzdesinin kaç katı (20.000 = 2)
     /// ve en çok ne kadar?
     pub gap_use_bps: u32,
@@ -85,43 +73,16 @@ pub struct TradeRules {
     pub reserve_bps: u32,
 }
 
-/// Bir bölgedeki gıda tesisleri ve müşterilerin seçimi.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MarketRules {
-    /// Her bölgede aynı tesisler kurulur.
-    pub plants: Vec<PlantRules>,
-    /// Müşteri payının her ay yeniden seçen kısmı.
-    pub choose_bps: u32,
-    /// Stoğu kendi payına yetmeyen tesiste ertesi ay ek olarak seçen kısım.
-    pub short_bps: u32,
-    /// Seçimin ağırlığı: `(en düşük fiyat / tesisin fiyatı)`'nın kuvveti.
-    pub price_power: u32,
-}
-
-/// Başlangıçtaki bir gıda tesisi.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlantRules {
-    /// Büyüklüğü, bölgenin bütün talebini karşılayan bir tesise göre.
-    pub size_bps: u32,
-    /// Başlangıçtaki müşterilerden aldığı payın ağırlığı.
-    pub customers_bps: u32,
-    /// Dış girdisinin bedeli, normale göre.
-    pub input_bps: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FoodRules {
-    /// Bir işçinin normal bir ayda ürettiği gıda.
-    pub output_per_worker: u64,
-    /// Üretilen gıda başına, ham madde dışındaki girdi (kuruş).
-    pub input_cost: u64,
-    pub raw: RawRules,
-    /// Bölgelerin toprak verimi; işçi başına tam birime yuvarlanır.
-    pub land_bps: [u32; Region::COUNT],
-    pub market: MarketRules,
+pub struct CompanyRules {
+    /// Mallar; her malı tek tesis türü üretir.
+    pub goods: Vec<GoodRules>,
+    /// Tesis türleri. Bir türün numarası bu listedeki yeridir; bölgenin
+    /// tesisleri bu sırayla tutulur.
+    pub facilities: Vec<FacilityRules>,
+    /// Bölge başına (anahtar bölgenin adı, ör. `"ic_anadolu"`) kaynakların verimi.
+    pub regions: BTreeMap<String, BTreeMap<String, ResourceRules>>,
     /// Yoksa bölgeler arası ticaret kapalıdır.
     pub trade: Option<TradeRules>,
     /// Yoksa bütün tesisler bağımsız sahiplidir.
@@ -180,22 +141,22 @@ pub struct FoodRules {
     pub busy_months: u32,
     pub idle_use_bps: u32,
     pub idle_months: u32,
-    /// Bir seferde açılan ya da kapanan iş yerleri.
+    /// Bir seferde açılan ya da kapanan seviyeler, tesisin seviyelerine göre
+    /// (en az bir seviye).
     pub capacity_step_bps: u32,
+    /// Bir seviyenin iş yeri, tesisin başlangıç kapasitesine göre. Her tesiste
+    /// başlangıçta bir kez hesaplanır ve oyun boyunca sabittir; kapasite her
+    /// zaman tam seviyedir.
+    pub level_bps: u32,
     pub build_months: u32,
     /// Yeni iş yerinin bedeli, başlangıçtaki aylık maaş olarak.
     pub place_cost_wages: u32,
-    /// Kasası bu kadroya yetmeyen şirket el değiştirir.
+    /// Kasası bu kadroya yetmeyen şirket dış parayla kurtarılır.
     pub min_crew_bps: u32,
     pub takeover_months: u32,
-    /// Her tesisi ayakta tutan çekirdek kadro (bakım, depo, yönetim). Tesisin
-    /// boyundan bağımsızdır; önce bu kadro dolar, üretimi kalan işçiler yapar.
-    pub core_crew: u64,
-    /// Kasası biten tesis, bölgede rakibi varsa kapanır mı? Yoksa el değiştirir.
-    pub closes_broke: bool,
 }
 
-impl FoodRules {
+impl CompanyRules {
     /// JSON'dan okur ve doğrular.
     pub fn from_json(json: &str) -> Result<Self, CompanyError> {
         let rules: Self = serde_json::from_str(json)?;
@@ -203,14 +164,56 @@ impl FoodRules {
         Ok(rules)
     }
 
+    /// Aynı kurallar, `id` türü `change` ile değişmiş (deneme ve testler için;
+    /// doğrulama simülasyon kurulurken). Böyle bir tür yoksa kurallar aynıdır.
+    #[must_use]
+    pub fn with_type(self, id: &str, change: impl Fn(FacilityRules) -> FacilityRules) -> Self {
+        let facilities = (self.facilities.into_iter())
+            .map(|f| if f.id == id { change(f) } else { f })
+            .collect();
+        Self { facilities, ..self }
+    }
+
+    /// Aynı kurallar, bütün türlerin çekirdek kadrosu `crew`.
+    #[must_use]
+    pub fn with_core_crew(self, crew: u64) -> Self {
+        let facilities = (self.facilities.into_iter())
+            .map(|f| FacilityRules {
+                core_crew: crew,
+                ..f
+            })
+            .collect();
+        Self { facilities, ..self }
+    }
+
+    /// Aynı kurallar, `resource` kaynağının bölge sırasıyla verimi `land`. Bölge
+    /// anahtarları gönderilen adlardır (`"ic_anadolu"` gibi).
+    #[must_use]
+    pub fn with_land(self, resource: &str, land: [u32; Region::COUNT]) -> Self {
+        let regions = (self.regions.into_iter())
+            .map(|(key, resources)| {
+                let at = REGION_KEYS.iter().position(|k| *k == key);
+                let resources = match at {
+                    Some(at) => {
+                        let mut next = resources;
+                        next.insert(
+                            resource.to_owned(),
+                            ResourceRules {
+                                yield_bps: land[at],
+                            },
+                        );
+                        next
+                    }
+                    None => resources,
+                };
+                (key, resources)
+            })
+            .collect();
+        Self { regions, ..self }
+    }
+
     pub(crate) fn validate(&self) -> Result<(), CompanyError> {
         let error = |reason| Err(CompanyError::InvalidRules(reason));
-        if !(1..=MAX_VALUE).contains(&self.output_per_worker) || self.input_cost > MAX_VALUE {
-            return error("verim 1–1.000.000, girdi en çok 1.000.000 olmalı");
-        }
-        if self.core_crew > MAX_CORE_CREW {
-            return error("çekirdek kadro en çok 1.000 kişi olmalı");
-        }
         let margins = [
             self.min_margin_bps,
             self.normal_margin_bps,
@@ -247,81 +250,33 @@ impl FoodRules {
             self.start_use_bps,
             self.busy_use_bps,
             self.capacity_step_bps,
+            self.level_bps,
             self.min_crew_bps,
         ];
         if shares.iter().any(|s| !(1..=BPS).contains(s)) {
             return error("hızlar ve oranlar 0'dan büyük, en çok %100 olmalı");
         }
-        self.validate_raw()?;
-        self.validate_market()?;
+        self.validate_types()?;
         self.validate_trade()?;
         self.validate_firms()?;
         self.validate_months()
     }
 
-    /// Bölgedeki ham madde şirketinin kuralları.
-    pub(crate) fn for_raw(&self, region: Region) -> Result<Self, CompanyError> {
-        let output = share(self.raw.output_per_worker, self.land_bps[region.index()])?;
-        if output == 0 {
-            return Err(CompanyError::InvalidRules(
-                "toprak, işçi başına en az bir birim ham madde vermeli",
-            ));
+    /// Tür tablosu kurulur (mallar, tesisler ve bölgeler `catalog`'da
+    /// doğrulanır) ve her bölgede her türün kural kopyası çıkar.
+    fn validate_types(&self) -> Result<(), CompanyError> {
+        let types = Types::new(self)?;
+        for region in Region::ALL {
+            for facility in types.all() {
+                facility.rules(self, region)?;
+            }
         }
-        Ok(Self {
-            output_per_worker: output,
-            input_cost: self.raw.input_cost,
-            // Çekirdek kadro yalnız gıda tesisindedir.
-            core_crew: 0,
-            ..self.clone()
-        })
-    }
-
-    fn validate_raw(&self) -> Result<(), CompanyError> {
-        let raw = &self.raw;
-        let is_valid = (1..=MAX_VALUE).contains(&raw.output_per_worker)
-            && raw.input_cost <= MAX_VALUE
-            && raw.spare_bps <= 12 * BPS
-            && (1..=BPS).contains(&raw.speed_bps)
-            && (self.land_bps.iter()).all(|land| (1..=MAX_LAND_BPS).contains(land));
-        for region in Region::ALL.into_iter().filter(|_| is_valid) {
-            self.for_raw(region)?;
-        }
-        if is_valid {
-            Ok(())
-        } else {
-            Err(CompanyError::InvalidRules(
-                "ham madde, sipariş ya da toprak sayıları sınırların dışında",
-            ))
-        }
-    }
-
-    fn validate_market(&self) -> Result<(), CompanyError> {
-        let market = &self.market;
-        let is_plant_valid = |plant: &PlantRules| {
-            (1..=BPS).contains(&plant.size_bps)
-                && plant.customers_bps <= BPS
-                && plant.input_bps <= 2 * BPS
-        };
-        let is_valid = (1..=MAX_PLANTS).contains(&market.plants.len())
-            && market.plants.iter().all(is_plant_valid)
-            && market.plants.iter().map(|p| p.size_bps).sum::<u32>() <= MAX_TOTAL_SIZE_BPS
-            && market.plants.iter().any(|plant| plant.customers_bps > 0)
-            && (1..=BPS).contains(&market.choose_bps)
-            && market.short_bps <= BPS - market.choose_bps
-            && market.price_power <= MAX_POWER;
-        if is_valid {
-            Ok(())
-        } else {
-            Err(CompanyError::InvalidRules(
-                "bölgede toplam boyu en çok %150 olan 1–7 tesis olmalı; tesis ya da müşteri sayıları sınırların dışında",
-            ))
-        }
+        Ok(())
     }
 
     fn validate_trade(&self) -> Result<(), CompanyError> {
         let is_valid = self.trade.as_ref().is_none_or(|trade| {
-            trade.freight <= MAX_VALUE
-                && trade.gap_use_bps <= 100 * BPS
+            trade.gap_use_bps <= 100 * BPS
                 && trade.max_cheap_bps <= BPS
                 && trade.reserve_bps <= 12 * BPS
                 && trade.neighbors.iter().all(|(a, b)| a != b)
@@ -339,34 +294,24 @@ impl FoodRules {
         let is_valid = self.firms.as_ref().is_none_or(|firms| {
             let count = firms.input_bps.len();
             (1..=MAX_FIRMS).contains(&count)
-                && firms
-                    .shift
-                    .is_none_or(|shift| (1..=MAX_SHIFT).contains(&shift) && count == Region::COUNT)
                 && firms.start_fund <= MAX_FUND
                 && firms.keep_bps <= BPS
                 && firms.cap_months <= MAX_MONTHS
                 && (1..=MAX_MONTHS).contains(&firms.cap_payout_months)
                 && (firms.input_bps.iter()).all(|input| (BPS / 2..=2 * BPS).contains(input))
-                && firms.entry.is_none_or(|entry| {
-                    (1..=BPS).contains(&entry.size_bps)
-                        && (1..=MAX_MONTHS).contains(&entry.build_months)
-                        && (1..=MAX_MONTHS).contains(&entry.forecast_months)
-                        && entry.payback_months.max(entry.bad_payback_months) <= 2 * MAX_MONTHS
-                        && entry.bad_demand_bps <= BPS
-                        && (BPS..=2 * BPS).contains(&entry.bad_place_bps)
-                        && entry.scrap_bps <= BPS
-                        && (1..=MAX_MONTHS).contains(&entry.handover_months)
-                        && entry.sale_months <= MAX_MONTHS
+                && firms.deals.is_none_or(|deals| {
+                    deals.payback_months.max(deals.bad_payback_months) <= 2 * MAX_MONTHS
+                        && deals.bad_demand_bps <= BPS
                 })
                 && firms.purchase.is_none_or(|purchase| {
-                    firms.entry.is_some() && (1..=MAX_PRICE_BPS).contains(&purchase.price_bps)
+                    firms.deals.is_some() && (1..=MAX_PRICE_BPS).contains(&purchase.price_bps)
                 })
         });
         if is_valid {
             Ok(())
         } else {
             Err(CompanyError::InvalidRules(
-                "1–16 firma; eski başlangıçta kayma 1–6 ve tam 7 firma; kalan pay en çok %100, süreler en çok 120 ay, verim %50–200 olmalı; giriş: büyüklük %0–100, yapım ve tahmin 1–120 ay, satış en çok 120 ay; satın alma giriş kuralı ister, fiyat değerin en çok 3 katı",
+                "1–16 firma; kalan pay en çok %100, süreler en çok 120 ay, verim %50–200 olmalı; geri ödeme en çok 240 ay; satın alma işlem kuralı ister, fiyat değerin en çok 3 katı",
             ))
         }
     }

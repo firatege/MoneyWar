@@ -2,55 +2,53 @@
 #![allow(dead_code, clippy::many_single_char_names)]
 
 use moneywar_companies::{
-    Company, CompanyReport, FirmRules, FoodRules, History, MarketReport, MarketRules,
-    MaterialsReport, MonthReport, Plant, PlantReport, PlantRules, RegionReport, Route, RouteKind,
-    Simulation, World,
+    Company, CompanyReport, CompanyRules, FacilityReport, FacilityRules, GoodRules, GoodTrade,
+    History, Holdings, Kind, MarketReport, MaterialsReport, MonthReport, Plant, RegionReport,
+    Route, RouteKind, Shipping, Simulation, World,
 };
 use moneywar_society::{Job, Need, Region, Scenario};
+
+pub mod guarantees;
 
 pub const STEPS: u32 = 500;
 /// Başlangıçtaki yerleşme dönemi.
 pub const SETTLED: usize = 24;
 
-pub fn rules() -> FoodRules {
-    FoodRules::from_json(include_str!("../../scenarios/food.json")).unwrap()
+pub fn rules() -> CompanyRules {
+    CompanyRules::from_json(include_str!("../../scenarios/food.json")).unwrap()
 }
 
-/// Eski başlangıçtaki (D0–D3) yedi firmanın verimi.
-pub const OLD_SPREAD: [u32; 7] = [9_100, 9_400, 9_700, 10_000, 10_300, 10_600, 10_900];
-
-/// Eski başlangıç: ilk tesisler kaymayla 7 firmanındır, firmaların başlangıç
-/// kasası yoktur ve tesis satın almazlar; verim, giriş, çekirdek kadro ve kapanış
-/// bugünkü kurallarla aynıdır. Satın almadan önceki `food.json` ile birebir aynıdır.
-pub fn old_start() -> FoodRules {
-    let rules = rules();
-    let firms = rules.firms.map(|firms| FirmRules {
-        shift: Some(1),
-        start_fund: 0,
-        input_bps: OLD_SPREAD.to_vec(),
-        purchase: None,
-        ..firms
-    });
-    FoodRules { firms, ..rules }
+/// Gönderilen kurallar (tek tesis, 5 firma, seviye satın alma ve kurdurma),
+/// çekirdek kadrosuz: kesin sayı ve simetri sınırları bununla ölçülür. Fiyat
+/// tesisin kendi bedelinden kurulduğu için firmaların seviyeleri bu sınırları
+/// değiştirmez.
+pub fn equal() -> CompanyRules {
+    rules().with_core_crew(0)
 }
 
-/// Eski başlangıçta firmaları eşit verimli, girişsiz, çekirdek kadrosuz ve
-/// kapanışsız kurallar: yalnız firmalar eşitken doğru olan (simetri, kesin sayı)
-/// sınırlar bununla ölçülür.
-pub fn equal() -> FoodRules {
-    let rules = old_start();
-    let firms = rules.firms.map(|firms| FirmRules {
-        input_bps: vec![10_000; 7],
-        entry: None,
-        ..firms
-    });
-    FoodRules {
-        firms,
-        core_crew: 0,
-        closes_broke: false,
+/// Aynı kurallar, firmasız. Firmaların eşitlik kurası bölgenin sırasına bağlıdır
+/// (`tie_seed`) ve ödenen dış girdi bedeli firmanın seviyelerine bağlıdır; bölge
+/// adlarının yer değiştirmesi ve birim girdi bedelinin kesin sayısı bununla ölçülür.
+pub fn firm_less(rules: CompanyRules) -> CompanyRules {
+    CompanyRules {
+        firms: None,
         ..rules
     }
 }
+
+/// Toplum crate'indeki bütün senaryolar.
+pub const ALL_SCENARIOS: [&str; 10] = [
+    "aging",
+    "away",
+    "baseline",
+    "craft",
+    "crisis",
+    "growing",
+    "migration",
+    "mixed",
+    "price_crisis",
+    "together",
+];
 
 pub fn scenario(name: &str) -> Scenario {
     let json = match name {
@@ -69,35 +67,93 @@ pub fn scenario(name: &str) -> Scenario {
     Scenario::from_json(json).unwrap()
 }
 
-pub fn play(s: &Scenario, rules: &FoodRules, months: u32) -> History {
+pub fn play(s: &Scenario, rules: &CompanyRules, months: u32) -> History {
     Simulation::new(s, rules).unwrap().run(months).unwrap()
 }
 
-/// Bölgedeki bütün gıda tesislerinin kayıtları; aylar 1'den sayılır.
-pub fn plants(h: &History, month: usize, region: Region) -> &[PlantReport] {
-    &h.reports()[month - 1].plants[region.index()]
+/// Gönderilen oyunun tesisleri: bir bölgenin gıda ve ham madde tesisi ile
+/// defterleri, türlerinden bulunur.
+pub trait Shipped {
+    /// Bölgenin gıda tesisi (yoksa boş liste).
+    fn food_plants(&self, region: Region) -> &[Plant];
+    fn food_plant(&self, region: Region) -> &Plant;
+    fn raw_plant(&self, region: Region) -> &Plant;
+    fn food_ledgers(&self, region: Region) -> &[Holdings];
+    fn raw_ledger(&self, region: Region) -> &Holdings;
 }
 
-/// İlk gıda tesisi. Tesisler eşitken hepsi birebir aynıdır (45. sınır).
+impl Shipped for World {
+    fn food_plants(&self, region: Region) -> &[Plant] {
+        self.facility(region, Kind::FOOD)
+            .map_or(&[], std::slice::from_ref)
+    }
+
+    fn food_plant(&self, region: Region) -> &Plant {
+        self.facility(region, Kind::FOOD).expect("gıda tesisi")
+    }
+
+    fn raw_plant(&self, region: Region) -> &Plant {
+        self.facility(region, Kind::RAW).expect("ham madde tesisi")
+    }
+
+    fn food_ledgers(&self, region: Region) -> &[Holdings] {
+        self.ledger(region, Kind::FOOD)
+            .map_or(&[], std::slice::from_ref)
+    }
+
+    fn raw_ledger(&self, region: Region) -> &Holdings {
+        self.ledger(region, Kind::RAW).expect("ham madde defteri")
+    }
+}
+
+/// Ayın kaydında bölgenin `kind` türünden tesislerinin kayıtları.
+pub fn kind_reports(report: &MonthReport, region: usize, kind: Kind) -> Vec<&FacilityReport> {
+    (report.facilities[region].iter())
+        .filter(|f| f.kind == kind)
+        .collect()
+}
+
+/// Bölgenin gıda tesisinin kayıtları (liste tek tesislidir); aylar 1'den sayılır.
+pub fn plants(h: &History, month: usize, region: Region) -> Vec<&FacilityReport> {
+    kind_reports(&h.reports()[month - 1], region.index(), Kind::FOOD)
+}
+
+/// Bölgenin gıda tesisi.
 pub fn food(h: &History, month: usize, region: Region) -> &CompanyReport {
-    &plants(h, month, region)[0].company
+    let plant: &FacilityReport = plants(h, month, region)[0];
+    &plant.company
 }
 
-/// İlk tesisin ham maddesi.
+/// Gıda tesisinin ham maddesi (tek girdisi).
 pub fn materials(h: &History, month: usize, region: Region) -> &MaterialsReport {
-    &plants(h, month, region)[0].materials
+    let plant: &FacilityReport = plants(h, month, region)[0];
+    &plant.materials[0]
 }
 
 pub fn raw(h: &History, month: usize, region: Region) -> &CompanyReport {
-    &h.reports()[month - 1].raw[region.index()]
+    let raw: &FacilityReport = kind_reports(&h.reports()[month - 1], region.index(), Kind::RAW)[0];
+    &raw.company
 }
 
 pub fn shared(h: &History, month: usize, region: Region) -> &RegionReport {
     &h.reports()[month - 1].regions[region.index()]
 }
 
+/// Bölgenin bütün mallarının dış satışı.
+pub fn exported(h: &History, month: usize, region: Region) -> u64 {
+    shared(h, month, region).exported.iter().sum()
+}
+
+/// Bölgenin gıda pazarı (tek pazar).
 pub fn market(h: &History, month: usize, region: Region) -> &MarketReport {
-    &shared(h, month, region).market
+    region_market(&h.reports()[month - 1], region.index())
+}
+
+pub fn region_market(report: &MonthReport, region: usize) -> &MarketReport {
+    let markets = &report.regions[region].markets;
+    assert_eq!(markets.len(), 1, "tek pazar");
+    assert_eq!(markets[0].good, Kind::FOOD, "gıda pazarı");
+    &markets[0]
 }
 
 /// Bölgenin ay başı stokunun gıda ihtiyacını karşılama oranı.
@@ -118,8 +174,8 @@ pub fn check_stock(name: &str, h: &History, from: usize) {
 
 /// Bölgedeki bütün şirketlere giren yeni sahip parası.
 pub fn new_money(h: &History, month: usize, region: Region) -> u64 {
-    let plants = plants(h, month, region).iter();
-    let money: u64 = plants.map(|plant| plant.company.injection).sum();
+    let plants = plants(h, month, region);
+    let money: u64 = plants.iter().map(|plant| plant.company.injection).sum();
     money + raw(h, month, region).injection
 }
 
@@ -132,122 +188,214 @@ pub fn check_no_takeover(name: &str, h: &History) {
     }
 }
 
+/// Bölge tablosunun anahtarları, `Region::ALL` sırasıyla.
+pub const REGION_KEYS: [&str; Region::COUNT] = [
+    "marmara",
+    "ege",
+    "akdeniz",
+    "ic_anadolu",
+    "karadeniz",
+    "dogu_anadolu",
+    "guneydogu_anadolu",
+];
+
+/// Tahılın bölge sırasıyla verimi.
+pub fn land(rules: &CompanyRules) -> [u32; Region::COUNT] {
+    REGION_KEYS.map(|key| rules.regions[key]["grain"].yield_bps)
+}
+
+/// Tahılın bir adım taşınma ücreti.
+pub fn freight(rules: &CompanyRules) -> u64 {
+    let grain = rules.goods.iter().find(|g| g.id == "grain").unwrap();
+    match grain.trade {
+        GoodTrade::Shipped(shipping) => shipping.freight,
+        GoodTrade::Local(_) => panic!("tahıl taşınır"),
+    }
+}
+
+/// Aynı kurallar, tahılın taşınma ücreti `value`.
+pub fn with_freight(rules: CompanyRules, value: u64) -> CompanyRules {
+    let goods = (rules.goods.into_iter())
+        .map(|g| match g.id.as_str() {
+            "grain" => GoodRules {
+                trade: GoodTrade::Shipped(Shipping { freight: value }),
+                ..g
+            },
+            _ => g,
+        })
+        .collect();
+    CompanyRules { goods, ..rules }
+}
+
+/// Gönderilen türlerin adları.
+pub const FOOD: &str = "food_plant";
+pub const FARM: &str = "farm";
+
+/// `id` türünü yerinde değiştirir (testlerin değişiklik listeleri için).
+pub fn edit(rules: &mut CompanyRules, id: &str, change: impl Fn(&mut FacilityRules)) {
+    *rules = rules.clone().with_type(id, |f| {
+        let mut f = f;
+        change(&mut f);
+        f
+    });
+}
+
+/// `id` türünün kuralı.
+pub fn facility<'a>(rules: &'a CompanyRules, id: &str) -> &'a FacilityRules {
+    rules.facilities.iter().find(|f| f.id == id).unwrap()
+}
+
 /// Ticaretsiz oyunun kuralları.
-pub fn closed() -> FoodRules {
-    FoodRules {
+pub fn closed() -> CompanyRules {
+    CompanyRules {
         trade: None,
         ..equal()
     }
 }
 
 /// Plandaki farklı toprak; ölçümden önce seçildi.
-pub fn uneven() -> FoodRules {
-    FoodRules {
-        land_bps: [9_000, 11_000, 12_000, 10_000, 10_500, 8_000, 11_500],
-        ..equal()
-    }
-}
-
-/// Her bölgede verilen tesisler; `(büyüklük, ilk müşteriler, dış girdi bedeli)`.
-pub fn with_plants(rules: FoodRules, plants: &[(u32, u32, u32)]) -> FoodRules {
-    let plants = (plants.iter())
-        .map(|&(size_bps, customers_bps, input_bps)| PlantRules {
-            size_bps,
-            customers_bps,
-            input_bps,
-        })
-        .collect();
-    let market = MarketRules {
-        plants,
-        ..rules.market
-    };
-    FoodRules { market, ..rules }
+pub fn uneven() -> CompanyRules {
+    equal().with_land(
+        "grain",
+        [9_000, 11_000, 12_000, 10_000, 10_500, 8_000, 11_500],
+    )
 }
 
 /// Bütün hesapları, kodun kendi kontrolünden bağımsız olarak yeniden kurar.
-/// Ay sonundaki tesisler, o ayın kayıtlarındaki sırayla: kapananlar yerlerinde,
-/// yeni açılanlar sonda.
-pub fn plants_after<'a>(new: &'a World, report: &'a MonthReport, region: Region) -> Vec<&'a Plant> {
-    let i = region.index();
-    let mut left = new.plants(region).iter();
-    let closed = |at: usize| (report.closed.iter()).find(|c| c.region == i && c.plant == at);
-    let played = (0..report.plants[i].len()).map(|at| match closed(at) {
-        Some(gone) => &gone.state,
-        None => left.next().expect("eksik tesis"),
-    });
-    let mut all: Vec<&Plant> = played.collect();
-    all.extend(left);
-    all
-}
-
+/// Tesisler açılmaz ve kapanmaz: her bölgenin tesisleri ay boyunca aynıdır.
 pub fn check_books(h: &History) {
+    for region in Region::ALL {
+        check_levels(&h.worlds()[0], region, "başlangıç");
+    }
     for (m, report) in h.reports().iter().enumerate() {
         let (old, new) = (&h.worlds()[m], &h.worlds()[m + 1]);
         check_total(old, new, report);
+        check_firm_money(old, new, report, m + 1);
         for region in Region::ALL {
             let i = region.index();
             let at = format!("ay {} {}", m + 1, region.name());
-            let (before, after) = (old.plants(region), plants_after(new, report, region));
-            let count = report.plants[i].len();
-            // Ay sonunda açılan tesisler listenin sonuna eklenir.
-            let opened = (report.entries.opened.iter()).filter(|e| e.region == i);
-            let opened: Vec<_> = opened.map(|e| &e.plant).collect();
-            assert!(count > 0 && count == before.len());
-            assert_eq!(after.len(), count + opened.len(), "{at}");
-            assert!(after[count..].iter().zip(&opened).all(|(a, b)| a == b));
-            for ((a, b), r) in before.iter().zip(&after).zip(&report.plants[i]) {
+            let (before, after) = (old.food_plants(region), new.food_plants(region));
+            let food = kind_reports(report, i, Kind::FOOD);
+            let count = food.len();
+            assert!(
+                count > 0 && count == before.len() && count == after.len(),
+                "{at}"
+            );
+            assert_eq!(report.facilities[i].len(), 2, "{at}: iki tesis");
+            for ((a, b), r) in before.iter().zip(after).zip(food) {
                 check_company(&a.company, &b.company, &r.company, &at);
-                let m = &r.materials;
+                let m = &r.materials[0];
                 let change = (m.opening, m.closing, m.value);
                 check_worth((&a.company, &b.company), &r.company, change, &at);
             }
-            let (a, b) = (old.raw_company(region), new.raw_company(region));
-            check_company(a, b, &report.raw[i], &at);
-            check_worth((a, b), &report.raw[i], (0, 0, 0), &at);
+            let (a, b) = (
+                &old.raw_plant(region).company,
+                &new.raw_plant(region).company,
+            );
+            let raw = &kind_reports(report, i, Kind::RAW)[0].company;
+            check_company(a, b, raw, &at);
+            check_worth((a, b), raw, (0, 0, 0), &at);
             check_materials(old, new, report, region, &at);
-            check_market(old, new, report, region, &at);
+            check_market(old, report, region, &at);
             check_pay(old, new, report, region, &at);
             check_society(report, new, region, &at);
+            check_levels(new, region, &at);
         }
     }
 }
 
-/// Gıda, dükkân, müşteri payı ve fiyat hesabı.
-fn check_market(old: &World, new: &World, report: &MonthReport, region: Region, at: &str) {
+/// Firma parası: açılış geçen ayın kasası, kapanış bu ayın kasası; açılış + kalan +
+/// dönen = kurdurma + satın alma + fazla + kapanış. Satın alma ve kurdurma parası
+/// o ayın işlerinin toplamı, sahibe giden kâr payının kalmayanı ve fazladır.
+/// Firmanın seviyesi ay başındaki defterlerden sayılır.
+fn check_firm_money(old: &World, new: &World, report: &MonthReport, month: usize) {
+    assert_eq!(report.firms.len(), new.firms().len(), "ay {month}");
+    for (id, f) in report.firms.iter().enumerate() {
+        let at = format!("ay {month} firma {id}");
+        assert_eq!(
+            (f.opening, f.closing),
+            (old.firms()[id].fund, new.firms()[id].fund),
+            "{at}"
+        );
+        assert_eq!(
+            f.opening + f.kept + f.returned,
+            f.invested + f.bought + f.excess + f.closing,
+            "{at}: para"
+        );
+        let paid: u64 = (report.purchases.iter().filter(|d| d.firm == id))
+            .map(|d| d.price)
+            .sum();
+        let cost: u64 = (report.builds.iter().filter(|d| d.firm == id))
+            .map(|d| d.cost)
+            .sum();
+        assert_eq!((f.bought, f.invested), (paid, cost), "{at}: işler");
+        let projects = report.builds.iter().filter(|d| d.firm == id).count();
+        assert_eq!(usize::try_from(f.projects).unwrap(), projects, "{at}");
+        assert_eq!(f.to_owner, f.payouts - f.kept + f.excess, "{at}: sahibe");
+    }
+}
+
+/// Bölgenin tesisleri tesis sırasıyla ve defterleri.
+pub fn facilities(world: &World, region: Region) -> Vec<(&Plant, &Holdings)> {
+    let ledgers = world.ledgers(region);
+    assert_eq!(ledgers.len(), world.facilities(region).len(), "defter");
+    world.facilities(region).iter().zip(ledgers).collect()
+}
+
+/// Ayın tesis kayıtları, `facilities` sırasıyla.
+pub fn facility_reports(report: &MonthReport, region: usize) -> Vec<&CompanyReport> {
+    report.facilities[region]
+        .iter()
+        .map(|f| &f.company)
+        .collect()
+}
+
+/// Kapasite tam seviyedir ve defterin toplamı tesisin seviye sayısıdır; ham madde
+/// tesisi de seviyelidir ve ham madde tutmaz.
+fn check_levels(world: &World, region: Region, at: &str) {
+    let raw = world.raw_plant(region);
+    assert!(raw.materials.is_empty(), "{at}");
+    for (plant, holdings) in facilities(world, region) {
+        let c = &plant.company;
+        assert!(
+            c.level_places > 0 && c.capacity % c.level_places == 0,
+            "{at}: tam seviye"
+        );
+        let levels = u64::from(holdings.total());
+        assert_eq!(
+            c.capacity,
+            levels * c.level_places,
+            "{at}: seviye × seviye yeri"
+        );
+        let project = c.project.map_or(0, |p| p.places);
+        assert_eq!(project % c.level_places, 0, "{at}: yapım tam seviye");
+    }
+}
+
+/// Gıda pazarı: bölgenin bütün satışı tek tesisindendir, haneler tesisin
+/// fiyatını öder.
+fn check_market(old: &World, report: &MonthReport, region: Region, at: &str) {
     let i = region.index();
-    let (market, plants) = (&report.regions[i].market, &report.plants[i]);
-    let stock: u64 = old.plants(region).iter().map(|p| p.company.stock).sum();
-    let given: u64 = plants.iter().map(|r| r.company.sold).sum();
-    assert_eq!(market.available, old.shop(region) + stock, "{at}: gıda");
+    let (market, plants) = (
+        region_market(report, i),
+        kind_reports(report, i, Kind::FOOD),
+    );
+    let ([plant], [r]) = (old.food_plants(region), plants.as_slice()) else {
+        panic!("{at}: bölgede tek tesis olmalı");
+    };
+    let food = &r.company;
+    assert_eq!(market.available, plant.company.stock, "{at}: gıda");
     assert_eq!(market.sold, market.demand.min(market.available), "{at}");
     assert!(market.demand <= market.needed, "{at}");
-    assert_eq!(old.shop(region) + given, market.sold + market.left, "{at}");
-    assert_eq!(new.shop(region), market.left, "{at}: dükkân");
-    assert!(market.left < plants.len() as u64, "{at}: {}", market.left);
-
-    let after = plants_after(new, report, region);
-    let before: u64 = old.plants(region).iter().map(|p| p.points).sum();
-    let points: u64 = after.iter().map(|p| p.points).sum();
-    let lost = before.checked_sub(points).expect("puan oluştu");
-    assert!(lost < plants.len() as u64, "{at}: {lost} puan");
-    let needed = u128::from(market.demand.saturating_sub(old.shop(region)));
-    for (plant, r) in after.iter().zip(plants) {
-        assert_eq!(plant.points, r.points, "{at}");
-        // Kendi payını vermeden başkasının eksiğini karşılayamaz.
-        let asked = (needed * u128::from(r.points)).div_ceil(points.into());
-        let own = asked.min(r.company.opening_stock.into());
-        assert!(own <= r.company.sold.into(), "{at}: kendi payı");
-    }
-
-    let due: u64 = plants.iter().map(|r| r.company.sales).sum();
+    let recorded = (food.needed, food.demand, food.sold);
+    assert_eq!(
+        recorded,
+        (market.needed, market.demand, market.sold),
+        "{at}"
+    );
+    assert_eq!(market.price, plant.company.price, "{at}: fiyat");
     assert_eq!(market.paid, market.sold * market.price, "{at}");
-    let change = i128::from(new.price_balance(region)) - i128::from(old.price_balance(region));
-    let paid = i128::from(market.paid) - i128::from(due);
-    assert_eq!(paid, change, "{at}: fiyat hesabı");
-    assert_eq!(market.balance, new.price_balance(region), "{at}");
-    let prices = || plants.iter().map(|r| r.company.price);
-    let range = prices().min().unwrap()..=prices().max().unwrap();
-    assert!(range.contains(&market.price), "{at}: ortalama fiyat");
+    assert_eq!(food.sales, market.paid, "{at}");
 }
 
 /// Bir şirketin stoğu, kasası, işleri ve ayırdığı maaş.
@@ -302,44 +450,37 @@ fn check_worth(
 fn check_total(old: &World, new: &World, report: &MonthReport) {
     let total = |w: &World| -> u64 {
         let local = |r: &Region| -> u64 {
-            let plants = w.plants(*r).iter().map(|p| p.materials.stock);
-            w.raw_company(*r).stock + plants.sum::<u64>()
+            let plants = w.food_plants(*r).iter().map(|p| p.materials[0].stock);
+            w.raw_plant(*r).company.stock + plants.sum::<u64>()
         };
         Region::ALL.iter().map(local).sum()
     };
-    let made: u64 = report.raw.iter().map(|r| r.produced).sum();
-    let plants = report.plants.iter().flatten();
-    let used: u64 = plants.map(|r| r.company.produced).sum();
-    // Yeni açılan tesisin ilk ham maddesi dışarıdan gelir.
-    let opened = (report.entries.opened.iter()).map(|e| e.plant.materials.stock);
-    let brought: u64 = opened.sum();
-    // Kapanan tesisin ham maddesi silinir.
-    let scrapped: u64 = (report.closed.iter())
-        .map(|c| c.state.materials.stock)
+    let all = || report.facilities.iter().flatten();
+    let made: u64 = (all().filter(|f| f.kind == Kind::RAW))
+        .map(|f| f.company.produced)
         .sum();
-    assert_eq!(
-        total(old) + made + brought,
-        total(new) + used + scrapped,
-        "bütün ham madde"
-    );
+    let used: u64 = (all().filter(|f| f.kind == Kind::FOOD))
+        .map(|f| f.company.produced)
+        .sum();
+    assert_eq!(total(old) + made, total(new) + used, "bütün ham madde");
 }
 
 /// Ham madde: her birim ve her ödeme bir üreticiye, taşıma ücreti taşımacıya
 /// gider. Dış alım ve satış, yol kayıtlarından yeniden hesaplanır.
 fn check_materials(old: &World, new: &World, report: &MonthReport, region: Region, at: &str) {
     let i = region.index();
-    let raw = &report.raw[i];
+    let raw = &kind_reports(report, i, Kind::RAW)[0].company;
     let exported: u64 = (report.routes.iter())
         .filter(|route| route.from == region)
         .map(|route| route.units)
         .sum();
-    assert_eq!(report.regions[i].exported, exported, "{at}");
+    assert_eq!(report.regions[i].exported, vec![0, exported], "{at}");
     let (mut sold, mut demand, mut imports) = (exported, exported, 0);
-    let after = plants_after(new, report, region);
-    let owners = old.plants(region).iter().zip(&after);
-    for (plant, ((a, b), r)) in owners.zip(&report.plants[i]).enumerate() {
+    let after: Vec<&Plant> = new.food_plants(region).iter().collect();
+    let owners = old.food_plants(region).iter().zip(&after);
+    for (plant, ((a, b), r)) in owners.zip(kind_reports(report, i, Kind::FOOD)).enumerate() {
         check_plant_materials(old, (a, *b), r, (&report.routes, region, plant), at);
-        let m = &r.materials;
+        let m = &r.materials[0];
         sold += m.bought - m.imported;
         demand += m.ordered - m.cheap;
         imports += m.imported;
@@ -353,14 +494,14 @@ fn check_materials(old: &World, new: &World, report: &MonthReport, region: Regio
 fn check_plant_materials(
     old: &World,
     (a, b): (&Plant, &Plant),
-    r: &PlantReport,
+    r: &FacilityReport,
     (routes, region, plant): (&[Route], Region, usize),
     at: &str,
 ) {
-    let (food, m) = (&r.company, &r.materials);
+    let (food, m) = (&r.company, &r.materials[0]);
     assert_eq!(
         (m.opening, m.closing),
-        (a.materials.stock, b.materials.stock)
+        (a.materials[0].stock, b.materials[0].stock)
     );
     assert_eq!(m.used, food.produced, "{at}: kullanım");
     assert_eq!(m.opening + m.bought, m.used + m.closing, "{at}: ham madde");
@@ -368,7 +509,7 @@ fn check_plant_materials(
     let (mut imported, mut cheap, mut goods, mut freight) = (0, 0, 0, 0);
     for route in (routes.iter()).filter(|route| route.to == region && route.plant == plant) {
         imported += route.units;
-        goods += route.units * old.raw_company(route.from).price;
+        goods += route.units * old.raw_plant(route.from).company.price;
         freight += route.units * route.freight;
         if route.kind == RouteKind::Cheap {
             cheap += route.units;
@@ -377,19 +518,18 @@ fn check_plant_materials(
     }
     assert_eq!((m.imported, m.cheap), (imported, cheap), "{at}");
     assert_eq!((m.import_cost, m.freight), (goods, freight), "{at}");
-    let local = (m.bought - imported) * old.raw_company(region).price;
+    let local = (m.bought - imported) * old.raw_plant(region).company.price;
     assert_eq!(food.purchases, local + goods + freight, "{at}: ödeme");
     let cost = match m.bought {
-        0 => a.materials.cost,
+        0 => a.materials[0].cost,
         bought => food.purchases.div_ceil(bought),
     };
-    assert_eq!((m.cost, b.materials.cost), (cost, cost), "{at}: maliyet");
+    assert_eq!((m.cost, b.materials[0].cost), (cost, cost), "{at}: maliyet");
 }
 
-/// Bölgedeki bütün şirketler: tesisler, sonra ham madde şirketi.
+/// Bölgedeki bütün şirketler, tesis sırasıyla.
 fn companies(report: &MonthReport, i: usize) -> impl Iterator<Item = &CompanyReport> {
-    let plants = report.plants[i].iter().map(|r| &r.company);
-    plants.chain([&report.raw[i]])
+    report.facilities[i].iter().map(|f| &f.company)
 }
 
 /// Ödenen ortalama maaş ile işverenlerin borcu arasındaki fark hesapta kalır.
@@ -417,7 +557,7 @@ fn check_pay(old: &World, new: &World, report: &MonthReport, region: Region, at:
 fn check_society(report: &MonthReport, new: &World, region: Region, at: &str) {
     let i = region.index();
     let r = &report.regions[i];
-    let (society, market) = (&report.society, &r.market);
+    let (society, market) = (&report.society, region_market(report, i));
     let food = &society.wellbeing[i].needs[Need::Food as usize];
     assert_eq!(food.supplied, market.available, "{at}: toplumun gıdası");
     assert_eq!(food.needed, market.needed, "{at}: ihtiyaç");
@@ -425,7 +565,7 @@ fn check_society(report: &MonthReport, new: &World, region: Region, at: &str) {
         + society.away[i].incoming[Job::General as usize];
     let staff: u64 = companies(report, i).map(|c| c.staff).sum();
     assert_eq!(staff + r.other_staff, general, "{at}: işçi");
-    let sides = report.plants[i].len() as u64 + 2;
+    let sides = kind_reports(report, i, Kind::FOOD).len() as u64 + 2;
     assert!(r.other_staff < r.other_posts + sides, "{at}: diğer işler");
     let jobs: u64 = companies(report, i).map(|c| c.jobs).sum();
     let posts = society.labor[i].posts[Job::General as usize];

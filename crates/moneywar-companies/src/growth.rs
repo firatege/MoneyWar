@@ -1,0 +1,227 @@
+//! Firmanın parasını ödeyerek bir tesisin (gıda ya da ham madde, aynı kurallarla)
+//! büyüme adımını kurdurması. Kurallar koddan önce `docs/company-rivals-plan.md`
+//! dosyasına ("Seviyeli tek tesis", çözülen soru 4) yazıldı.
+//!
+//! Tesis ay sonunda büyümek isterse (`Company::wanted`) firmalar o adımı
+//! kurdurmayı teklif eder. Seçilen firma bedelin tamamını o ay öder; yapım
+//! gelecek ay başlar ve biten seviyeler onundur. Kimse kurdurmazsa tesis gelecek
+//! ay kendi kasasıyla büyür ve yeni seviyeler bağımsızdır.
+
+use moneywar_society::Region;
+use serde::Serialize;
+
+use crate::{
+    CompanyError, Firm, FirmRules, Grant, Kind, Plant,
+    choose::{DealRules, Site},
+    firm::{Grants, Owners},
+    holdings::Holdings,
+    math::{BPS, mul, share},
+    purchase::rebuilt_gain,
+    stake,
+};
+
+/// Bir kurdurma: karar ve kaydı. Para kuruştur.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Build {
+    pub firm: usize,
+    /// Bölgenin sırası (`Region::index`), tesisin bölgedeki sırası (gıda
+    /// tesisleri, sonra ham madde tesisi) ve türü.
+    pub region: usize,
+    pub plant: usize,
+    pub kind: Kind,
+    /// Kurulacak seviyeler ve iş yerleri.
+    pub levels: u32,
+    pub places: u64,
+    /// Firmanın kasasından çıkıp tesise yapım parası olarak giden.
+    pub cost: u64,
+    /// Beklenen aylık kazanç (`stake::gain`).
+    pub gain: u64,
+    /// Yapım ayları dahil geri ödeme.
+    pub payback: u32,
+}
+
+/// Kurdurma kuralları: firma, geri ödeme sınırları ve yapım süresi.
+pub(crate) type Rules<'a> = (&'a FirmRules, &'a DealRules, u32);
+
+/// Tesis bu ay büyümek istiyor ve yapımı yok mu? İstediği iş yerleri.
+fn wanted(plant: &Plant) -> Option<u64> {
+    let c = &plant.company;
+    c.wanted
+        .filter(|_| c.project.is_none() && c.grant.is_none())
+}
+
+/// Firmanın bu tesis için teklifi; sınırları geçemezse yoktur.
+fn offer(
+    (firm, region, at, kind): (usize, usize, usize, Kind),
+    (plant, held): (&Plant, &Holdings),
+    site: &Site,
+    (firms, deals, build_months): Rules,
+) -> Result<Option<Build>, CompanyError> {
+    let Some(places) = wanted(plant) else {
+        return Ok(None);
+    };
+    let level_places = plant.company.level_places;
+    let levels = u32::try_from(places / level_places.max(1)).map_err(|_| CompanyError::Overflow)?;
+    let cost = mul(places, site.place_value)?;
+    let after = held.grown(Some(firm), levels)?;
+    let efficiency = (firms.input_bps.as_slice(), site.outside_cost(kind)?);
+    let Some(gain) = stake::gain(plant, (held, &after), firm, efficiency)? else {
+        return Ok(None);
+    };
+    let bad = share(gain, deals.bad_demand_bps)?;
+    let limits = (
+        stake::payback(cost, gain, build_months, deals.payback_months),
+        stake::payback(cost, bad, build_months, deals.bad_payback_months),
+    );
+    let (Some(payback), Some(_)) = limits else {
+        return Ok(None);
+    };
+    Ok(Some(Build {
+        firm,
+        region,
+        plant: at,
+        kind,
+        levels,
+        places,
+        cost,
+        gain,
+        payback,
+    }))
+}
+
+/// Bütün firmaların bu ayki geçerli kurdurma teklifleri (kasası bedele yetenler),
+/// bölgelerin bütün tesislerinde.
+pub(crate) fn offers(
+    (firms, owners): (&[Firm], &Owners),
+    sites: &[Site; Region::COUNT],
+    rules: Rules,
+) -> Result<Vec<Build>, CompanyError> {
+    let mut found = Vec::new();
+    for (firm, state) in firms.iter().enumerate() {
+        for region in 0..Region::COUNT {
+            let local = sites[region].local;
+            if local.facilities().count() != owners[region].len() {
+                return Err(CompanyError::Inconsistent("sahipsiz tesis"));
+            }
+            for (at, pair) in local.facilities().zip(&owners[region]).enumerate() {
+                let kind = pair.0.kind;
+                let offer = offer((firm, region, at, kind), pair, &sites[region], rules)?;
+                found.extend(offer.filter(|offer| offer.cost <= state.fund));
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Seçilen kurdurmaların yapım paraları, bölge ve tesis sırasıyla.
+pub(crate) fn grants(owners: &Owners, builds: &[Build]) -> Grants {
+    std::array::from_fn(|region| {
+        (0..owners[region].len())
+            .map(|at| {
+                (builds.iter())
+                    .find(|b| (b.region, b.plant) == (region, at))
+                    .map(|b| Grant {
+                        places: b.places,
+                        money: b.cost,
+                        firm: b.firm,
+                    })
+            })
+            .collect()
+    })
+}
+
+/// Kurdurmaları karar kodunu kullanmadan yeniden kurar: tesis büyümek istiyordu
+/// (bir büyüme adımı, tam seviye) ve yapımı yoktu; bedel o ayın iş yeri değeri ×
+/// iş yeri, kazanç ve yapım dahil geri ödeme sınırlar içinde, kasa yetiyordu;
+/// tesise geçen yapım parası tam bu bedel ve bu firmanındır.
+pub(crate) fn check(
+    owners: &Owners,
+    (sites, given): (&[Site; Region::COUNT], &Grants),
+    (firms, builds): (&[Firm], &[Build]),
+    ((firm_rules, deals, build_months), step_bps): (Rules, u32),
+    month: u32,
+) -> Result<(), CompanyError> {
+    let fair = builds.iter().all(|deal| {
+        let (Some(site), Some(held), Some(firm)) = (
+            sites.get(deal.region),
+            owners.get(deal.region).and_then(|o| o.get(deal.plant)),
+            firms.get(deal.firm),
+        ) else {
+            return false;
+        };
+        let Some(plant) = site.local.facility(deal.plant) else {
+            return false;
+        };
+        // Tür, tesisin kendi türüdür (bölgedeki yerinden değil).
+        let Ok(outside) = site.outside_cost(plant.kind) else {
+            return false;
+        };
+        let c = &plant.company;
+        let lp = c.level_places;
+        let total = u64::from(held.total());
+        let step = (total * u64::from(step_bps) / u64::from(BPS)).max(1);
+        let places = step * lp;
+        let cost = u128::from(places) * u128::from(site.place_value);
+        let firms_before: Vec<(usize, u32)> = held.holders().collect();
+        let levels = u32::try_from(step).unwrap_or(u32::MAX);
+        let mut firms_after = firms_before.clone();
+        match firms_after.iter_mut().find(|(f, _)| *f == deal.firm) {
+            Some(entry) => entry.1 += levels,
+            None => firms_after.push((deal.firm, levels)),
+        }
+        let independent = held.independent_levels();
+        let gain = rebuilt_gain(
+            plant,
+            ((&firms_before, independent), (&firms_after, independent)),
+            deal.firm,
+            (&firm_rules.input_bps, outside),
+        );
+        let Some(gain) = gain.filter(|g| *g > 0) else {
+            return false;
+        };
+        let bad = gain * i128::from(deals.bad_demand_bps) / i128::from(BPS);
+        let months = |gain: i128| {
+            u128::from(deal.cost).div_ceil(gain.unsigned_abs().max(1)) + u128::from(build_months)
+        };
+        deal.kind == plant.kind
+            && c.wanted == Some(places)
+            && c.project.is_none()
+            && c.grant.is_none()
+            && deal.places == places
+            && deal.levels == levels
+            && u128::from(deal.cost) == cost
+            && i128::from(deal.gain) == gain
+            && months(gain) == u128::from(deal.payback)
+            && months(gain) <= u128::from(deals.payback_months)
+            && bad > 0
+            && months(bad) <= u128::from(deals.bad_payback_months)
+            && deal.cost <= firm.fund
+            && given
+                .get(deal.region)
+                .and_then(|g| g.get(deal.plant))
+                .copied()
+                .flatten()
+                == Some(Grant {
+                    places,
+                    money: deal.cost,
+                    firm: deal.firm,
+                })
+    });
+    let others = (0..Region::COUNT).all(|region| {
+        (given[region].iter().enumerate()).all(|(at, grant)| {
+            grant.is_none() || builds.iter().any(|b| (b.region, b.plant) == (region, at))
+        })
+    });
+    if fair && others {
+        Ok(())
+    } else {
+        Err(CompanyError::BooksBroken {
+            region: "firmalar",
+            month,
+            book: "seviye kurdurma",
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

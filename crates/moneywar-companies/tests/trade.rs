@@ -2,19 +2,21 @@
 //! `docs/company-plan.md` dosyasına yazıldı (33–42).
 
 mod common;
+use common::Shipped;
 
 use common::{
-    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, equal, food,
-    market, new_money, plants, play, raw, scenario, shared, uneven,
+    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, equal, exported,
+    facility, firm_less, food, freight, land, market, new_money, plants, play, raw, scenario,
+    uneven, with_freight,
 };
-use moneywar_companies::{FoodRules, History, RouteKind, TradeRules};
+use moneywar_companies::{CompanyRules, FacilityRules, History, OrderRules, RouteKind, TradeRules};
 use moneywar_society::{Event, Region, Scenario, Supply};
 
 const START: u32 = 61;
 const END: u32 = 72;
 const LATE: usize = END as usize + 36;
 
-fn trade_of(rules: &FoodRules) -> TradeRules {
+fn trade_of(rules: &CompanyRules) -> TradeRules {
     rules.trade.clone().unwrap()
 }
 
@@ -29,13 +31,13 @@ fn no_harvest(region: Option<Region>) -> Scenario {
 }
 
 fn imported(h: &History, month: usize, region: Region) -> u64 {
-    let plants = plants(h, month, region).iter();
-    plants.map(|r| r.materials.imported).sum()
+    let plants = plants(h, month, region);
+    plants.iter().map(|r| r.materials[0].imported).sum()
 }
 
 fn ordered(h: &History, month: usize, region: Region) -> u64 {
-    let plants = plants(h, month, region).iter();
-    plants.map(|r| r.materials.ordered).sum()
+    let plants = plants(h, month, region);
+    plants.iter().map(|r| r.materials[0].ordered).sum()
 }
 
 fn total_trade(h: &History, month: usize) -> u64 {
@@ -44,7 +46,7 @@ fn total_trade(h: &History, month: usize) -> u64 {
 
 fn exports(h: &History, region: Region) -> u64 {
     (1..=h.reports().len())
-        .map(|m| shared(h, m, region).exported)
+        .map(|m| exported(h, m, region))
         .sum()
 }
 
@@ -58,32 +60,33 @@ fn unmet(h: &History, regions: &[Region]) -> (u64, u64) {
 }
 
 /// 33. sınır: her gönderi, ay başındaki fiyat ve stoklara göre denetlenir.
-fn check_routes(h: &History, rules: &FoodRules) {
+fn check_routes(h: &History, rules: &CompanyRules) {
     let trade = trade_of(rules);
     for (m, report) in h.reports().iter().enumerate() {
         let old = &h.worlds()[m];
         for route in &report.routes {
             let (from, to) = (route.from, route.to);
             let at = format!("ay {} {} → {}", m + 1, from.name(), to.name());
-            let landed = old.raw_company(from).price + route.freight;
-            assert_eq!(route.price, old.raw_company(from).price, "{at}");
-            assert!(route.freight >= trade.freight, "{at}");
-            assert_eq!(route.freight % trade.freight.max(1), 0, "{at}");
-            let buyer = &report.plants[to.index()][route.plant].company;
+            let landed = old.raw_plant(from).company.price + route.freight;
+            assert_eq!(route.price, old.raw_plant(from).company.price, "{at}");
+            let step = freight(rules);
+            assert!(route.freight >= step, "{at}");
+            assert_eq!(route.freight % step.max(1), 0, "{at}");
+            let buyer = &report.facilities[to.index()][route.plant].company;
             let outside = (buyer.inputs)
                 .checked_div(buyer.produced)
-                .unwrap_or(rules.input_cost);
+                .unwrap_or(facility(rules, "food_plant").outside_cost);
             match route.kind {
-                RouteKind::Cheap => assert!(landed < old.raw_company(to).price, "{at}"),
+                RouteKind::Cheap => assert!(landed < old.raw_plant(to).company.price, "{at}"),
                 RouteKind::Shortage => {
                     assert!(landed + outside <= buyer.price, "{at}");
                 }
             }
             let ordered = ordered(h, m + 1, from);
             let kept = ordered + ordered * u64::from(trade.reserve_bps) / 10_000;
-            let stock = old.raw_company(from).stock;
-            let exported = shared(h, m + 1, from).exported;
-            assert!(stock - exported >= kept, "{at}: {stock} {kept}");
+            let stock = old.raw_plant(from).company.stock;
+            let sent = exported(h, m + 1, from);
+            assert!(stock - sent >= kept, "{at}: {stock} {kept}");
         }
     }
 }
@@ -108,14 +111,7 @@ fn every_shipment_respects_price_stock_and_local_orders() {
 /// gıda fiyatının altında olsa da zararına alım yapılmaz.
 #[test]
 fn a_shortage_is_not_filled_at_a_loss() {
-    let trade = TradeRules {
-        freight: 600,
-        ..trade_of(&equal())
-    };
-    let dear = FoodRules {
-        trade: Some(trade),
-        ..equal()
-    };
+    let dear = with_freight(equal(), 600);
     let h = play(&no_harvest(Some(Region::Ege)), &dear, STEPS);
     check_routes(&h, &dear);
     assert!((1..=END as usize).all(|m| total_trade(&h, m) == 0));
@@ -131,16 +127,11 @@ fn equal_regions_do_not_trade() {
 /// 35. sınır.
 #[test]
 fn very_expensive_transport_gives_the_game_without_trade() {
+    // Firmasız: firmaların seçimi komşu listesine bakar (komşu bölgede seviye).
+    let uneven = || firm_less(uneven());
     for s in [scenario("together"), no_harvest(Some(Region::Ege))] {
-        let trade = TradeRules {
-            freight: 1_000_000,
-            ..trade_of(&uneven())
-        };
-        let expensive = FoodRules {
-            trade: Some(trade),
-            ..uneven()
-        };
-        let without = FoodRules {
+        let expensive = with_freight(uneven(), 1_000_000);
+        let without = CompanyRules {
             trade: None,
             ..uneven()
         };
@@ -152,7 +143,7 @@ fn very_expensive_transport_gives_the_game_without_trade() {
 /// Net alışın yönü kaç kez değişti?
 fn turns(h: &History, region: Region) -> usize {
     let directions: Vec<bool> = (SETTLED..=h.reports().len())
-        .map(|m| (imported(h, m, region), shared(h, m, region).exported))
+        .map(|m| (imported(h, m, region), exported(h, m, region)))
         .filter(|(bought, sold)| bought != sold)
         .map(|(bought, sold)| bought > sold)
         .collect();
@@ -280,7 +271,7 @@ fn a_long_crisis_does_not_waste_new_owners() {
         let months = || 1..=h.reports().len();
         let raws = months().filter(|m| raw(&h, *m, region).injection > 0);
         assert!(raws.count() <= 1, "{}", region.name());
-        for plant in 0..h.first().plants(region).len() {
+        for plant in 0..h.first().food_plants(region).len() {
             let money = |m: &usize| plants(&h, *m, region)[plant].company.injection;
             let foods = months().filter(|m| money(m) > 0);
             assert!(foods.count() <= 1, "{} {plant}", region.name());
@@ -328,28 +319,27 @@ fn swap(region: Region) -> Region {
 /// 40. sınır: bölgelerin verisi, toprağı ve komşuları birlikte değişir.
 #[test]
 fn region_order_does_not_change_trade() {
-    let (s, rules) = (scenario("together"), uneven());
+    // Firmasız: firmaların eşitlik kurası bölgenin sırasına bağlıdır.
+    let (s, rules) = (scenario("together"), firm_less(uneven()));
     let mut swapped = s.clone();
     swapped.regions.swap(0, 5);
-    let mut land = rules.land_bps;
+    let mut land = land(&rules);
     land.swap(0, 5);
     let trade = trade_of(&rules);
     let neighbors = (trade.neighbors.iter().rev())
         .map(|(a, b)| (swap(*b), swap(*a)))
         .collect();
-    let other = FoodRules {
-        land_bps: land,
+    let other = CompanyRules {
         trade: Some(TradeRules { neighbors, ..trade }),
-        ..rules.clone()
+        ..rules.clone().with_land("grain", land)
     };
     let (first, second) = (play(&s, &rules, 240), play(&swapped, &other, 240));
     let mut count = 0;
     for (a, b) in first.worlds().iter().zip(second.worlds()) {
         for region in Region::ALL {
             let same = swap(region);
-            assert_eq!(a.plants(region), b.plants(same));
-            assert_eq!(a.raw_company(region), b.raw_company(same));
-            assert_eq!(a.shop(region), b.shop(same));
+            assert_eq!(a.food_plants(region), b.food_plants(same));
+            assert_eq!(a.raw_plant(region).company, b.raw_plant(same).company);
         }
     }
     for (a, b) in first.reports().iter().zip(second.reports()) {
@@ -357,7 +347,7 @@ fn region_order_does_not_change_trade() {
         assert_eq!(a.routes.len(), b.routes.len());
         for region in Region::ALL {
             let (i, j) = (region.index(), swap(region).index());
-            assert_eq!(a.plants[i], b.plants[j]);
+            assert_eq!(a.facilities[i], b.facilities[j]);
             assert_eq!(a.regions[i].exported, b.regions[j].exported);
         }
     }
@@ -367,11 +357,10 @@ fn region_order_does_not_change_trade() {
 /// 42. sınır: her ayar tek başına yarıya iner ve iki katına çıkar.
 #[test]
 fn trade_does_not_depend_on_exact_numbers() {
-    type Change = fn(&mut FoodRules, u32, u32);
+    type Change = fn(&mut CompanyRules, u32, u32);
     let changes: [(&str, Change); 4] = [
         ("taşıma", |r, times, parts| {
-            let trade = r.trade.as_mut().unwrap();
-            trade.freight = trade.freight * u64::from(times) / u64::from(parts);
+            *r = with_freight(r.clone(), freight(r) * u64::from(times) / u64::from(parts));
         }),
         ("yedek", |r, times, parts| {
             let trade = r.trade.as_mut().unwrap();
@@ -383,7 +372,16 @@ fn trade_does_not_depend_on_exact_numbers() {
             trade.max_cheap_bps = trade.max_cheap_bps * times / parts;
         }),
         ("ham madde yedeği", |r, times, parts| {
-            r.raw.spare_bps = r.raw.spare_bps * times / parts;
+            *r = r.clone().with_type("food_plant", |f| {
+                let orders = f.orders.unwrap();
+                FacilityRules {
+                    orders: Some(OrderRules {
+                        spare_bps: orders.spare_bps * times / parts,
+                        ..orders
+                    }),
+                    ..f
+                }
+            });
         }),
     ];
     for (label, change) in changes {

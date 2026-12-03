@@ -22,3 +22,7 @@ proptest = "1"
 [[bin]]
 name = "company-report"
 path = "src/bin/company_report.rs"
+
+[[bin]]
+name = "company-trace"
+path = "src/bin/company_trace.rs"

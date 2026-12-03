@@ -1,0 +1,298 @@
+{
+  "games": [
+    {
+      "firm_less": "01748da55066f3c1",
+      "firms": "d4e0e3eb41dd53f8",
+      "name": "aging"
+    },
+    {
+      "firm_less": "3a27526f112c9943",
+      "firms": "fc07e66e6929f6c0",
+      "name": "away"
+    },
+    {
+      "firm_less": "2d701c31df54cd45",
+      "firms": "9c31c08f5eee3c04",
+      "name": "baseline"
+    },
+    {
+      "firm_less": "755f0ffde4c1dde1",
+      "firms": "d3a583695f1911a7",
+      "name": "craft"
+    },
+    {
+      "firm_less": "5673bd8abfce8e00",
+      "firms": "da49be042ed929d6",
+      "name": "crisis"
+    },
+    {
+      "firm_less": "fdbbeb8e2130902c",
+      "firms": "421931bae8cf167e",
+      "name": "growing"
+    },
+    {
+      "firm_less": "48699d43f2702f59",
+      "firms": "906295ba12429c6d",
+      "name": "migration"
+    },
+    {
+      "firm_less": "ab46588624770142",
+      "firms": "4b2dc224e64039e1",
+      "name": "mixed"
+    },
+    {
+      "firm_less": "a2356e25e5d7df68",
+      "firms": "0042ac8a46d74b32",
+      "name": "price_crisis"
+    },
+    {
+      "firm_less": "60c7b526d2595cc4",
+      "firms": "c27bb8cc93775dc9",
+      "name": "together"
+    },
+    {
+      "firm_less": "437e769d07c5666a",
+      "firms": "7f1c8db661500f7b",
+      "name": "dev-00-aging"
+    },
+    {
+      "firm_less": "82572acdeb144166",
+      "firms": "964811f589c8c1bf",
+      "name": "dev-01-aging"
+    },
+    {
+      "firm_less": "ee7d300397345768",
+      "firms": "83aad6694bce0a55",
+      "name": "dev-02-aging"
+    },
+    {
+      "firm_less": "e2a2094fd40526cb",
+      "firms": "9da8ea9d9379e72c",
+      "name": "dev-03-aging"
+    },
+    {
+      "firm_less": "869af6cf6a348c55",
+      "firms": "5fa7a4931ff029fe",
+      "name": "dev-04-away"
+    },
+    {
+      "firm_less": "8ffa3205b650836d",
+      "firms": "29b109f4f814d69a",
+      "name": "dev-05-away"
+    },
+    {
+      "firm_less": "8ef58558ad701a0a",
+      "firms": "d1d22cd8bc65ad65",
+      "name": "dev-06-away"
+    },
+    {
+      "firm_less": "2ec2a987b46d0220",
+      "firms": "dbabbeeba9d81ecf",
+      "name": "dev-07-away"
+    },
+    {
+      "firm_less": "f9a731ee93f4cc16",
+      "firms": "1e0ec33e0771a989",
+      "name": "dev-08-baseline"
+    },
+    {
+      "firm_less": "3c0d0ea2a950ae0b",
+      "firms": "0dee1af2101b226d",
+      "name": "dev-09-baseline"
+    },
+    {
+      "firm_less": "015ea11c4984154f",
+      "firms": "99275115092c553d",
+      "name": "dev-10-baseline"
+    },
+    {
+      "firm_less": "a5be3b412c99590f",
+      "firms": "95155bc02afa960f",
+      "name": "dev-11-baseline"
+    },
+    {
+      "firm_less": "9d613431060806cd",
+      "firms": "a89243ddba9a0572",
+      "name": "dev-12-craft"
+    },
+    {
+      "firm_less": "11939830a59674eb",
+      "firms": "22ecd58c9567a411",
+      "name": "dev-13-craft"
+    },
+    {
+      "firm_less": "05158e19b271520a",
+      "firms": "2102e9c121562bee",
+      "name": "dev-14-craft"
+    },
+    {
+      "firm_less": "afbfd49321953cca",
+      "firms": "8188043b5d53f3c5",
+      "name": "dev-15-craft"
+    },
+    {
+      "firm_less": "907f89ed186a2a31",
+      "firms": "64c07dc30b6553d3",
+      "name": "dev-16-crisis"
+    },
+    {
+      "firm_less": "bbcd581bd3841b24",
+      "firms": "15cc201ba5a8b876",
+      "name": "dev-17-crisis"
+    },
+    {
+      "firm_less": "b9d1b4a301e97c29",
+      "firms": "bb874e7c78327c10",
+      "name": "dev-18-crisis"
+    },
+    {
+      "firm_less": "5e4cba35957a38e7",
+      "firms": "134063c95a84d00a",
+      "name": "dev-19-crisis"
+    },
+    {
+      "firm_less": "43435a36b2149852",
+      "firms": "e8415a4948a67d2c",
+      "name": "dev-20-growing"
+    },
+    {
+      "firm_less": "afd66829026e258d",
+      "firms": "f35aa0aa7bb4ab09",
+      "name": "dev-21-growing"
+    },
+    {
+      "firm_less": "3cd23c481ad110bb",
+      "firms": "d071f39a94de3f4a",
+      "name": "dev-22-growing"
+    },
+    {
+      "firm_less": "790996b26aae67dd",
+      "firms": "a40d51c55c8da922",
+      "name": "dev-23-growing"
+    },
+    {
+      "firm_less": "92bb42426322e3d1",
+      "firms": "84baae99d7378ec5",
+      "name": "dev-24-migration"
+    },
+    {
+      "firm_less": "c781c8c69f27aae7",
+      "firms": "79a03d46ed641371",
+      "name": "dev-25-migration"
+    },
+    {
+      "firm_less": "b212d7c0bb0b922f",
+      "firms": "39311a716c3a4417",
+      "name": "dev-26-migration"
+    },
+    {
+      "firm_less": "b572a235a3a42aab",
+      "firms": "ed72fc494c51518e",
+      "name": "dev-27-migration"
+    },
+    {
+      "firm_less": "d1170d5fc6a7ceaf",
+      "firms": "acd07d0f1255adcd",
+      "name": "dev-28-mixed"
+    },
+    {
+      "firm_less": "16af900f26f8d5b4",
+      "firms": "696dc8af34bb7d45",
+      "name": "dev-29-mixed"
+    },
+    {
+      "firm_less": "62c4c7db9c9cbaf9",
+      "firms": "a897d58fab43370d",
+      "name": "dev-30-mixed"
+    },
+    {
+      "firm_less": "06a5a32f7dbd5219",
+      "firms": "24d7087a437f5c45",
+      "name": "dev-31-mixed"
+    },
+    {
+      "firm_less": "377ea4887c60066a",
+      "firms": "002f72228bff5be2",
+      "name": "dev-32-price_crisis"
+    },
+    {
+      "firm_less": "412d0db4e96dfc8e",
+      "firms": "abc8f8d3681e5951",
+      "name": "dev-33-price_crisis"
+    },
+    {
+      "firm_less": "23cc5fb0d7853fb3",
+      "firms": "5d4ec75dafadb535",
+      "name": "dev-34-price_crisis"
+    },
+    {
+      "firm_less": "f8fade79bf19f5fd",
+      "firms": "8653b2e8bf5230c4",
+      "name": "dev-35-price_crisis"
+    },
+    {
+      "firm_less": "26d1ff9b10d09f25",
+      "firms": "ec78ed8b4e935709",
+      "name": "dev-36-together"
+    },
+    {
+      "firm_less": "5b641c6b2183fe8d",
+      "firms": "6e9febf12779104b",
+      "name": "dev-37-together"
+    },
+    {
+      "firm_less": "cec0e1324baf0340",
+      "firms": "747593b1487332ec",
+      "name": "dev-38-together"
+    },
+    {
+      "firm_less": "b04827852173766f",
+      "firms": "5ee2dbdcdb4d936f",
+      "name": "dev-39-together"
+    }
+  ],
+  "months": 500,
+  "quick": [
+    {
+      "firms": "a7b8dfbbec589630",
+      "name": "aging"
+    },
+    {
+      "firms": "1f493db9cb3ede4f",
+      "name": "away"
+    },
+    {
+      "firms": "8fe08e1a54df0117",
+      "name": "baseline"
+    },
+    {
+      "firms": "1ebf9bcbb39731ad",
+      "name": "craft"
+    },
+    {
+      "firms": "dd62145d4ecfcd44",
+      "name": "crisis"
+    },
+    {
+      "firms": "9374f443e98d7c13",
+      "name": "growing"
+    },
+    {
+      "firms": "837c2dc56a117b30",
+      "name": "migration"
+    },
+    {
+      "firms": "4fda37f691726a9e",
+      "name": "mixed"
+    },
+    {
+      "firms": "96a2362262618ea6",
+      "name": "price_crisis"
+    },
+    {
+      "firms": "16d374ba1697942e",
+      "name": "together"
+    }
+  ],
+  "quick_months": 120
+}

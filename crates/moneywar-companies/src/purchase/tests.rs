@@ -1,384 +1,363 @@
 use super::*;
-use crate::{Grant, Materials, Project, entry::empty_company, finance::tests::rules as food_rules};
-
-const BOOK: Book = Book {
-    stock: 50,
-    material: 5,
-    place: 100,
+use crate::{
+    Company, Grant, Materials, Project, company::Local, finance::tests::ready,
+    finance::tests::rules as food_rules,
 };
 
-/// Kasa 1.000, mal 10, ham madde 20, iş yeri 30: değer 1.000 + 500 + 100 + 3.000.
-fn plant(profit: i64) -> Plant {
-    Plant {
-        company: Company {
-            cash: 1_000,
-            stock: 10,
-            capacity: 30,
-            expected_demand: 3,
-            profits: [profit; PROFIT_MONTHS],
-            by_firm: false,
-            ..empty_company()
-        },
-        materials: Materials { stock: 20, cost: 7 },
-        points: 11,
-        input_bps: 10_000,
-        base_input_bps: 10_000,
-        was_short: false,
+fn book() -> Book {
+    Book {
+        stock: 50,
+        materials: vec![5],
+        place: 100,
     }
 }
 
-fn firm_rules(input_bps: Vec<u32>) -> FirmRules {
+/// 40 seviyeli (seviye 1 iş yeri) tesis; kasa 1.001, mal 10, ham madde 20:
+/// değer 1.001 + 500 + 100 + 4.000 = 5.601. Aylık kârı `profit`, satışı 1.000.
+fn plant(profit: i64) -> Plant {
+    Plant {
+        kind: Kind::FOOD,
+        company: Company {
+            cash: 1_001,
+            stock: 10,
+            capacity: 40,
+            expected_demand: 1_000,
+            profits: [profit; PROFIT_MONTHS],
+            ..ready()
+        },
+        materials: vec![Materials { stock: 20, cost: 7 }],
+        input_bps: 10_000,
+        base_input_bps: 10_000,
+    }
+}
+
+fn firm_rules() -> FirmRules {
     FirmRules {
-        shift: None,
-        start_fund: 0,
-        input_bps,
+        input_bps: vec![9_000, 10_000],
         purchase: Some(PurchaseRules { price_bps: 10_000 }),
         ..food_rules().firms.unwrap()
     }
 }
 
-fn entry_rules() -> EntryRules {
-    food_rules().firms.unwrap().entry.unwrap()
+fn deal_rules() -> DealRules {
+    food_rules().firms.unwrap().deals.unwrap()
 }
 
+/// Zarar eden tesis: verim tasarrufuyla da kimse teklif vermez.
+fn losing() -> Plant {
+    plant(-500_000)
+}
+
+/// Zarar eden ham madde tesisi: hiçbir teklif almaz.
 fn local(plants: Vec<Plant>) -> Local {
+    let raw = Plant {
+        kind: Kind::RAW,
+        ..losing()
+    };
     Local {
-        plants,
-        raw: empty_company(),
-        shop: 0,
-        price_balance: 0,
+        facilities: plants.into_iter().chain([raw]).collect(),
         pay_balance: 0,
     }
 }
 
+/// Dış girdinin normal birim bedeli gıdada 400, ham maddede 200.
 fn site(local: &Local) -> Site<'_> {
     Site {
         local,
-        demand: 0,
-        wage: 0,
-        outside_cost: 1_000,
-        place_value: BOOK.place,
-        idle: 0,
-        sale: None,
+        outside_costs: vec![400, 200],
+        place_value: 100,
     }
 }
 
+fn offer_for(firm: usize, plant: &Plant, held: &Holdings) -> Option<Purchase> {
+    let (rules, deals) = (firm_rules(), deal_rules());
+    let buying = rules.purchase.unwrap();
+    let local = local(vec![plant.clone()]);
+    let place = (&site(&local), &book());
+    offer(
+        (firm, 2, 0, Kind::FOOD),
+        (plant, held),
+        place,
+        (&rules, &deals, &buying),
+        500,
+    )
+    .unwrap()
+}
+
+fn free() -> Holdings {
+    Holdings::independent(40).unwrap()
+}
+
+/// Fiyat, seviyelerin değerdeki payı × prim, yukarı yuvarlanır.
 #[test]
-fn the_price_is_the_book_worth_times_the_premium() {
-    assert_eq!(worth(&plant(0), &BOOK).unwrap(), 4_600);
-    // Yapımdaki iş yerleri de tesisin değerindedir.
-    let building = Plant {
-        company: Company {
-            project: Some(Project {
-                places: 5,
-                months_left: 2,
-            }),
-            ..plant(0).company
-        },
-        ..plant(0)
-    };
-    assert_eq!(worth(&building, &BOOK).unwrap(), 5_100);
-    let local = local(vec![plant(120)]);
-    let site = site(&local);
-    let firms = firm_rules(vec![10_000]);
-    let dear = PurchaseRules { price_bps: 12_500 };
-    let offer = offer(
-        (0, 2, 0),
-        &plant(120),
-        (&site, &BOOK),
-        (&firms, &entry_rules(), &dear),
+fn the_price_is_the_levels_share_of_the_worth_times_the_premium() {
+    assert_eq!(worth(&plant(0), &book()).unwrap(), 5_601);
+    // 5.601 × 2 / 40 = 280,05 → 281.
+    assert_eq!(price(5_601, (2, 40), 10_000).unwrap(), 281);
+    assert_eq!(price(5_600, (2, 40), 10_000).unwrap(), 280);
+    // × %110 = 308,055 → 309; × %125 = 350,06 → 351.
+    assert_eq!(price(5_601, (2, 40), 11_000).unwrap(), 309);
+    assert_eq!(price(5_601, (2, 40), 12_500).unwrap(), 351);
+    assert!(price(5_601, (2, 0), 10_000).is_err());
+    let deal = offer_for(1, &plant(120_000), &free()).unwrap();
+    assert_eq!(
+        (deal.levels, deal.total, deal.worth, deal.price),
+        (2, 40, 5_601, 281)
     );
-    let offer = offer.unwrap().unwrap();
-    assert_eq!((offer.worth, offer.price), (4_600, 5_750));
-    assert_eq!((offer.firm, offer.region, offer.plant), (0, 2, 0));
+    // Kazanç ⌊120.000 × 2 / 40⌋ = 6.000; geri ödeme ⌈281 / 6.000⌉ = 1.
+    assert_eq!((deal.gain, deal.payback), (6_000, 1));
 }
 
+/// Bir satın alma bir büyüme adımıdır; bağımsız seviye daha azsa o kadar.
+/// Firma seviyesi olduğu tesiste de alır.
 #[test]
-fn the_gain_is_the_average_profit_and_the_efficiency_saving() {
-    // Kâr ortalaması 120; birim dış girdi 1.000 → 900, beklenen satış 3: +300.
-    assert_eq!(gain(&plant(120), 9_000, 1_000).unwrap(), Some(420));
-    assert_eq!(gain(&plant(120), 10_000, 1_000).unwrap(), Some(120));
-    // Verimsiz alıcı için tasarruf eksidir; kazanç kalmazsa alınmaz.
-    assert_eq!(gain(&plant(120), 11_000, 1_000).unwrap(), None);
-    assert_eq!(gain(&plant(0), 10_000, 1_000).unwrap(), None);
-    let mut losses = plant(0);
-    losses.company.profits[0] = -1_200;
-    assert_eq!(gain(&losses, 9_000, 1_000).unwrap(), Some(200));
-    // Verim, tesisin kendi bedeline bir kez uygulanır: eski firmanın verimi
-    // tesiste kalmışsa aynı verimli alıcı hiçbir şey kazanmaz.
-    let kept = Plant {
-        input_bps: 9_000,
-        ..plant(120)
-    };
-    assert_eq!(gain(&kept, 9_000, 1_000).unwrap(), Some(120));
+fn a_purchase_is_one_growth_step_or_the_remaining_independents() {
+    let few = Holdings::independent(40).unwrap().transfer(0, 39).unwrap();
+    assert_eq!(
+        offer_for(1, &plant(120_000), &few).map(|d| d.levels),
+        Some(1)
+    );
+    let held = free().transfer(1, 5).unwrap();
+    let again = offer_for(1, &plant(120_000), &held).unwrap();
+    assert_eq!((again.levels, again.gain), (2, 6_000));
 }
 
+/// Kazanç 4 → 71 ay, kötü durumda 3 → 94 ay: geçer. Kazanç 3 → kötü durum 2 →
+/// 141 ay: geçmez. Kâr yoksa teklif yok.
 #[test]
 fn a_purchase_pays_back_within_both_limits_or_not_at_all() {
-    assert_eq!(months(4_600, 120, 96), Some(39));
-    assert_eq!(months(4_600, 120, 38), None);
-    assert_eq!(months(4_600, 0, 96), None);
-    let local = local(vec![plant(120)]);
-    let site = site(&local);
-    let firms = firm_rules(vec![10_000]);
-    let rules = PurchaseRules { price_bps: 10_000 };
-    let at = |entry: EntryRules| {
-        offer(
-            (0, 0, 0),
-            &plant(120),
-            (&site, &BOOK),
-            (&firms, &entry, &rules),
-        )
-        .unwrap()
-    };
-    let offer = at(entry_rules()).unwrap();
-    assert_eq!((offer.gain, offer.payback), (120, 39));
-    // Kötü durumda kazanç %90'a iner: 4.600 / 108 → 43 ay.
-    let tight = |bad| EntryRules {
-        payback_months: 39,
-        bad_payback_months: bad,
-        bad_demand_bps: 9_000,
-        ..entry_rules()
-    };
-    assert!(at(tight(43)).is_some());
-    assert!(at(tight(42)).is_none());
-    assert!(
-        at(EntryRules {
-            payback_months: 38,
-            ..entry_rules()
-        })
-        .is_none()
-    );
+    let deal = offer_for(1, &plant(80), &free()).unwrap();
+    assert_eq!((deal.gain, deal.payback), (4, 71));
+    assert_eq!(offer_for(1, &plant(60), &free()), None);
+    assert_eq!(offer_for(1, &plant(0), &free()), None);
+    assert_eq!(offer_for(1, &plant(-500), &free()), None);
 }
 
-/// Bölge 0'da bağımsız iki tesis, bölge 1'de firma 1'in tesisi ve bağımsız bir
-/// tesis; diğer bölgeler boş.
 fn market() -> ([Local; Region::COUNT], Owners) {
-    let mut locals: [Local; Region::COUNT] = std::array::from_fn(|_| local(Vec::new()));
-    let mut owners: Owners = std::array::from_fn(|_| Vec::new());
-    locals[0] = local(vec![plant(120), plant(240)]);
-    owners[0] = vec![None, None];
-    locals[1] = local(vec![plant(120), plant(120)]);
-    locals[1].plants[0].company.by_firm = true;
-    owners[1] = vec![Some(1), None];
-    (locals, owners)
+    let locals = std::array::from_fn(|_| local(vec![plant(120_000)]));
+    (locals, std::array::from_fn(|_| vec![free(), free()]))
+}
+
+fn books() -> Books {
+    std::array::from_fn(|_| vec![book(); 2])
 }
 
 fn sites(locals: &[Local; Region::COUNT]) -> [Site<'_>; Region::COUNT] {
-    std::array::from_fn(|region| site(&locals[region]))
+    std::array::from_fn(|r| site(&locals[r]))
 }
 
-const BOOKS: [Book; Region::COUNT] = [BOOK; Region::COUNT];
+fn all_offers(
+    locals: &[Local; Region::COUNT],
+    owners: &Owners,
+    funds: &[u64],
+    month: u32,
+) -> Vec<Purchase> {
+    let (rules, deals) = (firm_rules(), deal_rules());
+    let buying = rules.purchase.unwrap();
+    let firms: Vec<Firm> = funds.iter().map(|fund| Firm { fund: *fund }).collect();
+    let books = books();
+    let place = (&sites(locals), &books);
+    offers(
+        (&firms, owners),
+        place,
+        (&rules, &deals, &buying),
+        (500, month),
+    )
+    .unwrap()
+}
 
+/// İlk 12 ayda satın alma yok; yapımı ya da yapım parası süren, bağımsız
+/// seviyesi kalmamış tesis satılmaz; kasası fiyata yetmeyen almaz.
 #[test]
-fn only_independent_plants_in_new_regions_are_offered() {
+fn only_free_independent_levels_are_offered_after_the_first_year() {
     let (locals, owners) = market();
-    let sites = sites(&locals);
-    let firms = firm_rules(vec![10_000, 10_000]);
-    let (entry, buying) = (entry_rules(), firms.purchase.unwrap());
-    let rules = (&firms, &entry, &buying);
-    let rich = [Firm { fund: 1_000_000 }, Firm { fund: 1_000_000 }];
-    let found = |funds: &[Firm], building: &[Entry], month| {
-        let all = offers((funds, building), &owners, (&sites, &BOOKS), rules, month).unwrap();
-        (all.iter())
-            .map(|p| (p.firm, p.region, p.plant))
-            .collect::<Vec<_>>()
-    };
-    // Firma 1, tesisi olan bölge 1'de almaz; firmanın tesisi hiç satılık değildir.
-    assert_eq!(
-        found(&rich, &[], 12),
-        vec![(0, 0, 0), (0, 0, 1), (0, 1, 1), (1, 0, 0), (1, 0, 1)]
+    assert!(all_offers(&locals, &owners, &[1_000, 1_000], 11).is_empty());
+    assert_eq!(all_offers(&locals, &owners, &[1_000, 1_000], 12).len(), 14);
+    assert_eq!(all_offers(&locals, &owners, &[1_000, 280], 12).len(), 7);
+    let mut busy = locals.clone();
+    busy[0].facilities[0].company.project = Some(Project {
+        places: 2,
+        months_left: 3,
+        firm: None,
+    });
+    busy[1].facilities[0].company.grant = Some(Grant {
+        places: 2,
+        money: 200,
+        firm: 0,
+    });
+    let mut taken = owners.clone();
+    taken[2][0] = Holdings::independent(40)
+        .and_then(|h| h.transfer(0, 40))
+        .unwrap();
+    let left = all_offers(&busy, &taken, &[1_000, 1_000], 12);
+    assert!(left.iter().all(|d| d.region > 2), "{left:?}");
+    assert_eq!(left.len(), 8);
+}
+
+fn deal(firm: usize, region: usize) -> Purchase {
+    offer_for(firm, &plant(120_000), &free())
+        .map(|d| Purchase { region, ..d })
+        .unwrap()
+}
+
+/// Satın alınan seviyeler bağımsızdan alıcıya geçer; başka hiçbir defter değişmez.
+#[test]
+fn bought_levels_move_from_independents_to_the_buyer() {
+    let (_, owners) = market();
+    let after = apply(&owners, &[deal(1, 3)]).unwrap();
+    assert_eq!(after[3][0].levels_of(1), 2);
+    assert_eq!(after[3][0].independent_levels(), 38);
+    assert!(
+        (0..Region::COUNT)
+            .filter(|r| *r != 3)
+            .all(|r| after[r] == owners[r])
     );
-    // Kâr geçmişi dolmadan kimse almaz.
-    assert!(found(&rich, &[], 11).is_empty());
-    // Kasası fiyata yetmeyen almaz.
-    let poor = [Firm { fund: 4_599 }, Firm { fund: 4_600 }];
-    assert_eq!(found(&poor, &[], 12), vec![(1, 0, 0), (1, 0, 1)]);
-    // Yapımı süren firma almaz.
-    let building = crate::entry::tests::entry(0, 5, 40);
-    assert_eq!(found(&rich, &[building], 12).len(), 2);
-}
-
-#[test]
-fn a_plant_with_a_build_or_grant_is_not_for_sale() {
-    let project = Some(Project {
-        places: 1,
-        months_left: 1,
-    });
-    let grant = Some(Grant {
-        places: 1,
-        money: 100,
-    });
-    assert!(is_for_sale(&plant(0), None));
-    assert!(!is_for_sale(&plant(0), Some(0)));
-    let mut building = plant(0);
-    building.company.project = project;
-    assert!(!is_for_sale(&building, None));
-    let mut granted = plant(0);
-    granted.company.grant = grant;
-    assert!(!is_for_sale(&granted, None));
-}
-
-fn deal(firm: usize, region: usize, at: usize) -> Purchase {
-    let (locals, _) = market();
-    let gain = u64::try_from(locals[region].plants[at].company.profits[0]).unwrap();
-    Purchase {
-        firm,
-        region,
-        plant: at,
-        worth: 4_600,
-        price: 4_600,
-        gain,
-        payback: u32::try_from(4_600_u64.div_ceil(gain)).unwrap(),
-    }
-}
-
-#[test]
-fn a_bought_plant_joins_its_buyer_with_the_buyers_efficiency() {
-    let (locals, owners) = market();
-    let firms = firm_rules(vec![9_000, 10_000]);
-    let (after, owned) = apply(locals.clone(), &owners, &[deal(0, 0, 1)], &firms).unwrap();
-    assert_eq!(owned[0], vec![None, Some(0)]);
-    let plant = &after[0].plants[1];
-    assert!(plant.company.by_firm);
-    assert_eq!((plant.input_bps, plant.base_input_bps), (9_000, 10_000));
-    // Müşterileri, kasası, malı ve geçmişi aynı kalır.
-    assert_eq!(plant.company.cash, locals[0].plants[1].company.cash);
-    assert_eq!(plant.points, locals[0].plants[1].points);
-    assert_eq!(plant.company.profits, locals[0].plants[1].company.profits);
-    assert_eq!(after[0].plants[0], locals[0].plants[0]);
-    assert_eq!(after[1..], locals[1..]);
     let stray = Purchase {
         plant: 2,
-        ..deal(0, 0, 1)
+        ..deal(1, 3)
     };
-    assert!(apply(locals, &owners, &[stray], &firms).is_err());
+    assert!(apply(&owners, &[stray]).is_err());
 }
 
-/// Bölge 0'daki ikinci tesisin (kâr 240) doğru satın alınması.
-fn good() -> Purchase {
-    Purchase {
-        gain: 240,
-        payback: 20,
-        ..deal(0, 0, 1)
-    }
+fn checked(bought: &[Purchase], after: &Owners, funds: &[u64], month: u32) -> bool {
+    let (locals, _) = market();
+    checked_in(&locals, (bought, after), funds, month)
 }
 
-/// Satın almalar uygulandıktan sonraki dünya.
-type After = ([Local; Region::COUNT], Owners);
-
-fn applied(bought: &[Purchase]) -> After {
-    let (locals, owners) = market();
-    apply(locals, &owners, bought, &firm_rules(vec![10_000; 3])).unwrap()
-}
-
-/// Kasalar, yapımı süren ve bu ay başlayan girişler, satın almalar ve sonrası.
-fn is_checked(
-    funds: &[Firm],
-    (building, started): (&[Entry], &[Entry]),
-    bought: &[Purchase],
-    after: &After,
+fn checked_in(
+    locals: &[Local; Region::COUNT],
+    (bought, after): (&[Purchase], &Owners),
+    funds: &[u64],
+    month: u32,
 ) -> bool {
-    let (locals, owners) = market();
-    let sites = sites(&locals);
-    let firms = firm_rules(vec![10_000; 3]);
-    let (entry, buying) = (entry_rules(), firms.purchase.unwrap());
-    let before = Sides {
-        locals: &locals,
-        owners: &owners,
-    };
-    let after = Sides {
-        locals: &after.0,
-        owners: &after.1,
-    };
-    check(
-        (before, after),
-        (funds, building, started),
-        bought,
-        (&sites, &BOOKS),
-        ((&firms, &entry, &buying), 12),
-    )
-    .is_ok()
+    let owners = market().1;
+    let (rules, deals) = (firm_rules(), deal_rules());
+    let buying = rules.purchase.unwrap();
+    let firms: Vec<Firm> = funds.iter().map(|fund| Firm { fund: *fund }).collect();
+    let books = books();
+    let place = (&sites(locals), &books);
+    let all = ((&rules, &deals, &buying), 500);
+    check((&owners, after), place, (&firms, bought), all, month).is_ok()
 }
 
-fn rich() -> Vec<Firm> {
-    vec![Firm { fund: 10_000 }; 3]
-}
-
+/// Kontrol fiyatı, seviyeyi, kazancı ve defteri karar kodundan bağımsız kurar.
 #[test]
-fn the_check_rebuilds_the_price_and_the_payback() {
-    let ok = |bought: &[Purchase]| is_checked(&rich(), (&[], &[]), bought, &applied(bought));
-    assert!(ok(&[good()]));
-    assert!(ok(&[]));
-    for wrong in [
-        Purchase {
-            price: 4_599,
-            ..good()
-        },
-        Purchase {
-            worth: 4_601,
-            ..good()
-        },
-        Purchase {
-            gain: 241,
-            ..good()
-        },
-        Purchase {
-            payback: 19,
-            ..good()
-        },
-    ] {
-        assert!(!ok(&[wrong]));
-    }
-    // Kasası fiyata yetmeyen alamaz.
-    let poor = [Firm { fund: 4_599 }, Firm { fund: 0 }, Firm { fund: 0 }];
-    assert!(!is_checked(
-        &poor,
-        (&[], &[]),
-        &[good()],
-        &applied(&[good()])
+fn the_check_rebuilds_the_price_the_gain_and_the_ledger() {
+    let (_, owners) = market();
+    let good = [deal(1, 3)];
+    let after = apply(&owners, &good).unwrap();
+    assert!(checked(&good, &after, &[1_000, 1_000], 12));
+    assert!(!checked(&good, &after, &[1_000, 1_000], 11), "ilk yıl");
+    assert!(!checked(&good, &after, &[1_000, 280], 12), "kasa yetmiyor");
+    let cheap = [Purchase {
+        price: 280,
+        ..deal(1, 3)
+    }];
+    assert!(!checked(&cheap, &after, &[1_000, 1_000], 12), "fiyat");
+    let big = [Purchase {
+        levels: 3,
+        ..deal(1, 3)
+    }];
+    assert!(!checked(
+        &big,
+        &apply(&owners, &big).unwrap(),
+        &[1_000, 1_000],
+        12
     ));
+    let rich = [Purchase {
+        gain: 6_001,
+        ..deal(1, 3)
+    }];
+    assert!(!checked(&rich, &after, &[1_000, 1_000], 12), "kazanç");
+    // Seviyeler başka firmaya geçti ya da başka bir defter değişti.
+    let wrong = apply(&owners, &[deal(0, 3)]).unwrap();
+    assert!(!checked(&good, &wrong, &[1_000, 1_000], 12));
+    let mut moved = after.clone();
+    moved[4][0] = moved[4][0].transfer(0, 1).unwrap();
+    assert!(!checked(&good, &moved, &[1_000, 1_000], 12));
 }
 
+/// Yalnız ham madde tesisi kârlı pazar: gıda tesisi zararda.
+fn raw_market() -> [Local; Region::COUNT] {
+    std::array::from_fn(|_| Local {
+        facilities: vec![
+            losing(),
+            Plant {
+                kind: Kind::RAW,
+                ..plant(120_000)
+            },
+        ],
+        pay_balance: 0,
+    })
+}
+
+/// Ham madde seviyesi aynı kurallarla satılır: fiyat değerin payı, teklif
+/// tesisin sırası ve türüyle gelir, defterde yalnız ham madde tesisinin
+/// seviyeleri alıcıya geçer.
 #[test]
-fn the_check_finds_a_second_plant_a_firm_plant_or_a_busy_firm() {
-    let ok = |bought: &[Purchase], moves: (&[Entry], &[Entry])| {
-        is_checked(&rich(), moves, bought, &applied(bought))
+fn raw_levels_are_bought_by_the_same_rule() {
+    let locals = raw_market();
+    let owners = market().1;
+    let found = all_offers(&locals, &owners, &[1_000, 1_000], 12);
+    assert_eq!(found.len(), 14);
+    assert!(found.iter().all(|d| (d.plant, d.kind) == (1, Kind::RAW)));
+    let deal = (found.iter())
+        .find(|d| (d.firm, d.region) == (1, 3))
+        .unwrap()
+        .clone();
+    // Değer ve fiyat gıda tesisindeki gibi: ⌈5.601 × 2 × 1,0 / 40⌉ = 281.
+    assert_eq!((deal.levels, deal.worth, deal.price), (2, 5_601, 281));
+    let after = apply(&owners, std::slice::from_ref(&deal)).unwrap();
+    assert_eq!(after[3][1].levels_of(1), 2);
+    assert_eq!(after[3][0], owners[3][0], "gıda defteri değişmez");
+    assert!(checked_in(
+        &locals,
+        (std::slice::from_ref(&deal), &after),
+        &[1_000, 1_000],
+        12
+    ));
+    let food = Purchase {
+        kind: Kind::FOOD,
+        ..deal.clone()
     };
-    // Firmanın tesisi olan bölgede ya da firmanın tesisini alamaz.
-    assert!(!ok(&[deal(1, 1, 1)], (&[], &[])));
-    assert!(!ok(&[deal(2, 1, 0)], (&[], &[])));
-    // Yapımı süren ya da bu ay giren firma almaz; bölgede ayda tek iş olur.
-    let elsewhere = crate::entry::tests::entry(0, 5, 40);
-    let rival = crate::entry::tests::entry(2, 0, 40);
-    assert!(!ok(&[good()], (std::slice::from_ref(&elsewhere), &[])));
-    assert!(!ok(&[good()], (&[], std::slice::from_ref(&elsewhere))));
-    assert!(!ok(&[good()], (&[], std::slice::from_ref(&rival))));
-    // Aynı firma ya da aynı bölge iki kez.
-    assert!(!ok(&[good(), deal(0, 1, 1)], (&[], &[])));
-    assert!(!ok(&[good(), deal(2, 0, 0)], (&[], &[])));
-    // Ayrı firmalar ayrı bölgelerde aynı ay alabilir.
-    assert!(ok(&[good(), deal(2, 1, 1)], (&[], &[])));
+    assert!(
+        !checked_in(&locals, (&[food], &after), &[1_000, 1_000], 12),
+        "yanlış tür"
+    );
+    let cheap = Purchase {
+        price: 280,
+        ..deal.clone()
+    };
+    assert!(
+        !checked_in(&locals, (&[cheap], &after), &[1_000, 1_000], 12),
+        "fiyat"
+    );
+    let wrong = apply(
+        &owners,
+        &[Purchase {
+            firm: 0,
+            ..deal.clone()
+        }],
+    )
+    .unwrap();
+    assert!(
+        !checked_in(&locals, (&[deal], &wrong), &[1_000, 1_000], 12),
+        "başka firmaya geçti"
+    );
 }
 
+/// Ham madde tesisinde verim tasarrufu ham maddenin kendi dış girdi bedeliyle
+/// hesaplanır (200): verimi %90 olan firmanın 40 seviyeden 2'si ile karışık bedel
+/// 9.950, birim 200 → 199, ayda 1.000 birim: 1.000 kuruş kâr. Kazanç
+/// ⌊121.000 × 2 / 40⌋ = 6.050 (gıdanın bedeli 400 olsaydı 6.100).
 #[test]
-fn the_check_finds_a_wrong_hand_over() {
-    let ok = |after: &After| is_checked(&rich(), (&[], &[]), &[good()], after);
-    let right = applied(&[good()]);
-    assert!(ok(&right));
-    // Alıcının verimi uygulanmadı, sahibi yazılmadı ya da başka bir şey değişti.
-    let mut slack = right.clone();
-    slack.0[0].plants[1].input_bps = 9_999;
-    assert!(!ok(&slack));
-    let mut ownerless = right.clone();
-    ownerless.1[0][1] = None;
-    assert!(!ok(&ownerless));
-    let mut touched = right.clone();
-    touched.0[0].plants[1].company.cash += 1;
-    assert!(!ok(&touched));
-    let mut other = right;
-    other.0[0].plants[0].company.by_firm = true;
-    assert!(!ok(&other));
-    // Hiç devredilmedi.
-    assert!(!ok(&market()));
+fn the_raw_saving_uses_the_raw_input_cost() {
+    let locals = raw_market();
+    let found = all_offers(&locals, &market().1, &[1_000, 1_000], 12);
+    let gain = |firm: usize| {
+        (found.iter())
+            .find(|d| d.firm == firm && d.region == 0)
+            .map(|d| d.gain)
+    };
+    assert_eq!((gain(0), gain(1)), (Some(6_050), Some(6_000)));
 }

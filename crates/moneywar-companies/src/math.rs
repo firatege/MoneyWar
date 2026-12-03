@@ -21,15 +21,6 @@ pub(crate) fn ratio(value: u64, part: u64, whole: u64) -> Result<u64, CompanyErr
         .ok_or(CompanyError::Overflow)
 }
 
-/// `value × part / whole`, yukarı yuvarlanır. `whole` sıfırsa hata döner.
-pub(crate) fn ratio_up(value: u64, part: u64, whole: u64) -> Result<u64, CompanyError> {
-    let exact = u128::from(value) * u128::from(part);
-    match whole {
-        0 => Err(CompanyError::Overflow),
-        _ => u64::try_from(exact.div_ceil(whole.into())).map_err(|_| CompanyError::Overflow),
-    }
-}
-
 pub(crate) fn share(value: u64, bps: u32) -> Result<u64, CompanyError> {
     ratio(value, u64::from(bps), u64::from(BPS))
 }
@@ -84,8 +75,6 @@ mod tests {
         assert!(mul(u64::MAX, 2).is_err());
         assert!(ratio(u64::MAX, 2, 1).is_err());
         assert!(ratio(1, 1, 0).is_err());
-        assert!(ratio_up(1, 1, 0).is_err());
-        assert!(ratio_up(u64::MAX, 2, 1).is_err());
     }
 
     proptest! {

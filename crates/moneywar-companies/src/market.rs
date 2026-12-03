@@ -1,9 +1,11 @@
 //! Satış, üretim, fiyat ve beklentiler.
 
 use crate::{
-    Company, CompanyError, FoodRules,
+    Company, CompanyError, CompanyRules, Materials,
     company::{core_cost, fill_rate, normal_price, unit_cost},
-    math::{BPS, add, approach, mul, ratio, share, step_size},
+    kinds::Input,
+    kinds::TypeRules,
+    math::{BPS, add, approach, mul, portions, ratio, share, step_size},
     plan::{restock, target_output},
     setup::Conditions,
 };
@@ -40,7 +42,7 @@ pub(crate) fn produce(
     left: u64,
     cash: u64,
     materials: u64,
-    rules: &FoodRules,
+    rules: &TypeRules,
 ) -> Result<Output, CompanyError> {
     let target = target_output(company.expected_demand, i128::from(left), rules)?;
     let full = mul(
@@ -58,7 +60,50 @@ pub(crate) fn produce(
     })
 }
 
-/// Gıda şirketinin ham madde siparişi ve harcayabileceği para.
+/// Girdilerin yettiği çıktı: girdi başına `stok × 10.000 / miktar`ın en küçüğü
+/// (sabit oranlı üretim; yerine geçme yok). Girdisiz türde sınır yoktur.
+/// Tek birimlik tek girdide stoğun kendisidir.
+pub(crate) fn allowed(inputs: &[Input], materials: &[Materials]) -> Result<u64, CompanyError> {
+    if inputs.len() != materials.len() {
+        return Err(CompanyError::Inconsistent("girdi sayısı farklı"));
+    }
+    (inputs.iter().zip(materials)).try_fold(u64::MAX, |least, (input, m)| {
+        Ok(least.min(input.allows(m.stock)?))
+    })
+}
+
+/// Girdinin bir ayda harcadığı: `made` çıktı için gereken (yukarı yuvarlanır).
+/// `made` girdilerin yettiğini aşmadığı için stoktan büyük olamaz.
+pub(crate) fn used(input: Input, made: u64, stock: u64) -> Result<u64, CompanyError> {
+    let used = input.scale(made)?;
+    if used > stock {
+        return Err(CompanyError::Inconsistent("girdi stoğu üretime yetmiyor"));
+    }
+    Ok(used)
+}
+
+/// Girdilere sipariş parası: sipariş değeriyle (`birim × yerel fiyat`) orantılı,
+/// aşağı yuvarlanır; sıraya bağlı değildir. Değerlerin hepsi sıfırsa eşit
+/// bölünür. Tek girdide bütün para ona gider.
+pub(crate) fn budgets(
+    budget: u64,
+    units: &[u64],
+    prices: &[u64],
+) -> Result<Vec<u64>, CompanyError> {
+    if units.len() != prices.len() {
+        return Err(CompanyError::Inconsistent("girdi sayısı farklı"));
+    }
+    let weights = (units.iter().zip(prices))
+        .map(|(units, price)| mul(*units, *price))
+        .collect::<Result<Vec<_>, _>>()?;
+    if weights.iter().any(|w| *w > 0) {
+        return portions(budget, &weights);
+    }
+    let count = u64::try_from(units.len()).map_err(|_| CompanyError::Overflow)?;
+    Ok(vec![budget.checked_div(count).unwrap_or(0); units.len()])
+}
+
+/// Bir tesisin bir girdisinin siparişi ve harcayabileceği para.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Order {
     pub units: u64,
@@ -77,9 +122,9 @@ pub(crate) fn order(
     expected: u64,
     left: u64,
     budget: u64,
-    rules: &FoodRules,
+    rules: &TypeRules,
 ) -> Result<Order, CompanyError> {
-    let raw = &rules.raw;
+    let raw = &rules.orders;
     Ok(Order {
         units: restock(expected, i128::from(left), raw.spare_bps, raw.speed_bps)?,
         budget,
@@ -110,7 +155,7 @@ pub(crate) fn learn(
     company: &Company,
     now: &Conditions,
     demand: u64,
-    rules: &FoodRules,
+    rules: &TypeRules,
 ) -> Result<Outlook, CompanyError> {
     let speed = rules.learning_bps;
     let seen = now.harvest_bps.max(MIN_YIELD_BPS);
@@ -136,7 +181,7 @@ pub(crate) fn next_price(
     outlook: &Outlook,
     left: u64,
     month: u32,
-    rules: &FoodRules,
+    rules: &CompanyRules,
 ) -> Result<u64, CompanyError> {
     let cost = outlook.unit_cost;
     let full = u64::from(BPS);
@@ -171,7 +216,7 @@ pub(crate) fn next_price(
 pub(crate) fn restart_price(
     price: u64,
     outlook: &Outlook,
-    rules: &FoodRules,
+    rules: &CompanyRules,
 ) -> Result<u64, CompanyError> {
     Ok(price.min(normal_price(outlook.unit_cost, rules)?))
 }
@@ -179,6 +224,7 @@ pub(crate) fn restart_price(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Kind;
     use crate::company::{PROFIT_MONTHS, Streaks};
 
     /// Ham maddesi depoda olan tesis yalnız dış girdiyi öder; parası da yalnız
@@ -190,6 +236,7 @@ mod tests {
             other_wage: 9_500,
             input_cost: 730,
             outside_cost: 328,
+            priced_outside_cost: 328,
             harvest_bps: 10_000,
             has_materials: true,
             material_price: 402,
@@ -201,6 +248,7 @@ mod tests {
             jobs: 100,
             staff: 100,
             capacity: 120,
+            level_places: 1,
             project: None,
             price: 1_163,
             expected_demand: 2_800,
@@ -212,7 +260,7 @@ mod tests {
             move_carry: 0,
             staff_part: 0,
             last_takeover: None,
-            by_firm: false,
+            wanted: None,
             grant: None,
         };
         let made = |cash| {
@@ -238,10 +286,10 @@ mod tests {
     }
 
     /// Bu testlerin sayıları çekirdek kadrosuz tesise göredir.
-    fn rules() -> FoodRules {
-        FoodRules {
+    fn rules() -> TypeRules {
+        TypeRules {
             core_crew: 0,
-            ..FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap()
+            ..TypeRules::shipped(Kind::FOOD)
         }
     }
 

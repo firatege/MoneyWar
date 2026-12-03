@@ -1,29 +1,31 @@
-//! Firmanın çalışan bağımsız tesisi satın alması. Kurallar koddan önce
-//! `docs/company-rivals-plan.md` dosyasına ("Bağımsız tesisler ve tesis satın
-//! alan firmalar") yazıldı.
+//! Firmanın bağımsız seviye satın alması, gıda ya da ham madde tesisinden (aynı
+//! kurallarla). Kurallar koddan önce `docs/company-rivals-plan.md` dosyasına
+//! ("Seviyeli tek tesis") yazıldı.
 //!
-//! Fiyat tesisin defter değeri × primdir; bağımsız sahip bu fiyata her zaman
-//! satar ve para oyundan çıkar. Firmanın beklediği aylık kazanç, tesisin son 12
-//! aylık kâr ortalaması ile alıcının veriminden gelen girdi tasarrufudur. Geri
-//! ödeme girişin sınırlarını geçmelidir. Hangi işin (giriş ya da satın alma)
-//! seçileceğine `entry::decide` karar verir.
+//! Firma bir tesisin bağımsız sahiplerinden bir büyüme adımı kadar seviye
+//! (`level_step(L)`, bağımsız seviye daha azsa o kadar) satın alabilir; seviyesi
+//! olduğu tesiste de. Fiyat `⌈değer × k × prim / (L × 10.000)⌉`'dir, bağımsız
+//! sahip bu fiyata her zaman satar ve para oyundan çıkar. Hangi işin seçileceğine
+//! `choose::decide` karar verir.
 
 use moneywar_society::Region;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Company, CompanyError, Entry, EntryRules, Firm, FirmRules, Plant,
-    company::{Local, PROFIT_MONTHS},
-    entry::Site,
-    firm::{self, Owners},
+    CompanyError, Firm, FirmRules, Kind, Plant,
+    choose::{DealRules, Site},
+    company::PROFIT_MONTHS,
+    firm::Owners,
+    holdings::{Holdings, level_step},
     math::{BPS, add, mul, share},
+    stake,
 };
 
 /// Satın alma kuralları.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PurchaseRules {
-    /// Fiyat, tesisin defter değerine göre (10.000 = değeri kadar).
+    /// Fiyat, seviyelerin defter değerindeki payına göre (10.000 = payı kadar).
     pub price_bps: u32,
 }
 
@@ -31,92 +33,103 @@ pub struct PurchaseRules {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Purchase {
     pub firm: usize,
-    /// Bölgenin sırası (`Region::index`).
+    /// Bölgenin sırası (`Region::index`), tesisin bölgedeki sırası (gıda
+    /// tesisleri, sonra ham madde tesisi) ve türü.
     pub region: usize,
-    /// Tesisin bölgedeki sırası: ay sonunda, açılan tesisler eklendikten sonra.
     pub plant: usize,
+    pub kind: Kind,
+    /// Satın alınan seviyeler ve tesisin o andaki bütün seviyeleri.
+    pub levels: u32,
+    pub total: u32,
     /// Tesisin defter değeri.
     pub worth: u64,
-    /// Firmanın kasasından çıkıp eski sahibine giden: oyundan çıkar.
+    /// Firmanın kasasından çıkıp bağımsız sahiplere giden: oyundan çıkar.
     pub price: u64,
-    /// Beklenen aylık kazanç: kâr ortalaması ve verim kazancı.
+    /// Beklenen aylık kazanç (`stake::gain`).
     pub gain: u64,
     /// Fiyatın kaç aylık kazançla döndüğü.
     pub payback: u32,
 }
 
-/// Defter değerinin, bölgenin hesaplarında kullanılan birim değerleri.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Defter değerinin, tesisin hesaplarında kullanılan birim değerleri.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Book {
     pub stock: u64,
-    pub material: u64,
+    /// Girdi başına bir birimin değeri, türün girdi sırasıyla (`Plant.materials`).
+    pub materials: Vec<u64>,
     pub place: u64,
 }
 
-/// Satın almanın kuralları: firma, giriş (sınırlar) ve satın alma.
-pub(crate) type Rules<'a> = (&'a FirmRules, &'a EntryRules, &'a PurchaseRules);
+impl Book {
+    /// Tesisin girdi stoklarının değeri: `Σ stok_i × değer_i`.
+    fn materials(&self, plant: &Plant) -> Result<u64, CompanyError> {
+        if plant.materials.len() != self.materials.len() {
+            return Err(CompanyError::Inconsistent("defterin girdi sayısı farklı"));
+        }
+        (plant.materials.iter().zip(&self.materials))
+            .try_fold(0, |sum, (m, value)| add(sum, mul(m.stock, *value)?))
+    }
+}
+
+/// Bölge başına, tesis sırasıyla (`Owners` gibi) birim değerler.
+pub(crate) type Books = [Vec<Book>; Region::COUNT];
+
+/// İşlemlerin kuralları: firma, geri ödeme sınırları ve satın alma.
+pub(crate) type Rules<'a> = (&'a FirmRules, &'a DealRules, &'a PurchaseRules);
 
 /// Tesisin defter değeri: kasa, mal, ham madde ve (yapımdakiler dahil) iş yerleri.
 pub(crate) fn worth(plant: &Plant, book: &Book) -> Result<u64, CompanyError> {
     let company = &plant.company;
-    let goods = add(
-        mul(company.stock, book.stock)?,
-        mul(plant.materials.stock, book.material)?,
-    )?;
+    let goods = add(mul(company.stock, book.stock)?, book.materials(plant)?)?;
     let places = mul(company.planned_capacity()?, book.place)?;
     add(add(company.cash, goods)?, places)
 }
 
-/// Verimi `efficiency` olan firmanın bu tesisten beklediği aylık kazanç:
-/// son 12 ayın kâr ortalaması + (bugünkü − alıcının verimiyle) birim dış girdi
-/// bedeli × beklenen aylık satış. Sıfır ya da eksiyse yoktur.
-pub(crate) fn gain(
-    plant: &Plant,
-    efficiency: u32,
-    outside_cost: u64,
-) -> Result<Option<u64>, CompanyError> {
-    let year: i128 = plant.company.profits.iter().map(|p| i128::from(*p)).sum();
-    let months = i128::try_from(PROFIT_MONTHS).map_err(|_| CompanyError::Overflow)?;
-    let now = share(outside_cost, plant.input_bps)?;
-    let input_bps = u32::try_from(share(u64::from(plant.base_input_bps), efficiency)?)
-        .map_err(|_| CompanyError::Overflow)?;
-    let then = share(outside_cost, input_bps)?;
-    let saving = (i128::from(now) - i128::from(then)) * i128::from(plant.company.expected_demand);
-    let gain = year / months + saving;
-    Ok(u64::try_from(gain).ok().filter(|gain| *gain > 0))
+/// `k` seviyenin fiyatı: `⌈değer × k × prim / (L × 10.000)⌉` (u128, yukarı).
+pub(crate) fn price(
+    worth: u64,
+    (k, total): (u32, u32),
+    price_bps: u32,
+) -> Result<u64, CompanyError> {
+    let top = u128::from(worth) * u128::from(k) * u128::from(price_bps);
+    let bottom = u128::from(total) * u128::from(BPS);
+    match bottom {
+        0 => Err(CompanyError::Inconsistent("seviyesiz tesis")),
+        _ => u64::try_from(top.div_ceil(bottom)).map_err(|_| CompanyError::Overflow),
+    }
 }
 
-/// Fiyatın kaç ayda döndüğü (yukarı yuvarlanır); sınırı aşıyorsa yoktur.
-fn months(price: u64, gain: u64, limit: u32) -> Option<u32> {
-    (gain > 0)
-        .then(|| price.div_ceil(gain))
-        .and_then(|months| u32::try_from(months).ok())
-        .filter(|months| *months <= limit)
-}
-
-/// Satılabilir mi? Bağımsızdır; yapımı ya da firma payı sürmez.
-fn is_for_sale(plant: &Plant, owner: Option<usize>) -> bool {
-    owner.is_none() && plant.company.project.is_none() && plant.company.grant.is_none()
+/// Satılabilir mi? Bağımsız seviyesi var; yapımı ya da ödenmiş yapım parası yok.
+fn is_for_sale(plant: &Plant, held: &Holdings) -> bool {
+    held.independent_levels() > 0
+        && plant.company.project.is_none()
+        && plant.company.grant.is_none()
 }
 
 /// Firmanın bu tesis için teklifi; sınırları geçemezse yoktur.
 fn offer(
-    (firm, region, at): (usize, usize, usize),
-    plant: &Plant,
+    (firm, region, at, kind): (usize, usize, usize, Kind),
+    (plant, held): (&Plant, &Holdings),
     (site, book): (&Site, &Book),
-    (firms, entry, rules): Rules,
+    (firms, deals, rules): Rules,
+    step_bps: u32,
 ) -> Result<Option<Purchase>, CompanyError> {
-    let efficiency = (firms.input_bps.get(firm).copied())
-        .ok_or(CompanyError::Inconsistent("verimi olmayan firma"))?;
+    let total = held.total();
+    let step = level_step(u64::from(total), step_bps)?;
+    let levels = u32::try_from(step)
+        .map_err(|_| CompanyError::Overflow)?
+        .min(held.independent_levels());
     let worth = worth(plant, book)?;
-    let price = share(worth, rules.price_bps)?;
-    let Some(gain) = gain(plant, efficiency, site.outside_cost)? else {
+    let price = price(worth, (levels, total), rules.price_bps)?;
+    let after = held.transfer(firm, levels)?;
+    let efficiency = (firms.input_bps.as_slice(), site.outside_cost(kind)?);
+    let Some(gain) = stake::gain(plant, (held, &after), firm, efficiency)? else {
         return Ok(None);
     };
-    let bad = share(gain, entry.bad_demand_bps)?;
+    let bad = share(gain, deals.bad_demand_bps)?;
     let limits = (
-        months(price, gain, entry.payback_months),
-        months(price, bad, entry.bad_payback_months),
+        stake::payback(price, gain, 0, deals.payback_months),
+        stake::payback(price, bad, 0, deals.bad_payback_months),
     );
     let (Some(payback), Some(_)) = limits else {
         return Ok(None);
@@ -125,6 +138,9 @@ fn offer(
         firm,
         region,
         plant: at,
+        kind,
+        levels,
+        total,
         worth,
         price,
         gain,
@@ -132,35 +148,38 @@ fn offer(
     }))
 }
 
-/// Bütün firmaların bu ayki geçerli satın alma teklifleri. Yapımı süren firma
-/// almaz; firma tesisi olan bölgede almaz; kasası fiyata yetmeli. İlk 12 ayda
-/// kâr geçmişi dolmadığı için kimse almaz.
+/// Oyunun ilk 12 ayında kâr geçmişi dolmadığı için satın alma yoktur.
+fn is_early(month: u32) -> bool {
+    usize::try_from(month).is_ok_and(|month| month < PROFIT_MONTHS)
+}
+
+/// Bütün firmaların bu ayki geçerli satın alma teklifleri (kasası fiyata yetenler),
+/// bölgelerin bütün tesislerinde.
 pub(crate) fn offers(
-    (firms, building): (&[Firm], &[Entry]),
-    owners: &Owners,
-    (sites, books): (&[Site; Region::COUNT], &[Book; Region::COUNT]),
+    (firms, owners): (&[Firm], &Owners),
+    (sites, books): (&[Site; Region::COUNT], &Books),
     rules: Rules,
-    month: u32,
+    (step_bps, month): (u32, u32),
 ) -> Result<Vec<Purchase>, CompanyError> {
-    if usize::try_from(month).is_ok_and(|month| month < PROFIT_MONTHS) {
+    if is_early(month) {
         return Ok(Vec::new());
     }
     let mut found = Vec::new();
     for (firm, state) in firms.iter().enumerate() {
-        if building.iter().any(|entry| entry.firm == firm) {
-            continue;
-        }
-        for region in (0..Region::COUNT).filter(|r| !owners[*r].contains(&Some(firm))) {
-            let plants = &sites[region].local.plants;
-            if plants.len() != owners[region].len() {
+        for region in 0..Region::COUNT {
+            let local = sites[region].local;
+            let count = local.facilities().count();
+            if count != owners[region].len() || count != books[region].len() {
                 return Err(CompanyError::Inconsistent("sahipsiz tesis"));
             }
-            for (at, (plant, owner)) in plants.iter().zip(&owners[region]).enumerate() {
-                if !is_for_sale(plant, *owner) {
+            let each = local.facilities().zip(&owners[region]).zip(&books[region]);
+            for (at, (pair, book)) in each.enumerate() {
+                let kind = pair.0.kind;
+                if !is_for_sale(pair.0, pair.1) {
                     continue;
                 }
-                let place = (&sites[region], &books[region]);
-                let offer = offer((firm, region, at), plant, place, rules)?;
+                let place = (&sites[region], book);
+                let offer = offer((firm, region, at, kind), pair, place, rules, step_bps)?;
                 found.extend(offer.filter(|offer| offer.price <= state.fund));
             }
         }
@@ -168,87 +187,108 @@ pub(crate) fn offers(
     Ok(found)
 }
 
-/// Satın alınan tesisler alıcının olur; sahip listesi ve verim birlikte değişir.
-pub(crate) fn apply(
-    locals: [Local; Region::COUNT],
-    owners: &Owners,
-    bought: &[Purchase],
-    rules: &FirmRules,
-) -> Result<([Local; Region::COUNT], Owners), CompanyError> {
-    let mut owners = owners.clone();
-    let mut changed = Vec::with_capacity(Region::COUNT);
-    for (region, local) in locals.into_iter().enumerate() {
-        let mut plants = Vec::with_capacity(local.plants.len());
-        for (at, plant) in local.plants.into_iter().enumerate() {
-            let buyer = (bought.iter()).find(|p| (p.region, p.plant) == (region, at));
-            plants.push(match buyer {
-                Some(purchase) => {
-                    let owner = (owners[region].get_mut(at))
-                        .ok_or(CompanyError::Inconsistent("sahipsiz tesis"))?;
-                    *owner = Some(purchase.firm);
-                    firm::owned_by(&plant, Some(purchase.firm), Some(rules))?
-                }
-                None => plant,
-            });
-        }
-        changed.push(Local { plants, ..local });
-    }
+/// Satın alınan seviyeler bağımsız sahiplerden alıcıya geçer.
+pub(crate) fn apply(owners: &Owners, bought: &[Purchase]) -> Result<Owners, CompanyError> {
     let stray = bought
         .iter()
-        .any(|p| (changed.get(p.region)).is_none_or(|local: &Local| p.plant >= local.plants.len()));
+        .any(|p| (owners.get(p.region)).is_none_or(|plants| p.plant >= plants.len()));
     if stray {
-        return Err(CompanyError::Inconsistent("olmayan tesis satın alındı"));
+        return Err(CompanyError::Inconsistent("olmayan tesisten satın alındı"));
     }
-    let locals = (changed.try_into()).map_err(|_| CompanyError::Inconsistent("bölge sayısı"))?;
-    Ok((locals, owners))
+    crate::world::try_regions(|region| {
+        let r = region.index();
+        (owners[r].iter().enumerate())
+            .map(
+                |(at, held)| match (bought.iter()).find(|p| (p.region, p.plant) == (r, at)) {
+                    Some(deal) => held.transfer(deal.firm, deal.levels),
+                    None => Ok(held.clone()),
+                },
+            )
+            .collect()
+    })
 }
 
-/// Satın almanın yeniden kurulması için ay sonundaki durum.
-pub(crate) struct Sides<'a> {
-    pub locals: &'a [Local; Region::COUNT],
-    pub owners: &'a Owners,
+/// Bir defterin bağımsız gösterimi: `(firma, seviye)` listesi ve bağımsız seviye.
+pub(crate) type Ledger<'a> = (&'a [(usize, u32)], u32);
+
+/// İşlemden önce ve sonra firmaların kazancı, `stake` kullanılmadan:
+/// `⌊P' × k' / L'⌋ − ⌊P × k / L⌋`, `P = ort. kâr − T(önce) + T(sonra)`, `T`
+/// tasarruf.
+pub(crate) fn rebuilt_gain(
+    plant: &Plant,
+    ((before, independent_before), (after, independent_after)): (Ledger, Ledger),
+    firm: usize,
+    (efficiency, outside_cost): (&[u32], u64),
+) -> Option<i128> {
+    let full = i128::from(BPS);
+    let saving = |firms: &[(usize, u32)], independent: u32| -> Option<i128> {
+        let levels: i128 =
+            firms.iter().map(|(_, k)| i128::from(*k)).sum::<i128>() + i128::from(independent);
+        let mut weight = i128::from(independent) * full;
+        for (f, k) in firms {
+            weight += i128::from(*k) * i128::from(*efficiency.get(*f)?);
+        }
+        let base = i128::from(plant.base_input_bps);
+        let blended = (base * weight + levels * full - 1) / (levels * full);
+        let unit = |bps: i128| i128::from(outside_cost) * bps / full;
+        Some((unit(base) - unit(blended)) * i128::from(plant.company.expected_demand))
+    };
+    let average = plant
+        .company
+        .profits
+        .iter()
+        .map(|p| i128::from(*p))
+        .sum::<i128>()
+        / 12;
+    let now = saving(before, independent_before)?;
+    let then = saving(after, independent_after)?;
+    let part = |profit: i128, firms: &[(usize, u32)], independent: u32| {
+        let total: i128 =
+            firms.iter().map(|(_, k)| i128::from(*k)).sum::<i128>() + i128::from(independent);
+        let k = firms
+            .iter()
+            .find(|(f, _)| *f == firm)
+            .map_or(0, |(_, k)| i128::from(*k));
+        (profit * k).div_euclid(total)
+    };
+    let gain = part(average - now + then, after, independent_after)
+        - part(average, before, independent_before);
+    Some(gain)
 }
 
-/// Satın almaları karar kodunu kullanmadan yeniden kurar: tesis bağımsızdı ve
-/// yapımsızdı; firmanın o bölgede tesisi ve hiç yapımı yoktu, bu ay başka işi
-/// yok; bölgede ayda tek yeni iş var; fiyat = değer × prim, kazanç ve geri ödeme
-/// sınırlar içinde, kasa yetiyordu; tesis artık alıcınındır, verimi alıcınınkidir
-/// ve başka hiçbir şeyi değişmedi. Paranın kasadan çıkışını `entry::check` sınar.
+/// Satın almaları karar kodunu kullanmadan yeniden kurar: tesisin bağımsız
+/// seviyesi vardı, yapımı ve ödenmiş yapım parası yoktu, ilk 12 ay geçti; seviye
+/// sayısı bir büyüme adımı (bağımsız daha azsa o kadar), fiyat, kazanç ve geri
+/// ödeme sınırlar içinde, kasa yetiyordu; defterde yalnız satın alınan seviyeler
+/// bağımsızdan alıcıya geçti, başka hiçbir defter değişmedi.
 pub(crate) fn check(
-    (before, after): (Sides, Sides),
-    (firms, building, started): (&[Firm], &[Entry], &[Entry]),
-    bought: &[Purchase],
-    (sites, books): (&[Site; Region::COUNT], &[Book; Region::COUNT]),
-    (rules, month): (Rules, u32),
+    (before, after): (&Owners, &Owners),
+    (sites, books): (&[Site; Region::COUNT], &Books),
+    (firms, bought): (&[Firm], &[Purchase]),
+    (rules, step_bps): (Rules, u32),
+    month: u32,
 ) -> Result<(), CompanyError> {
-    let early = usize::try_from(month).is_ok_and(|month| month < PROFIT_MONTHS);
-    let deals = bought.iter().enumerate().all(|(at, deal)| {
-        let alone = !(bought[at + 1..].iter())
-            .any(|other| other.firm == deal.firm || other.region == deal.region)
-            && !(started.iter()).any(|e| e.firm == deal.firm || e.region == deal.region);
-        let free = !building.iter().any(|entry| entry.firm == deal.firm);
-        alone && free && !early && is_fair(deal, &before, firms, (sites, books), rules)
-    });
-    let others = (0..Region::COUNT).all(|region| {
-        let (old, new) = (&before.locals[region].plants, &after.locals[region].plants);
-        let (was, now) = (&before.owners[region], &after.owners[region]);
-        old.len() == new.len()
-            && was.len() == now.len()
-            && (0..old.len()).all(|at| {
-                let deal = (bought.iter()).find(|d| (d.region, d.plant) == (region, at));
-                match deal {
-                    None => old[at] == new[at] && was[at] == now[at],
-                    Some(deal) => is_handed_over(deal, (&old[at], &new[at]), now[at], rules.0),
+    let fair = (bought.is_empty() || !is_early(month))
+        && bought
+            .iter()
+            .all(|deal| is_fair(deal, before, (sites, books), firms, (rules, step_bps)));
+    let ledgers = (0..Region::COUNT).all(|region| {
+        let (was, now) = (&before[region], &after[region]);
+        was.len() == now.len()
+            && (was.iter().zip(now).enumerate()).all(|(at, (was, now))| {
+                match (bought.iter()).find(|d| (d.region, d.plant) == (region, at)) {
+                    None => was == now,
+                    Some(deal) => is_handed_over(deal, was, now),
                 }
             })
     });
-    if deals && others {
+    if fair && ledgers {
         Ok(())
     } else {
         Err(CompanyError::BooksBroken {
             region: "firmalar",
             month,
-            book: "tesis satın alma",
+            book: "seviye satın alma",
         })
     }
 }
@@ -256,76 +296,94 @@ pub(crate) fn check(
 /// Teklif, eski durumdan bağımsız olarak yeniden hesaplanır.
 fn is_fair(
     deal: &Purchase,
-    before: &Sides,
+    before: &Owners,
+    (sites, books): (&[Site; Region::COUNT], &Books),
     firms: &[Firm],
-    (sites, books): (&[Site; Region::COUNT], &[Book; Region::COUNT]),
-    (firm_rules, entry, rules): Rules,
+    ((firm_rules, deals, rules), step_bps): (Rules, u32),
 ) -> bool {
-    let (Some(local), Some(owners), Some(site), Some(book)) = (
-        before.locals.get(deal.region),
-        before.owners.get(deal.region),
+    let (Some(site), Some(books), Some(owners), Some(firm)) = (
         sites.get(deal.region),
         books.get(deal.region),
+        before.get(deal.region),
+        firms.get(deal.firm),
     ) else {
         return false;
     };
-    let (Some(plant), Some(None), Some(firm), Some(efficiency)) = (
-        local.plants.get(deal.plant),
+    let (Some(plant), Some(held), Some(book)) = (
+        site.local.facility(deal.plant),
         owners.get(deal.plant),
-        firms.get(deal.firm),
-        firm_rules.input_bps.get(deal.firm),
+        books.get(deal.plant),
     ) else {
+        return false;
+    };
+    // Tür, tesisin kendi türüdür (bölgedeki yerinden değil).
+    let Ok(outside) = site.outside_cost(plant.kind) else {
         return false;
     };
     let c = &plant.company;
     let wide = u128::from;
+    let total = held.total();
+    let step = (u64::from(total) * u64::from(step_bps) / u64::from(BPS)).max(1);
+    let levels = u32::try_from(step)
+        .unwrap_or(u32::MAX)
+        .min(held.independent_levels());
     let places = wide(c.capacity) + c.project.map_or(0, |p| wide(p.places));
     let worth = wide(c.cash)
         + wide(c.stock) * wide(book.stock)
-        + wide(plant.materials.stock) * wide(book.material)
+        + (plant.materials.iter().zip(&book.materials))
+            .map(|(m, value)| wide(m.stock) * wide(*value))
+            .sum::<u128>()
         + places * wide(book.place);
-    let price = worth * wide(u64::from(rules.price_bps)) / wide(u64::from(BPS));
-    let year: i128 = c.profits.iter().map(|p| i128::from(*p)).sum();
-    let unit = |bps: u128| wide(site.outside_cost) * bps / wide(u64::from(BPS));
-    let then =
-        wide(u64::from(plant.base_input_bps)) * wide(u64::from(*efficiency)) / wide(u64::from(BPS));
-    let saving = i128::try_from(unit(wide(u64::from(plant.input_bps)))).unwrap_or(i128::MAX)
-        - i128::try_from(unit(then)).unwrap_or(i128::MAX);
-    let gain = year / 12 + saving * i128::from(c.expected_demand);
-    let bad = gain * i128::from(entry.bad_demand_bps) / i128::from(BPS);
-    let within = |gain: i128, limit: u32| {
-        gain > 0 && wide(deal.price).div_ceil(gain.unsigned_abs()) <= u128::from(limit)
+    let price = (worth * wide(u64::from(levels)) * wide(u64::from(rules.price_bps)))
+        .div_ceil(wide(u64::from(total)) * wide(u64::from(BPS)));
+    let firms_before: Vec<(usize, u32)> = held.holders().collect();
+    let mut firms_after = firms_before.clone();
+    match firms_after.iter_mut().find(|(f, _)| *f == deal.firm) {
+        Some(entry) => entry.1 += levels,
+        None => firms_after.push((deal.firm, levels)),
+    }
+    let independent = held.independent_levels();
+    let gain = rebuilt_gain(
+        plant,
+        (
+            (&firms_before, independent),
+            (&firms_after, independent.saturating_sub(levels)),
+        ),
+        deal.firm,
+        (&firm_rules.input_bps, outside),
+    );
+    let Some(gain) = gain.filter(|g| *g > 0) else {
+        return false;
     };
-    c.project.is_none()
+    let bad = gain * i128::from(deals.bad_demand_bps) / i128::from(BPS);
+    let months = |gain: i128| wide(deal.price).div_ceil(gain.unsigned_abs().max(1));
+    deal.kind == plant.kind
+        && c.project.is_none()
         && c.grant.is_none()
-        && !owners.contains(&Some(deal.firm))
+        && levels > 0
+        && levels == deal.levels
+        && total == deal.total
         && worth == wide(deal.worth)
         && price == wide(deal.price)
         && gain == i128::from(deal.gain)
-        && wide(deal.price).div_ceil(wide(deal.gain).max(1)) == u128::from(deal.payback)
-        && within(gain, entry.payback_months)
-        && within(bad, entry.bad_payback_months)
+        && months(gain) == u128::from(deal.payback)
+        && months(gain) <= u128::from(deals.payback_months)
+        && bad > 0
+        && months(bad) <= u128::from(deals.bad_payback_months)
         && deal.price <= firm.fund
 }
 
-/// Satın alınan tesis yalnız sahibini, `by_firm` işaretini ve verimini değiştirir.
-fn is_handed_over(
-    deal: &Purchase,
-    (old, new): (&Plant, &Plant),
-    owner: Option<usize>,
-    rules: &FirmRules,
-) -> bool {
-    let efficiency = rules.input_bps.get(deal.firm).copied().map(u64::from);
-    let input = efficiency.map(|e| u64::from(old.base_input_bps) * e / u64::from(BPS));
-    let expected = Plant {
-        input_bps: new.input_bps,
-        company: Company {
-            by_firm: true,
-            ..old.company.clone()
-        },
-        ..old.clone()
-    };
-    owner == Some(deal.firm) && input == Some(u64::from(new.input_bps)) && *new == expected
+/// Yalnız satın alınan seviyeler bağımsızdan alıcıya geçti; diğer firmaların
+/// seviyesi ve toplam aynı.
+fn is_handed_over(deal: &Purchase, was: &Holdings, now: &Holdings) -> bool {
+    let others_same = (was.holders().chain(now.holders()))
+        .filter(|(firm, _)| *firm != deal.firm)
+        .all(|(firm, _)| was.levels_of(firm) == now.levels_of(firm));
+    now.is_valid()
+        && now.total() == was.total()
+        && Some(now.levels_of(deal.firm)) == was.levels_of(deal.firm).checked_add(deal.levels)
+        && Some(now.independent_levels()) == was.independent_levels().checked_sub(deal.levels)
+        && others_same
 }
 
 #[cfg(test)]

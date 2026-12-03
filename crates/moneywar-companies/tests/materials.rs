@@ -2,12 +2,13 @@
 //! yazıldı (27–31).
 
 mod common;
+use common::Shipped;
 
 use common::{
     SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, equal, food, materials,
     play, raw, scenario, shared,
 };
-use moneywar_companies::{Decision, FoodRules, History};
+use moneywar_companies::{Decision, History};
 use moneywar_society::{Event, Region, Scenario, Supply};
 
 /// `ec59b37` ile `baseline`, 500. ay. Bütün bölgeler aynıdır.
@@ -90,7 +91,7 @@ fn a_shortage_is_not_mistaken_for_low_yield_or_low_need() {
         assert_eq!(r.produced, materials.opening, "ay {month}");
         assert!(materials.ordered >= r.demand, "ay {month}");
         assert_eq!(
-            h.worlds()[month].plants(ege)[0].company.expected_yield_bps,
+            h.worlds()[month].food_plant(ege).company.expected_yield_bps,
             10_000,
             "ay {month}"
         );
@@ -103,12 +104,9 @@ fn a_shortage_is_not_mistaken_for_low_yield_or_low_need() {
 /// Toprak verimi ham madde maliyetini değiştirir; toplam iş değişmez.
 #[test]
 fn better_land_needs_fewer_workers_and_makes_cheaper_materials() {
-    let mut land = equal().land_bps;
+    let mut land = common::land(&equal());
     land[Region::Ege.index()] = 12_500;
-    let rules = FoodRules {
-        land_bps: land,
-        ..closed()
-    };
+    let rules = closed().with_land("grain", land);
     let h = play(&scenario("baseline"), &rules, STEPS);
     check_books(&h);
     let (good, normal) = (Region::Ege, Region::Akdeniz);

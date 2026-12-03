@@ -3,7 +3,8 @@
 use serde::Serialize;
 
 use crate::{
-    CompanyError, FoodRules,
+    CompanyError, CompanyRules, Kind,
+    kinds::TypeRules,
     math::{BPS, add, mul, ratio, share},
 };
 
@@ -15,6 +16,9 @@ pub(crate) const PROFIT_MONTHS: usize = 12;
 pub struct Project {
     pub places: u64,
     pub months_left: u32,
+    /// Parasını ödeyen firma: biten seviyeler onundur. `None`: tesisin kendi
+    /// kasasıyla; biten seviyeler bağımsızdır.
+    pub firm: Option<usize>,
 }
 
 /// Koşulun üst üste kaç aydır sürdüğü.
@@ -39,8 +43,12 @@ pub struct Company {
     /// Açtığı işler; hepsi dolu olmayabilir.
     pub jobs: u64,
     pub staff: u64,
-    /// İş yerleri; iş sayısının üst sınırı.
+    /// İş yerleri; iş sayısının üst sınırı. Her zaman `level_places`'in tam katıdır.
     pub capacity: u64,
+    /// Bir seviyenin iş yeri; tesis kurulurken bir kez belirlenir, sonra değişmez.
+    /// Büyüme ve küçülme tam seviyedir. Gıda ve ham madde tesisinde aynı kuralla
+    /// (`level_bps`) belirlenir.
+    pub level_places: u64,
     pub project: Option<Project>,
     pub price: u64,
     /// Beklenen aylık talep.
@@ -60,20 +68,24 @@ pub struct Company {
     /// Son ayların kârı; en yeni ay başta.
     pub(crate) profits: [i64; PROFIT_MONTHS],
     pub(crate) last_takeover: Option<u32>,
-    /// Firmanın tesisi: büyümenin parasını firma verir.
-    pub(crate) by_firm: bool,
-    /// Firmanın onayladığı, gelecek ay başlayacak yapımın parası.
+    /// Ay sonunda büyümek istediği iş yerleri (bir büyüme adımı). Firmalar o ay
+    /// bu adımı parasını ödeyerek kurdurabilir; kimse kurdurmazsa tesis gelecek
+    /// ay kendi kasasıyla büyür (kasası yetiyorsa).
+    pub wanted: Option<u64>,
+    /// Bir firmanın ödediği, gelecek ay başlayacak yapımın parası.
     pub(crate) grant: Option<Grant>,
 }
 
-/// Firmanın bir tesise aktardığı yapım payı.
+/// Firmanın bir tesisin büyüme adımı için ödediği para. Kullanılmayan kısmı
+/// yalnız bu firmaya döner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Grant {
     pub places: u64,
     pub money: u64,
+    pub firm: usize,
 }
 
-/// Gıda şirketinin elindeki ham madde.
+/// Tesisin elindeki bir girdi malı.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Materials {
     /// Gelecek ay kullanılabilecek miktar.
@@ -82,45 +94,80 @@ pub struct Materials {
     pub cost: u64,
 }
 
-/// Bir bölgedeki gıda tesisi. Aynı bölgedekiler müşteri ve işçi için yarışır.
+/// Bir bölgenin tesisi: gıda tesisi ya da ham madde tesisi.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Plant {
+    /// Tesisin türü (tür tablosundaki yeri).
+    pub kind: Kind,
     pub company: Company,
-    pub materials: Materials,
-    /// Müşteri payı puanı; yalnız bölgedeki toplama oranı anlamlıdır.
-    pub points: u64,
-    /// Dış girdisinin bedeli, normale göre; sahibi firmaysa firmanın verimi dahil.
+    /// Girdi başına stok ve maliyet, türün girdi sırasıyla (`FacilityType::inputs`).
+    /// Girdisi olmayan türde (ham madde tesisi) boştur.
+    pub materials: Vec<Materials>,
+    /// Gerçekten ödenen dış girdi bedeli, normale göre: tesisin kendi bedeli ×
+    /// seviye ağırlıklı firma verimi (`Holdings::blended_bps`). Bütün seviyeler
+    /// bağımsızken `base_input_bps`'dir.
     pub input_bps: u32,
-    /// Tesisin kendi dış girdi bedeli, firma verimi uygulanmadan. Satın alan
-    /// firmanın verimi buna uygulanır; verim böylece bir kez sayılır.
+    /// Tesisin kendi dış girdi bedeli, firma verimi uygulanmadan. Fiyat buna
+    /// göre kurulur: firma verimi fiyatı düşürmez, tesisin kârı olur.
     pub base_input_bps: u32,
-    /// Geçen ay stoğu kendi payına yetmedi.
-    pub(crate) was_short: bool,
 }
 
-/// Bir bölgenin şirketleri ve ortak hesapları.
+/// Bir bölgenin tesisleri ve ortak hesabı. Tesisler tür numarası sırasıyladır ve
+/// her türden en çok bir tesis vardır; sahiplik defterleri de bu sıradadır.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Local {
-    pub plants: Vec<Plant>,
-    pub raw: Company,
-    /// Dükkânda kalan gıda.
-    pub shop: u64,
-    /// Fiyat hesabı: hanelerin ödediği − tesislere ödenen.
-    pub price_balance: i64,
+    pub facilities: Vec<Plant>,
     /// Maaş hesabı: hanelere ödenen − bütün işverenlerin borcu.
     pub pay_balance: i64,
 }
 
 impl Local {
-    /// Hanelerin bu ay alabileceği gıda.
-    pub(crate) fn food(&self) -> Result<u64, CompanyError> {
-        (self.plants.iter()).try_fold(self.shop, |sum, plant| add(sum, plant.company.stock))
+    /// Tesisler tür numarası sırasıyla, her türden en çok bir tane olmalı.
+    pub(crate) fn new(facilities: Vec<Plant>, pay_balance: i64) -> Result<Self, CompanyError> {
+        if !(facilities.windows(2)).all(|pair| pair[0].kind < pair[1].kind) {
+            return Err(CompanyError::Inconsistent(
+                "bölgede her türden en çok bir tesis, tür sırasıyla olmalı",
+            ));
+        }
+        Ok(Self {
+            facilities,
+            pay_balance,
+        })
     }
 
-    /// Tesislerin, sonra ham madde şirketinin işçileri.
+    /// Bütün tesislerin işçileri, tesis sırasıyla.
     pub(crate) fn staff(&self) -> Vec<u64> {
-        let plants = self.plants.iter().map(|plant| plant.company.staff);
-        plants.chain([self.raw.staff]).collect()
+        self.facilities().map(|plant| plant.company.staff).collect()
+    }
+
+    /// Bölgenin bütün tesisleri, sahiplik defterlerinin sırasıyla.
+    pub(crate) fn facilities(&self) -> impl Iterator<Item = &Plant> + Clone {
+        self.facilities.iter()
+    }
+
+    /// `at` sıradaki tesis.
+    pub(crate) fn facility(&self, at: usize) -> Option<&Plant> {
+        self.facilities.get(at)
+    }
+
+    /// `kind` türünden tesisin sırası; bölgede yoksa `None`.
+    pub(crate) fn position(&self, kind: Kind) -> Option<usize> {
+        self.facilities.iter().position(|plant| plant.kind == kind)
+    }
+
+    /// `kind` türünden tesis; bölgede yoksa `None`.
+    pub(crate) fn of(&self, kind: Kind) -> Option<&Plant> {
+        self.position(kind).and_then(|at| self.facility(at))
+    }
+
+    /// Aynı sırayla ve aynı türlerle yenilenmiş tesisler.
+    pub(crate) fn with_facilities(self, facilities: Vec<Plant>) -> Result<Self, CompanyError> {
+        let same = facilities.len() == self.facilities.len()
+            && (facilities.iter().zip(&self.facilities)).all(|(a, b)| a.kind == b.kind);
+        if !same {
+            return Err(CompanyError::Inconsistent("tesis sayısı ya da türü farklı"));
+        }
+        Ok(Self { facilities, ..self })
     }
 }
 
@@ -130,13 +177,25 @@ impl Company {
         add(self.capacity, self.project.map_or(0, |p| p.places))
     }
 
+    /// Seviye sayısı: `capacity / level_places`.
+    ///
+    /// # Errors
+    ///
+    /// Seviye boyu sıfırsa ya da kapasite tam seviye değilse.
+    pub fn levels(&self) -> Result<u64, CompanyError> {
+        match self.capacity.checked_rem(self.level_places) {
+            Some(0) => Ok(self.capacity / self.level_places),
+            _ => Err(CompanyError::Inconsistent("kapasite tam seviye değil")),
+        }
+    }
+
     /// Bütün işler doluyken yedek para hedefi.
-    pub(crate) fn reserve(jobs: u64, wage: u64, rules: &FoodRules) -> Result<u64, CompanyError> {
+    pub(crate) fn reserve(jobs: u64, wage: u64, rules: &CompanyRules) -> Result<u64, CompanyError> {
         mul(mul(jobs, wage)?, u64::from(rules.reserve_months))
     }
 
     /// Kapanmadan önce kalan en küçük kadro.
-    pub(crate) fn min_crew(&self, rules: &FoodRules) -> Result<u64, CompanyError> {
+    pub(crate) fn min_crew(&self, rules: &CompanyRules) -> Result<u64, CompanyError> {
         Ok(share(self.capacity, rules.min_crew_bps)?.max(1))
     }
 
@@ -144,7 +203,7 @@ impl Company {
     pub(crate) fn is_short_of_cash(
         &self,
         wage: u64,
-        rules: &FoodRules,
+        rules: &CompanyRules,
     ) -> Result<bool, CompanyError> {
         Ok(self.cash < Self::reserve(self.jobs, wage, rules)? / 2)
     }
@@ -156,7 +215,7 @@ pub(crate) fn unit_cost(
     wage: u64,
     input_cost: u64,
     yield_bps: u64,
-    rules: &FoodRules,
+    rules: &TypeRules,
 ) -> Result<u64, CompanyError> {
     let output = mul(rules.output_per_worker, yield_bps)?;
     let labor = mul(wage, u64::from(BPS))?;
@@ -168,17 +227,17 @@ pub(crate) fn unit_cost(
 
 /// Çekirdek kadronun bir birim mala düşen maaşı. Az satan tesiste büyüktür;
 /// küçük tesisin malı bu yüzden pahalıya gelir.
-pub(crate) fn core_cost(wage: u64, demand: u64, rules: &FoodRules) -> Result<u64, CompanyError> {
+pub(crate) fn core_cost(wage: u64, demand: u64, rules: &TypeRules) -> Result<u64, CompanyError> {
     Ok(mul(wage, rules.core_crew)?.div_ceil(demand.max(1)))
 }
 
 /// Maliyet ve normal kâr payı.
-pub(crate) fn normal_price(cost: u64, rules: &FoodRules) -> Result<u64, CompanyError> {
+pub(crate) fn normal_price(cost: u64, rules: &CompanyRules) -> Result<u64, CompanyError> {
     add(cost, share(cost, rules.normal_margin_bps)?)
 }
 
 /// Dolu işlerin payı; kurallardaki alt sınırın altında sayılmaz.
-pub(crate) fn fill_rate(staff: u64, jobs: u64, rules: &FoodRules) -> Result<u64, CompanyError> {
+pub(crate) fn fill_rate(staff: u64, jobs: u64, rules: &CompanyRules) -> Result<u64, CompanyError> {
     let full = u64::from(BPS);
     let filled = match jobs {
         0 => full,
@@ -192,5 +251,60 @@ pub(crate) fn jobs_for(workers: u64, fill_bps: u64) -> Result<u64, CompanyError>
     match fill_bps {
         0 => Err(CompanyError::Inconsistent("beklenen doluluk sıfır")),
         _ => Ok(mul(workers, u64::from(BPS))?.div_ceil(fill_bps)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::finance::tests::ready;
+
+    fn plant(kind: Kind) -> Plant {
+        Plant {
+            kind,
+            company: ready(),
+            materials: Vec::new(),
+            input_bps: 10_000,
+            base_input_bps: 10_000,
+        }
+    }
+
+    /// Tesisler tür sırasıyla ve her türden en çok bir tane; tür, sırayı verir.
+    #[test]
+    fn a_region_keeps_one_facility_per_kind_in_kind_order() {
+        let local = Local::new(vec![plant(Kind::FOOD), plant(Kind::RAW)], 7).unwrap();
+        assert_eq!(
+            (local.position(Kind::FOOD), local.position(Kind::RAW)),
+            (Some(0), Some(1))
+        );
+        assert_eq!(local.of(Kind::RAW).map(|p| p.kind), Some(Kind::RAW));
+        assert_eq!(local.facility(1), local.of(Kind::RAW));
+        assert_eq!(local.facilities().count(), 2);
+        assert_eq!(local.pay_balance, 7);
+        let only_raw = Local::new(vec![plant(Kind::RAW)], 0).unwrap();
+        assert_eq!(only_raw.position(Kind::FOOD), None);
+        assert!(only_raw.of(Kind::FOOD).is_none());
+        let reversed = vec![plant(Kind::RAW), plant(Kind::FOOD)];
+        assert!(Local::new(reversed, 0).is_err(), "tür sırası bozuk");
+        let twice = vec![plant(Kind::FOOD), plant(Kind::FOOD)];
+        assert!(Local::new(twice, 0).is_err(), "aynı türden iki tesis");
+        assert!(Local::new(Vec::new(), 0).is_ok());
+    }
+
+    /// Yenilenen tesisler aynı sayıda ve aynı türde olmalı.
+    #[test]
+    fn renewed_facilities_keep_their_kinds() {
+        let local = Local::new(vec![plant(Kind::FOOD), plant(Kind::RAW)], 0).unwrap();
+        let richer = Plant {
+            company: Company { cash: 1, ..ready() },
+            ..plant(Kind::FOOD)
+        };
+        let renewed = (local.clone())
+            .with_facilities(vec![richer.clone(), plant(Kind::RAW)])
+            .unwrap();
+        assert_eq!(renewed.facility(0), Some(&richer));
+        let swapped = vec![plant(Kind::RAW), plant(Kind::FOOD)];
+        assert!(local.clone().with_facilities(swapped).is_err());
+        assert!(local.with_facilities(vec![plant(Kind::FOOD)]).is_err());
     }
 }

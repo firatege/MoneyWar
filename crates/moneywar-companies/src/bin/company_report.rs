@@ -6,7 +6,7 @@
 
 use std::{error::Error, fs, path::Path, process::ExitCode};
 
-use moneywar_companies::{FoodRules, Section, Simulation, render_html};
+use moneywar_companies::{CompanyRules, Section, Simulation, render_html};
 use moneywar_society::{Event, Job, Region, Scenario, Supply};
 
 const BASELINE: &str = include_str!("../../../moneywar-society/scenarios/baseline.json");
@@ -49,7 +49,7 @@ fn section(
     title: &'static str,
     text: &'static str,
     regions: &[Region],
-    (scenario, rules): (&Scenario, &FoodRules),
+    (scenario, rules): (&Scenario, &CompanyRules),
     months: u32,
 ) -> Result<Section, Box<dyn Error>> {
     let simulation = Simulation::new(scenario, rules)?;
@@ -57,6 +57,7 @@ fn section(
         title,
         text,
         regions: regions.to_vec(),
+        names: rules.names(),
         history: simulation.run(months)?,
         control: simulation.control(months)?,
     })
@@ -75,15 +76,12 @@ fn together() -> Result<Section, Box<dyn Error>> {
 /// Plandaki deneme toprağı; gerçek verim değildir.
 const LAND: [u32; Region::COUNT] = [9_000, 11_000, 12_000, 10_000, 10_500, 8_000, 11_500];
 
-fn rules() -> Result<FoodRules, Box<dyn Error>> {
-    Ok(FoodRules::from_json(RULES)?)
+fn rules() -> Result<CompanyRules, Box<dyn Error>> {
+    Ok(CompanyRules::from_json(RULES)?)
 }
 
 fn different_land() -> Result<Section, Box<dyn Error>> {
-    let rules = FoodRules {
-        land_bps: LAND,
-        ..rules()?
-    };
+    let rules = rules()?.with_land("grain", LAND);
     section(
         "Toprak bölgeye göre farklı",
         "Aynı oyun, deneme amaçlı farklı toprakla: Akdeniz'de verim %120, Doğu Anadolu'da %80. Ham madde verimli bölgelerden diğerlerine gidiyor.",
@@ -106,7 +104,7 @@ fn no_harvest(has_trade: bool) -> Result<Section, Box<dyn Error>> {
         ("Ege'de 12 ay hiç hasat yok: ticaret açık", text, open)
     } else {
         let text = "61–72. aylarda Ege'de hiç ham madde üretilmiyor ve başka bölgeden alınamıyor. Göç, eğitim ve zanaat kapalı.";
-        let closed = FoodRules {
+        let closed = CompanyRules {
             trade: None,
             ..open
         };
@@ -170,9 +168,10 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
         assert!(Region::ALL.iter().all(|r| html.contains(r.name())));
         assert_eq!(html.matches("<section>").count(), 8);
+        // Bölge başına 6 grafik.
         assert_eq!(
             html.matches("<svg").count(),
-            7 * (7 + 2 + 2 + 2 + 1 + 2 + 1)
+            6 * (7 + 2 + 2 + 2 + 1 + 2 + 1)
         );
         assert_eq!(html.matches("<svg").count(), html.matches("</svg>").count());
     }

@@ -1,8 +1,9 @@
 //! Kâr, yeni iş yerleri, küçülme ve sahiplere ödeme.
 
 use crate::{
-    Company, CompanyError, FoodRules, Project,
-    math::{mul, share, step_size},
+    Company, CompanyError, CompanyRules, Project,
+    holdings::level_step,
+    math::{mul, share},
 };
 
 /// Gelir − giderler + stok değişimleri (önce, sonra, birim değeri). Kasadaki değişimle aynı değildir.
@@ -18,11 +19,12 @@ pub(crate) fn profit(
         .map_err(|_| CompanyError::Overflow)
 }
 
-/// Doluluk sürüyor, yıllık kâr pozitif ve süren yapım yoksa eklenecek iş yerleri.
+/// Doluluk sürüyor, yıllık kâr pozitif ve süren yapım yoksa eklenecek iş yerleri:
+/// bir adımlık tam seviye.
 pub(crate) fn wanted_places(
     company: &Company,
     month: u32,
-    rules: &FoodRules,
+    rules: &CompanyRules,
 ) -> Result<Option<u64>, CompanyError> {
     let year: i128 = company.profits.iter().map(|p| i128::from(*p)).sum();
     let has_history = usize::try_from(month).is_ok_and(|m| m >= company.profits.len());
@@ -31,7 +33,8 @@ pub(crate) fn wanted_places(
     if !is_free || !is_needed || !has_history || year <= 0 {
         return Ok(None);
     }
-    Ok(Some(step_size(company.capacity, rules.capacity_step_bps)?))
+    let step = level_step(company.levels()?, rules.capacity_step_bps)?;
+    Ok(Some(mul(step, company.level_places)?))
 }
 
 /// Gerekliyse ve yedeği bozmuyorsa yeni iş yerlerini ve bedelini verir.
@@ -41,7 +44,7 @@ pub(crate) fn expansion(
     reserve: u64,
     place_value: u64,
     month: u32,
-    rules: &FoodRules,
+    rules: &CompanyRules,
 ) -> Result<Option<(Project, u64)>, CompanyError> {
     let Some(places) = wanted_places(company, month, rules)? else {
         return Ok(None);
@@ -53,22 +56,24 @@ pub(crate) fn expansion(
     let project = Project {
         places,
         months_left: rules.build_months,
+        firm: None,
     };
     Ok(Some((project, cost)))
 }
 
-/// Uzun süre boş kalan iş yerlerinden kapanacak olanlar. Kullanılan ve son
-/// kalan iş yeri kapanmaz.
+/// Uzun süre boş kalan iş yerlerinden kapanacak olanlar: en çok bir adımlık tam
+/// seviye. Kullanılan iş yeri ve son kalan seviye kapanmaz.
 pub(crate) fn closing_places(
     company: &Company,
     jobs: u64,
-    rules: &FoodRules,
+    rules: &CompanyRules,
 ) -> Result<u64, CompanyError> {
     if company.streaks.idle < rules.idle_months || company.project.is_some() {
         return Ok(0);
     }
-    let unused = company.capacity.saturating_sub(jobs.max(1));
-    Ok(step_size(company.capacity, rules.capacity_step_bps)?.min(unused))
+    let unused = company.capacity.saturating_sub(jobs.max(1)) / company.level_places;
+    let step = level_step(company.levels()?, rules.capacity_step_bps)?;
+    mul(step.min(unused), company.level_places)
 }
 
 /// Yedeğin üstündeki paradan: kârın bir kısmı ve bir aylık maaş giderini
@@ -78,7 +83,7 @@ pub(crate) fn payout(
     reserve: u64,
     payroll: u64,
     profit: i64,
-    rules: &FoodRules,
+    rules: &CompanyRules,
 ) -> Result<u64, CompanyError> {
     let spare = cash.saturating_sub(reserve);
     let gain = u64::try_from(profit).unwrap_or(0);
@@ -95,8 +100,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::company::{PROFIT_MONTHS, Streaks};
 
-    pub(crate) fn rules() -> FoodRules {
-        FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap()
+    pub(crate) fn rules() -> CompanyRules {
+        CompanyRules::from_json(include_str!("../scenarios/food.json")).unwrap()
     }
 
     #[test]
@@ -124,6 +129,7 @@ pub(crate) mod tests {
             jobs: 95,
             staff: 95,
             capacity: 100,
+            level_places: 1,
             project: None,
             price: 1,
             expected_demand: 0,
@@ -138,7 +144,7 @@ pub(crate) mod tests {
             move_carry: 0,
             staff_part: 0,
             last_takeover: None,
-            by_firm: false,
+            wanted: None,
             grant: None,
         }
     }
@@ -161,6 +167,7 @@ pub(crate) mod tests {
             project: Some(Project {
                 places: 1,
                 months_left: 1,
+                firm: None,
             }),
             ..ready()
         };
@@ -178,5 +185,59 @@ pub(crate) mod tests {
             closing_places(&company, jobs, &rules()).unwrap()
         };
         assert_eq!((close(11, 50), close(12, 50), close(12, 98)), (0, 5, 2));
+    }
+
+    /// 40 seviyeli, seviyesi 11 iş yeri olan tesis.
+    fn levelled() -> Company {
+        Company {
+            capacity: 440,
+            level_places: 11,
+            ..ready()
+        }
+    }
+
+    /// Büyüme bir adımlık tam seviyedir: 40 seviyede 2 seviye = 22 iş yeri.
+    #[test]
+    fn growth_adds_whole_levels() {
+        let places = |company: &Company| wanted_places(company, 12, &rules()).unwrap();
+        assert_eq!(places(&levelled()), Some(22));
+        let small = Company {
+            capacity: 39 * 11,
+            ..levelled()
+        };
+        assert_eq!(places(&small), Some(11), "39 seviyede adım 1 seviye");
+        let broken = Company {
+            capacity: 441,
+            ..levelled()
+        };
+        assert!(wanted_places(&broken, 12, &rules()).is_err());
+        let plan = expansion(&levelled(), 1_000, 0, 10, 12, &rules()).unwrap();
+        assert_eq!(plan.map(|(p, cost)| (p.places, cost)), Some((22, 220)));
+    }
+
+    /// Küçülme en çok bir adım ve yalnız bütünüyle kullanılmayan seviyelerdir.
+    #[test]
+    fn shrinking_removes_only_whole_unused_levels() {
+        let close = |jobs| {
+            let company = Company {
+                streaks: Streaks {
+                    idle: 12,
+                    ..Streaks::default()
+                },
+                ..levelled()
+            };
+            closing_places(&company, jobs, &rules()).unwrap()
+        };
+        assert_eq!((close(300), close(418), close(419)), (22, 22, 11));
+        assert_eq!((close(429), close(430), close(440)), (11, 0, 0));
+        let one = Company {
+            capacity: 11,
+            streaks: Streaks {
+                idle: 12,
+                ..Streaks::default()
+            },
+            ..levelled()
+        };
+        assert_eq!(closing_places(&one, 0, &rules()).unwrap(), 0, "son seviye");
     }
 }

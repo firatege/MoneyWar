@@ -1,21 +1,69 @@
 {
-  "output_per_worker": 28,
-  "input_cost": 328,
-  "raw": {
-    "output_per_worker": 56,
-    "input_cost": 200,
-    "spare_bps": 5000,
-    "speed_bps": 2500
-  },
-  "land_bps": [10000, 10000, 10000, 10000, 10000, 10000, 10000],
-  "market": {
-    "plants": [
-      { "size_bps": 5000, "customers_bps": 5000, "input_bps": 10000 },
-      { "size_bps": 5000, "customers_bps": 5000, "input_bps": 10000 }
-    ],
-    "choose_bps": 200,
-    "short_bps": 1000,
-    "price_power": 8
+  "goods": [
+    {
+      "id": "food",
+      "name": "gıda",
+      "trade": "local",
+      "feeds": {
+        "supply": "food"
+      }
+    },
+    {
+      "id": "grain",
+      "name": "tahıl",
+      "trade": {
+        "freight": 15
+      }
+    }
+  ],
+  "facilities": [
+    {
+      "id": "food_plant",
+      "name": "gıda tesisi",
+      "output": "food",
+      "inputs": [
+        {
+          "good": "grain",
+          "amount_bps": 10000
+        }
+      ],
+      "output_per_worker": 28,
+      "outside_cost": 328,
+      "job": "general",
+      "core_crew": 6,
+      "start": {
+        "size_bps": 10000,
+        "own_input_bps": 10000
+      },
+      "orders": {
+        "spare_bps": 5000,
+        "speed_bps": 2500
+      }
+    },
+    {
+      "id": "farm",
+      "name": "tarla",
+      "output": "grain",
+      "output_per_worker": 56,
+      "outside_cost": 200,
+      "job": "general",
+      "core_crew": 0,
+      "resource": "grain",
+      "yield_from": "food",
+      "start": {
+        "size_bps": 10000,
+        "own_input_bps": 10000
+      }
+    }
+  ],
+  "regions": {
+    "marmara": { "grain": { "yield_bps": 10000 } },
+    "ege": { "grain": { "yield_bps": 10000 } },
+    "akdeniz": { "grain": { "yield_bps": 10000 } },
+    "ic_anadolu": { "grain": { "yield_bps": 10000 } },
+    "karadeniz": { "grain": { "yield_bps": 10000 } },
+    "dogu_anadolu": { "grain": { "yield_bps": 10000 } },
+    "guneydogu_anadolu": { "grain": { "yield_bps": 10000 } }
   },
   "trade": {
     "neighbors": [
@@ -32,31 +80,25 @@
       ["karadeniz", "dogu_anadolu"],
       ["dogu_anadolu", "guneydogu_anadolu"]
     ],
-    "freight": 15,
     "gap_use_bps": 20000,
     "max_cheap_bps": 2500,
     "reserve_bps": 3000
   },
   "firms": {
-    "shift": null,
-    "start_fund": 30814292,
+    "start_fund": 15407146,
     "keep_bps": 7500,
     "cap_months": 12,
     "cap_payout_months": 12,
     "input_bps": [9100, 9325, 9550, 9775, 10000],
-    "entry": {
-      "size_bps": 5000,
-      "build_months": 6,
-      "forecast_months": 120,
+    "deals": {
       "payback_months": 96,
       "bad_payback_months": 120,
-      "bad_demand_bps": 9000,
-      "bad_place_bps": 11000,
-      "scrap_bps": 5000,
-      "handover_months": 1,
-      "sale_months": 0
+      "bad_demand_bps": 9000
     },
-    "purchase": { "price_bps": 10000 }
+    "purchase": {
+      "price_bps": 11000
+    },
+    "tie_seed": 47
   },
   "normal_margin_bps": 875,
   "min_margin_bps": 250,
@@ -93,10 +135,9 @@
   "idle_use_bps": 6000,
   "idle_months": 12,
   "capacity_step_bps": 500,
+  "level_bps": 250,
   "build_months": 6,
   "place_cost_wages": 6,
   "min_crew_bps": 1000,
-  "takeover_months": 12,
-  "core_crew": 6,
-  "closes_broke": true
+  "takeover_months": 12
 }

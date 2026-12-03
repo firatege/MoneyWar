@@ -10,7 +10,7 @@
 
 use crate::{
     CompanyError,
-    math::{BPS, add, mul, portions, ratio, sum},
+    math::{BPS, add, mul, portions, sum},
 };
 
 const FULL: u64 = BPS as u64;
@@ -56,8 +56,6 @@ impl Workers {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Team {
     pub jobs: u64,
-    /// Aynı işi yapan şirketlerin toplam işi; bu şirket de içindedir.
-    pub peer_jobs: u64,
     pub premium_bps: u64,
     /// Geçen aydan kalan geçiş kesri.
     pub carry: u64,
@@ -156,17 +154,12 @@ fn free(posts: &[u64], seated: &[u64]) -> Vec<u64> {
     posts.iter().zip(seated).map(|(a, b)| a - b).collect()
 }
 
-/// Geçenler ve sonraki aya kalan kesir. Aynı işi yapan şirketler çekimi işlerine
-/// göre paylaşır; yoksa bir tesisi bölmek çekilen işçiyi çoğaltırdı. Boş işe sığmayan tam kişiler
-/// sonraki aya kalmaz; yalnız kesir kalır.
+/// Geçenler ve sonraki aya kalan kesir. Boş işe sığmayan tam kişiler sonraki
+/// aya kalmaz; yalnız kesir kalır.
 fn movers(others: u64, free: u64, team: &Team, move_bps: u32) -> Result<(u64, u64), CompanyError> {
     let whole = FULL * FULL;
     let rate = mul(team.premium_bps, move_bps.into())?;
     let pull = mul(others, rate)?;
-    let pull = match team.peer_jobs {
-        0 => pull,
-        peer_jobs => ratio(pull, team.jobs, peer_jobs)?,
-    };
     let parts = add(pull, team.carry)?;
     Ok(((parts / whole).min(free).min(others), parts % whole))
 }
@@ -205,7 +198,6 @@ mod tests {
     const fn team(jobs: u64, premium_bps: u64, carry: u64) -> Team {
         Team {
             jobs,
-            peer_jobs: jobs,
             premium_bps,
             carry,
             part: 0,
@@ -328,39 +320,6 @@ mod tests {
         assert_eq!(staffing(0, 5_000, 0).map(|s| s.moved), [5, 0]);
         let hires = staffing(100, 0, 5_000).map(|s| s.staff - s.moved);
         assert!(hires[1] > hires[0] * 2, "{hires:?}");
-    }
-
-    /// Bir tesisi bölmek, aynı primle çekilen işçiyi çoğaltmaz. Pay işe göredir;
-    /// kesirler de birikir.
-    #[test]
-    fn splitting_a_plant_does_not_attract_more_workers() {
-        let moved = |jobs: &[u64]| {
-            let all = jobs.iter().sum();
-            let workers = Workers {
-                before: jobs.iter().map(|_| 0).chain([1_000]).collect(),
-                total: 1_000,
-                hired: 0,
-            };
-            let mut teams: Vec<_> = (jobs.iter())
-                .map(|jobs| Team {
-                    peer_jobs: all,
-                    ..team(*jobs, 5_000, 0)
-                })
-                .collect();
-            let mut moved = vec![0; jobs.len()];
-            for _ in 0..40 {
-                let result = assign(&workers, &teams, 1_000, 100).unwrap();
-                for ((moved, team), staffing) in moved.iter_mut().zip(&mut teams).zip(result) {
-                    *moved += staffing.moved;
-                    team.carry = staffing.carry;
-                }
-            }
-            moved
-        };
-        // 1.000 kişi × %50 prim × %1 = ayda 5 geçiş, 40 ayda 200.
-        assert_eq!(moved(&[400]), [200]);
-        assert_eq!(moved(&[200, 200]), [100, 100]);
-        assert_eq!(moved(&[300, 100]), [150, 50]);
     }
 
     /// Açıkta kalan eski işçiler boş işlere, maaşa bakılmadan dağılır.

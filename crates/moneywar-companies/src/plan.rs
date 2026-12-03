@@ -7,8 +7,9 @@
 use serde::Serialize;
 
 use crate::{
-    Company, CompanyError, FoodRules,
+    Company, CompanyError,
     company::{Streaks, jobs_for, unit_cost},
+    kinds::TypeRules,
     math::{BPS, add, mul, ratio, share, step_size},
     setup::Conditions,
 };
@@ -72,7 +73,7 @@ pub(crate) struct Plan {
 pub(crate) fn target_output(
     expected: u64,
     left: i128,
-    rules: &FoodRules,
+    rules: &TypeRules,
 ) -> Result<u64, CompanyError> {
     restock(expected, left, rules.spare_stock_bps, rules.stock_speed_bps)
 }
@@ -93,7 +94,7 @@ pub(crate) fn restock(
 pub(crate) fn plan(
     company: &Company,
     now: &Conditions,
-    rules: &FoodRules,
+    rules: &TypeRules,
 ) -> Result<Plan, CompanyError> {
     let expected = company.expected_demand;
     let left = i128::from(company.stock) - i128::from(expected);
@@ -139,7 +140,7 @@ pub(crate) fn count(is_true: bool, months: u32) -> u32 {
 fn choose(
     company: &Company,
     now: &Conditions,
-    rules: &FoodRules,
+    rules: &TypeRules,
     needed: u64,
     streaks: &Streaks,
 ) -> Result<(u64, Decision), CompanyError> {
@@ -187,7 +188,7 @@ fn choose(
 pub(crate) fn take_over(
     company: &Company,
     now: &Conditions,
-    rules: &FoodRules,
+    rules: &TypeRules,
     month: u32,
 ) -> Result<(Company, u64), CompanyError> {
     let crew = company.min_crew(rules)?;
@@ -207,8 +208,6 @@ pub(crate) fn take_over(
         jobs,
         streaks: Streaks::default(),
         last_takeover: Some(month),
-        // Bağımsız sahip büyümeyi kendi kasasından yapar.
-        by_firm: false,
         ..company.clone()
     };
     Ok((renewed, injection))
@@ -219,7 +218,7 @@ pub(crate) fn capacity_streaks(
     company: &Company,
     needed: u64,
     streaks: &Streaks,
-    rules: &FoodRules,
+    rules: &TypeRules,
 ) -> Result<Streaks, CompanyError> {
     let used = ratio(needed, u64::from(BPS), company.planned_capacity()?)?;
     Ok(Streaks {
@@ -230,7 +229,7 @@ pub(crate) fn capacity_streaks(
 }
 
 /// Normal verimde talebi karşılayan iş sayısı; var olan iş yerlerini aşmaz.
-fn restart_jobs(company: &Company, rules: &FoodRules) -> Result<u64, CompanyError> {
+fn restart_jobs(company: &Company, rules: &TypeRules) -> Result<u64, CompanyError> {
     let makers = company.expected_demand.div_ceil(rules.output_per_worker);
     let workers = add(makers, rules.core_crew)?;
     Ok(jobs_for(workers, company.expected_fill_bps)?.min(company.capacity))
@@ -239,7 +238,7 @@ fn restart_jobs(company: &Company, rules: &FoodRules) -> Result<u64, CompanyErro
 /// Yedek (en az bu ayın ve gelecek ayın maaşı) ve bir aylık girdi parası.
 /// Girdi parası olmadan şirket üretemez, satamaz ve yeniden batar. Elde ham
 /// madde yoksa ilk satış bir ay gecikir; önce ham madde de alınmalıdır.
-fn restart_cash(jobs: u64, now: &Conditions, rules: &FoodRules) -> Result<u64, CompanyError> {
+fn restart_cash(jobs: u64, now: &Conditions, rules: &TypeRules) -> Result<u64, CompanyError> {
     let payroll = mul(jobs, now.wage)?;
     let reserve = Company::reserve(jobs, now.wage, rules)?.max(mul(payroll, 2)?);
     let output = mul(jobs, rules.output_per_worker)?;
@@ -255,13 +254,13 @@ fn restart_cash(jobs: u64, now: &Conditions, rules: &FoodRules) -> Result<u64, C
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Project, company::PROFIT_MONTHS};
+    use crate::{CompanyRules, Kind, Project, company::PROFIT_MONTHS};
 
     /// Bu testlerin sayıları çekirdek kadrosuz tesise göredir.
-    fn rules() -> FoodRules {
-        FoodRules {
+    fn rules() -> TypeRules {
+        TypeRules {
             core_crew: 0,
-            ..FoodRules::from_json(include_str!("../scenarios/food.json")).unwrap()
+            ..TypeRules::shipped(Kind::FOOD)
         }
     }
 
@@ -270,6 +269,7 @@ mod tests {
         other_wage: 9_500,
         input_cost: 730,
         outside_cost: 328,
+        priced_outside_cost: 328,
         harvest_bps: 10_000,
         has_materials: true,
         material_price: 402,
@@ -282,7 +282,7 @@ mod tests {
     fn the_core_crew_adds_jobs_and_cost_but_no_output() {
         let (none, core) = (
             rules(),
-            FoodRules {
+            TypeRules {
                 core_crew: 6,
                 ..rules()
             },
@@ -296,7 +296,7 @@ mod tests {
                 .made
         };
         assert_eq!((made(&none), made(&core)), (2_800, 94 * 28));
-        let cost = |demand, rules: &FoodRules| {
+        let cost = |demand, rules: &TypeRules| {
             let company = Company {
                 expected_demand: demand,
                 ..company()
@@ -319,6 +319,7 @@ mod tests {
             jobs: 100,
             staff: 100,
             capacity: 120,
+            level_places: 1,
             project: None,
             price: 1_163,
             expected_demand: 2_800,
@@ -330,7 +331,7 @@ mod tests {
             move_carry: 0,
             staff_part: 0,
             last_takeover: None,
-            by_firm: false,
+            wanted: None,
             grant: None,
         }
     }
@@ -412,10 +413,10 @@ mod tests {
 
     #[test]
     fn losses_matter_only_when_cash_is_low() {
-        let rules = FoodRules {
+        let rules = rules().with_common(|common| CompanyRules {
             reserve_months: 4,
-            ..rules()
-        };
+            ..common
+        });
         let with = |loss, months: u64| {
             let mut company = short(1);
             company.cash = months * 100 * NOW.wage + NOW.wage / 2;
@@ -439,6 +440,7 @@ mod tests {
             project: Some(Project {
                 places: 6,
                 months_left: 3,
+                firm: None,
             }),
             ..company()
         };
