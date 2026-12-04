@@ -138,32 +138,27 @@ impl Simulation {
         let steps: Vec<Option<u64>> = (types.all())
             .map(|t| trade.as_ref().and(t.freight))
             .collect();
-        let exports = export_demands(&types, &first)?;
-        let mut refs = vec![None; types.len()];
-        let mut is_settled = false;
-        for _ in 0..=types.len() {
-            let prices = try_regions(|region| {
-                let i = region.index();
-                let country = (refs.as_slice(), exports[i].as_slice());
-                start_prices(
-                    &scenario,
-                    &society,
-                    region,
-                    &first,
-                    (&rules[i], &types),
-                    country,
-                )
-            })?;
-            let next = country_prices(&prices, &steps)?;
-            is_settled = next == refs;
-            refs = next;
-            if is_settled {
-                break;
-            }
-        }
-        if !is_settled {
-            return Err(CompanyError::Inconsistent("ülke dayanağı oturmadı"));
-        }
+        // Üreticiler önce verim oranında boyutlanır; başlangıç fiyatları bilinince
+        // olmayan bölgenin talebi ticaretin alacağı (varışı en ucuz) üreticiye
+        // yazılır ve fiyatlar yeniden kurulur. Bütün türler her yerdeyse ikisi de
+        // sıfırdır, ikinci tur yapılmaz.
+        let start = |exports: &[Vec<u64>; Region::COUNT]| {
+            settle_refs(
+                &scenario,
+                &society,
+                &first,
+                (&rules, &types),
+                (exports, &steps),
+            )
+        };
+        let first_exports = export_demands(&types, &first, None)?;
+        let (first_refs, prices) = start(&first_exports)?;
+        let exports = export_demands(&types, &first, Some((&prices, &freights)))?;
+        let refs = if exports == first_exports {
+            first_refs
+        } else {
+            start(&exports)?.0
+        };
         let started = try_regions(|region| {
             let i = region.index();
             start_local(
@@ -550,6 +545,42 @@ fn general_workers(society: &State, region: Region) -> (u64, u64) {
         .map(|home| society.labor(*home).away_to(region)[GENERAL])
         .sum();
     (society.labor(region).employed_in(Job::General), guests)
+}
+
+/// Bölgelerin başlangıç fiyatları (bölge sırasıyla, tür numarasıyla).
+type StartPrices = [Vec<Option<u64>>; Region::COUNT];
+
+/// Ülke dayanağının turları: her bölgenin başlangıç fiyatları, onlardan ülke
+/// dayanağı; dayanak değişmeyene kadar (en çok tür sayısı kadar tur: her tur
+/// zincirde en az bir katman ilerler). Dönen: dayanak ve son turun fiyatları.
+fn settle_refs(
+    scenario: &Scenario,
+    society: &State,
+    first: &StepReport,
+    (rules, types): (&[Rulebook; Region::COUNT], &Types),
+    (exports, steps): (&[Vec<u64>; Region::COUNT], &[Option<u64>]),
+) -> Result<(Vec<Option<u64>>, StartPrices), CompanyError> {
+    let mut refs = vec![None; types.len()];
+    for _ in 0..=types.len() {
+        let prices = try_regions(|region| {
+            let i = region.index();
+            let country = (refs.as_slice(), exports[i].as_slice());
+            start_prices(
+                scenario,
+                society,
+                region,
+                first,
+                (&rules[i], types),
+                country,
+            )
+        })?;
+        let next = country_prices(&prices, steps)?;
+        if next == refs {
+            return Ok((refs, prices));
+        }
+        refs = next;
+    }
+    Err(CompanyError::Inconsistent("ülke dayanağı oturmadı"))
 }
 
 /// Bölgeleri sabit sırada işler; ilk hatada durur.

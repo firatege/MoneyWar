@@ -2409,6 +2409,73 @@ giysi Doğu 417 → 416, mobilya Karadeniz 195 → 196). Gönderilen oyunda gıd
 aynı (1.210 / 1.185 / 1.176 / 1.181 / 1.166 / 1.153 / 1.148). Ağaçtaki duran/kapananlar yine
 yalnız Doğu tomruğu (ithalattan pahalı; yeniden kurulmaması doğru, s9).
 
+#### Olmayan bölgenin talebi (s10, 2. parça; uygulandı; commit edildi)
+
+**Sorun (kıtlık a).** Kaynağı eksik ağaçta Doğu ve Güneydoğu'nun mobilyası 25.–52.
+aylarda %95'in altındaydı (1. parçadan sonra 1.496 bölge-ay, en düşük %71,1). Sebep
+başlangıç boyutlamasıydı: olmayan bölgenin talebi türün bulunduğu bütün bölgelere verim
+oranında bölünüyordu. Doğu'ya tomruğu 43–46 kuruşa getiren Akdeniz ve Karadeniz ormanları
+küçük, 113–125 kuruşa getiren Marmara, Ege ve İç Anadolu ormanları büyük kuruluyordu;
+ticaret pahalı ormandan almadığı için kereste tesisi ilk aylarda tomruksuz kalıyordu.
+
+**Kural** (`company-rivals-plan.md`, 11. karar). Önce eski boyutlama ve başlangıç fiyatları;
+sonra olmayan her bölgenin talebi o bölgeye varışı (fiyat + taşıma) en ucuz üreticiye,
+eşitlikte verim oranında yazılır; talep değiştiyse dayanak turları bir kez daha koşulur.
+Başlangıçta: Akdeniz tomruk talebi 14.120, Karadeniz 8.472; Marmara/Ege/İç Anadolu 5.648
+(yalnız kendi kerestesi: 4.706 × 1,2).
+
+**Testler.** Yeni: `setup::tests::an_absent_region_s_demand_goes_to_the_cheapest_landed_producer`
+(en ucuz varış alır; eşitlikte yarı yarıya; yolsuz üretici almaz),
+`tree::an_absent_region_s_start_demand_goes_to_the_cheapest_forests` (oyunun kendisi yeni
+boyutlamayı kullanır). Eski `export_demands` testleri fiyatsız (`None`) yoldan aynen geçer;
+hiçbir testin beklentisi değişmedi.
+
+**İz.** 100/100 birebir aynı: gönderilen oyunda her tür her bölgede, iki boyutlama da sıfır.
+
+**Mutasyonlar** (5/5 yakalandı; dosyalar baytı baytına geri): en pahalıyı seçmek, taşımayı
+saymamak, eşitlikte ilk bölgeye vermek, yolsuz üreticiye pay vermek (birim test); oyunun eski
+boyutlamayı kullanması (`tree` testi).
+
+**Ölçüm** (eksik ağaç, 50 oyun × 500 ay; 1. parçadan sonra → 2. parça):
+
+| | 1. parça | 2. parça |
+|---|---|---|
+| Duran / kapanan / yeniden kurulan / yine kapanan | 0 / 0 / 0 / 0 | aynı |
+| Gıda stoğu ÷ ihtiyaç, en düşük (bps) | 13.183 | 13.171 |
+| Isınma en düşük / medyan | 11.914 / 14.509 | 12.389 / 14.518 |
+| Ev eşyası / giysi en düşük; <%95 bölge-ay | %89,7; 6 | %89,8; 5 |
+| Mobilya en düşük; <%95 bölge-ay | %71,1; 1.496 | %86,7; 310 |
+| Mobilya açığı Doğu / Güneydoğu | 683 (ay 25–52) / 807 (ay 25–52) | 120 (ay 25–31) / 185 (ay 25–35) |
+| En büyük firma payı en çok / ort. | %26,6 / %20,7 | %26,1 / %21,2 |
+| Kazanan (0…4) | 43/6/1/0/0 | 45/2/3/0/0 |
+| 500. ayda bağımsız payı, medyan | %18,1 | %17,4 |
+| Son 120 ay firma alım + kurdurma | 28.444 | 27.842 |
+
+Son mal fiyatları ±2 kuruş (mobilya Doğu 207 → 206, Güneydoğu 210 → 209; ev eşyası,
+giysi, gıda, yakıt aynı ya da ±1–2). Ağaç ve gönderilen oyun (firmalı/firmasız) 1.
+parçanın sayılarıyla birebir aynı (kural yalnız olmayan bölge varken çalışır; iz aynı).
+
+**Kalan açık.** Mobilya Doğu'da her oyunda ~6 ay, Güneydoğu'da 8–10 ay (25.–35. ay) %95'in
+altında, en düşük %86,7. Teşhis (tek oyun): Güneydoğu'nun kereste tesisi 40+ ay
+`InputLimited`, 5.500 tomruğun ~3.300'ünü alıyor; ucuz ormanlar (Akdeniz, Karadeniz) dolu
+(`NoPlaces`), pahalı ormanların boş kapasitesi var ama fiyatları alıcının sınırının
+(`highest`) üstünde.
+
+**Denenen ve alınmayan: kıtlıkta bir sonraki satıcı.** Gerçek kıtlıkta (sınırın altındaki
+satıcıların satılabilir stoğu kıtlığa yetmezse) alıcının sınırı stoğu olan bir sonraki en
+ucuz satıcının varış fiyatına çıktı (`trade::shortage_limit`, TDD ile yazıldı). Sonuç:
+eksik ağaçta mobilya **birebir aynı** (310 bölge-ay, %86,7); gönderilen oyunda gıda
+sayıları aynı, ama üç güvence testi kırmızı: `a_shortage_is_not_filled_at_a_loss` (62. ay
+Marmara → Ege zararına kıtlık alımı), `very_expensive_transport_gives_the_game_without_trade`
+ve `a_long_bad_harvest_closes_no_chain`. Hiçbir şeyi düzeltmeyip üç güvenceyi bozduğu için
+alınmadı (yama: `target/backup/s10/shortage-next-seller.patch`). Ağaçta değişmemesi, pahalı
+ormanların kendi kerestelerine ayırdıkları yedeğin üstünde satılabilir stoğu olmadığını
+düşündürüyor: açık büyük olasılıkla ucuz ormanların büyüme hızından (iş yeri) geliyor,
+ticaret sınırından değil. Bu doğrulanmadı; sıradaki iş o.
+
+**Kıtlık b (dokunulmadı).** Karadeniz üç sepet malı, yalnız `price_crisis` oyunlarında 80.
+ay: 5 bölge-ay (1. parçada 6: 80.–81. ay), en düşük %89,8 (önce %89,7).
+
 ---
 
 ## 5. Kabul ölçütleri (şimdi yazıldı; geçsin diye sayı ayarlanmaz)

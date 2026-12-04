@@ -513,6 +513,31 @@ fn the_tree_runs_with_absent_resources() {
     assert!(trace.text().is_some_and(|text| text.contains("ledger 0 0")));
 }
 
+/// Başlangıçta olmayan bölgenin talebi ticaretin alacağı üreticiye yazılır
+/// (`setup::export_demands`): Doğu ve Güneydoğu'nun tomruğu, varışı en ucuz olan
+/// Akdeniz ve Karadeniz ormanlarına gider. Pahalı ormanlar (Marmara, Ege, İç
+/// Anadolu) yalnız kendi keresteleri için kurulur: tomruk talebi = kereste talebi ×
+/// 1,2 (yukarı yuvarlanır). Eskiden talep bütün ormanlara verim oranında
+/// bölünüyordu; pahalı orman, ticaretin hiç almayacağı bir dış satış için
+/// büyük kuruluyordu.
+#[test]
+fn an_absent_region_s_start_demand_goes_to_the_cheapest_forests() {
+    let world = Simulation::new(&scenario("baseline"), &absent_rules())
+        .unwrap()
+        .run(0)
+        .unwrap()
+        .worlds()[0]
+        .clone();
+    let demand = |region: Region, t: usize| world.facilities(region)[t].company.expected_demand;
+    let own = |region: Region| (demand(region, LUMBER) * 12_000).div_ceil(10_000);
+    for region in [Region::Marmara, Region::Ege, Region::IcAnadolu] {
+        assert_eq!(demand(region, TIMBER), own(region), "{}", region.name());
+    }
+    for region in [Region::Akdeniz, Region::Karadeniz] {
+        assert!(demand(region, TIMBER) > own(region), "{}", region.name());
+    }
+}
+
 /// Olmayan türün tesisi kapalıdır ve kapalı kalır; onu kullanan tesis bütün
 /// alımını dışarıdan yapar (ucuz alım değil, kıtlık alımı).
 fn check_absent(history: &History, m: usize, region: Region) {

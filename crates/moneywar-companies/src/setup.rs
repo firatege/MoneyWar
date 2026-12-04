@@ -16,6 +16,7 @@ use crate::{
     market,
     math::{BPS, add, mul, portions, ratio, share},
     month::Opening,
+    trade::Freights,
     world::try_regions,
 };
 
@@ -574,15 +575,26 @@ pub(crate) fn start_demands(
     Ok(demands)
 }
 
+/// Başlangıç fiyatları (bölge sırasıyla, tür numarasıyla; `start_prices`) ve
+/// türlerin bölgeden bölgeye taşıma ücretleri (tür numarasıyla; `trade::freights`).
+pub(crate) type Landing<'a> = (&'a [Vec<Option<u64>>], &'a [Freights]);
+
 /// Bölge başına, tür numarasıyla, türün olmadığı bölgelerin başlangıç talebinden
-/// bu bölgeye düşen: olmayan bölgelerin talebi (oradaki kullanıcıların talebi)
-/// türün bulunduğu bölgelere kaynağın verimi oranında dağıtılır (aşağı
-/// yuvarlanır; en çok bölge sayısından az birim kimseye yazılmaz). Üretici
-/// bölgeler böylece dışarıya satacakları kadarla kurulur. Katman katman
-/// hesaplanır: ek talep de zincirde aşağı iner.
+/// bu bölgeye düşen. Üretici bölgeler böylece dışarıya satacakları kadarla
+/// kurulur. Katman katman hesaplanır: ek talep de zincirde aşağı iner.
+/// - *Fiyatlar bilinmeden* (`landing` yok; ilk boyutlama): olmayan bölgelerin
+///   talebi türün bulunduğu bölgelere kaynağın verimi oranında dağıtılır.
+/// - *Fiyatlar bilinince:* olmayan her bölgenin talebi ticaretin alacağı
+///   üreticiye gider: o bölgeye varış fiyatı (başlangıç fiyatı + taşıma) en düşük
+///   olana; eşitlerde verim oranında. Kaynakta miktar sınırı yoktur (verim işçi
+///   başına çıktıdır), bu yüzden en ucuz üretici talebin tamamını alır. Yolu
+///   olmayan üretici pay almaz; hiçbirine yol yoksa talep kimseye yazılmaz.
+///
+/// Paylar aşağı yuvarlanır; en çok bölge sayısından az birim kimseye yazılmaz.
 pub(crate) fn export_demands(
     types: &Types,
     first: &StepReport,
+    landing: Option<Landing<'_>>,
 ) -> Result<[Vec<u64>; Region::COUNT], CompanyError> {
     let mut exports: [Vec<u64>; Region::COUNT] = std::array::from_fn(|_| vec![0; types.len()]);
     for layer in types.work_order()? {
@@ -596,16 +608,68 @@ pub(crate) fn export_demands(
             let at = kind.index();
             let (absent, present): (Vec<Region>, Vec<Region>) =
                 Region::ALL.into_iter().partition(|r| !t.is_present(*r));
-            let wanted = (absent.iter()).try_fold(0, |sum, r| add(sum, demands[r.index()][at]))?;
-            let weight =
-                (present.iter()).try_fold(0, |sum, r| add(sum, u64::from(land[r.index()])))?;
+            let wanted = |r: &Region| demands[r.index()][at];
+            let parts = match landing {
+                None => {
+                    let all = (absent.iter()).try_fold(0, |sum, r| add(sum, wanted(r)))?;
+                    split(all, &present, &land)?
+                }
+                Some(landing) => (absent.iter()).try_fold([0; Region::COUNT], |sum, r| {
+                    let among = cheapest(*r, &present, at, landing)?;
+                    let part = split(wanted(r), &among, &land)?;
+                    try_regions(|region| add(sum[region.index()], part[region.index()]))
+                })?,
+            };
             for region in present {
-                let part = ratio(wanted, u64::from(land[region.index()]), weight)?;
-                exports[region.index()][at] = part;
+                exports[region.index()][at] = parts[region.index()];
             }
         }
     }
     Ok(exports)
+}
+
+/// `units`, `among` bölgelerine kaynağın verimi oranında (aşağı yuvarlanır).
+fn split(
+    units: u64,
+    among: &[Region],
+    land: &[u32; Region::COUNT],
+) -> Result<[u64; Region::COUNT], CompanyError> {
+    let weight = (among.iter()).try_fold(0, |sum, r| add(sum, u64::from(land[r.index()])))?;
+    let mut parts = [0; Region::COUNT];
+    for region in among {
+        parts[region.index()] = ratio(units, u64::from(land[region.index()]), weight)?;
+    }
+    Ok(parts)
+}
+
+/// `to` bölgesine varış fiyatı en düşük üreticiler (`present` içinden; fiyatı
+/// ve yolu olanlar). Varış fiyatı ticaretin hesabıdır: satıcının fiyatı + yolun
+/// taşıma ücreti.
+fn cheapest(
+    to: Region,
+    present: &[Region],
+    at: usize,
+    (prices, freights): Landing<'_>,
+) -> Result<Vec<Region>, CompanyError> {
+    let landed = |from: Region| -> Result<Option<u64>, CompanyError> {
+        let price = prices
+            .get(from.index())
+            .and_then(|p| p.get(at))
+            .copied()
+            .flatten();
+        let freight = freights.get(at).and_then(|f| f[from.index()][to.index()]);
+        price.zip(freight).map(|(p, f)| add(p, f)).transpose()
+    };
+    let offers = (present.iter())
+        .map(|r| Ok(landed(*r)?.map(|price| (*r, price))))
+        .collect::<Result<Vec<_>, CompanyError>>()?;
+    let best = offers.iter().flatten().map(|(_, price)| *price).min();
+    Ok(offers
+        .into_iter()
+        .flatten()
+        .filter(|(_, price)| Some(*price) == best)
+        .map(|(r, _)| r)
+        .collect())
 }
 
 /// Bir türün tesisi: `inputs`, türün girdileri ve her birinin başlangıç
@@ -1159,7 +1223,7 @@ mod tests {
         let (_, _, first) = baseline();
         let types = saltless(Region::Ege);
         let salt = start_demands(&types, &first, Region::Ege, &[]).unwrap()[2];
-        let exports = export_demands(&types, &first).unwrap();
+        let exports = export_demands(&types, &first, None).unwrap();
         assert_eq!(exports[Region::Ege.index()], [0, 0, 0, 0]);
         for region in Region::ALL.into_iter().filter(|r| *r != Region::Ege) {
             assert_eq!(
@@ -1169,14 +1233,14 @@ mod tests {
                 region.name()
             );
         }
-        let all = export_demands(&bakery_chain(true), &first).unwrap();
+        let all = export_demands(&bakery_chain(true), &first, None).unwrap();
         assert!(all.iter().flatten().all(|e| *e == 0));
         // Verim oranı: Marmara'nın verimi iki kat.
         let mut list: Vec<FacilityType> = types.all().cloned().collect();
         let mut land = [10_000; Region::COUNT];
         (land[Region::Ege.index()], land[Region::Marmara.index()]) = (0, 20_000);
         list[2].land_bps = Some(land);
-        let rich = export_demands(&Types::from_list(list).unwrap(), &first).unwrap();
+        let rich = export_demands(&Types::from_list(list).unwrap(), &first, None).unwrap();
         assert_eq!(rich[Region::Marmara.index()][2], salt * 2 / 7);
         assert_eq!(rich[Region::Akdeniz.index()][2], salt / 7);
         // Ek talep bölgenin kendi talebine eklenir ve girdilerine iner.
@@ -1186,12 +1250,74 @@ mod tests {
         chain[1].land_bps = Some(land);
         let millless = Types::from_list(chain).unwrap();
         let flour = start_demands(&millless, &first, Region::Ege, &[]).unwrap()[1];
-        let exports = export_demands(&millless, &first).unwrap();
+        let exports = export_demands(&millless, &first, None).unwrap();
         let at = Region::Marmara.index();
         let own = start_demands(&millless, &first, Region::Marmara, &[]).unwrap();
         let more = start_demands(&millless, &first, Region::Marmara, &exports[at]).unwrap();
         assert_eq!(more[1], own[1] + flour / 6);
         assert_eq!(more[3], own[3] + 2 * (flour / 6), "un tahıl ister");
+    }
+
+    /// Başlangıç fiyatları bilinince olmayan bölgenin talebi ticaretin gerçekten
+    /// alacağı üreticiye gider: varış fiyatı (başlangıç fiyatı + taşıma) en düşük
+    /// olana; eşitlerde verim oranında. Yolu olmayan üretici pay almaz; hiçbir
+    /// üreticiye yol yoksa kimse almaz.
+    #[test]
+    fn an_absent_region_s_demand_goes_to_the_cheapest_landed_producer() {
+        let (_, _, first) = baseline();
+        let types = saltless(Region::Ege);
+        let salt = start_demands(&types, &first, Region::Ege, &[]).unwrap()[2];
+        let (ege, marmara, akdeniz) = (
+            Region::Ege.index(),
+            Region::Marmara.index(),
+            Region::Akdeniz.index(),
+        );
+        let prices: Vec<Vec<Option<u64>>> = (Region::ALL.iter())
+            .map(|r| {
+                let price = match *r {
+                    Region::Marmara => 100,
+                    Region::Akdeniz => 90,
+                    _ => 120,
+                };
+                vec![Some(1), Some(1), Some(price), Some(1)]
+            })
+            .collect();
+        let road = |akdeniz_freight| {
+            let mut salt: crate::trade::Freights = [[Some(10); Region::COUNT]; Region::COUNT];
+            salt[akdeniz][ege] = Some(akdeniz_freight);
+            vec![
+                [[None; Region::COUNT]; Region::COUNT],
+                [[None; Region::COUNT]; Region::COUNT],
+                salt,
+                [[None; Region::COUNT]; Region::COUNT],
+            ]
+        };
+        let exports = |freights: &[crate::trade::Freights]| {
+            export_demands(&types, &first, Some((&prices, freights))).unwrap()
+        };
+        let one = exports(&road(30));
+        assert_eq!(
+            one[marmara][2], salt,
+            "Marmara 110, Akdeniz 120, diğerleri 130"
+        );
+        assert!(
+            Region::ALL
+                .iter()
+                .filter(|r| r.index() != marmara)
+                .all(|r| one[r.index()][2] == 0)
+        );
+        let tie = exports(&road(20));
+        assert_eq!(
+            (tie[marmara][2], tie[akdeniz][2]),
+            (salt / 2, salt / 2),
+            "eşit varış"
+        );
+        let mut cut = road(30);
+        for row in &mut cut[2] {
+            row[ege] = None;
+        }
+        let none = exports(&cut);
+        assert!(none.iter().all(|e| e[2] == 0), "yol yok");
     }
 
     /// Bölgede olmayan kullanıcının talebi bölgenin girdi talebine girmez (o

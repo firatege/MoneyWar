@@ -1470,6 +1470,32 @@ tesis vardır, firmalar o tesisin parçalarını (seviyelerini) alır ya da kura
       kâra döner (kapalı ticarette %10 hasat: fiyat 402 → 2.181, ayda ~1,9 milyon TL kâr).
       Bilinçli bırakıldı (kıtlıkta fiyat yükselir); ayrı karar.
     - Testler ve ölçüm: `goods-chains-plan.md` §4.6, "Girdinin yettiği kadar çalışma (s10)".
+11. **Olmayan bölgenin başlangıç talebi ticaretin alacağı üreticiye (2026-12-04, s10, 2.
+    parça; kod `setup::export_demands`, `world::settle_refs`).** Victoria 3'te bir binanın
+    pazarı, malı oraya en ucuza getirendir. Eskiden kaynağı olmayan bölgenin başlangıç
+    talebi türün bulunduğu bütün bölgelere verim oranında bölünüyordu: ticaretin hiç
+    almayacağı pahalı üretici (ör. Marmara ormanı, tomruğu Doğu'ya 113–125 kuruşa
+    gelir) büyük kuruluyor, ucuz üretici (Akdeniz/Karadeniz, 43–46) küçük kalıyordu.
+    - *Kural:* üreticiler önce eskisi gibi verim oranında boyutlanır ve başlangıç
+      fiyatları kurulur. Sonra olmayan her bölgenin talebi, o bölgeye varış fiyatı
+      (başlangıç fiyatı + ticaretin taşıma hesabı, `trade::freights`) en düşük
+      üreticiye yazılır; eşit varışta verim oranında bölünür (kimlik ya da sıra yok).
+      Yolu olmayan üretici pay almaz; hiçbirine yol yoksa talep yazılmaz. Talep
+      değiştiyse ülke dayanağının turları bir kez daha koşulur.
+    - *Neden bir kez:* üreticinin başlangıç fiyatı talebine yalnız çekirdek kadronun
+      maliyetiyle bağlıdır; ikinci boyutlama en ucuzu değiştirmez. Tekrarlayan bir
+      "fiyat ↔ talep" döngüsü gerekmedi.
+    - *Gönderilen oyun:* bütün türler her bölgede olduğu için iki boyutlama da sıfırdır;
+      iz 100/100 aynı.
+    - *Denenen ve alınmayan:* "gerçek kıtlıkta alıcı stoğu olan bir sonraki en ucuz
+      satıcıya da gider" kuralı (kıtlık sınırı `highest`, uygun satıcıların stoğu
+      kıtlığa yetmezse bir sonraki satıcının varışına çıkar). Kaynağı eksik ağaçta
+      mobilya açığını hiç değiştirmedi (310 bölge-ay, birebir aynı), gönderilen
+      oyunun üç güvence testini bozdu (`a_shortage_is_not_filled_at_a_loss`,
+      `very_expensive_transport_gives_the_game_without_trade`,
+      `a_long_bad_harvest_closes_no_chain`). Açık büyük olasılıkla satıcı bulamamaktan
+      değil ucuz ormanların büyüme hızından geliyor (doğrulanmadı; bkz. §4.6). Kod: `target/backup/s10/shortage-next-seller.patch`.
+    - Testler ve ölçüm: `goods-chains-plan.md` §4.6, "Olmayan bölgenin talebi (s10, 2. parça)".
 
 ### Önerilen hesaplar (kâr payının bölünmesi 4. adımda yazıldı; satın alma fiyatı 5. adımda)
 
