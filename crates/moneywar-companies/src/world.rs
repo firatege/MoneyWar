@@ -334,7 +334,7 @@ impl Simulation {
             place_value: sites[i].place_value,
             outside_costs: &sites[i].outside_costs,
         });
-        let seens = found::seens(&areas, &self.types, &self.freights)?;
+        let seens = self.seens(&areas, &offers)?;
         let prospects = found::prospects(&areas, &seens, &self.types)?;
         let ((locals, firms, firm_reports, owners), purchases, (builds, taken), ties) =
             self.deal(&settled, (&sites, &prospects), month)?;
@@ -579,6 +579,22 @@ impl Simulation {
                 })
             })
             .collect()
+    }
+
+    /// Kapalı tesislerin gördükleri (`found::seens`); yurt dışı varışı bu ayın
+    /// tekliflerinden.
+    fn seens(
+        &self,
+        areas: &[found::Area; Region::COUNT],
+        offers: &[Option<Offer<'_>>],
+    ) -> Result<found::Seens, CompanyError> {
+        let abroad = (offers.iter().zip(&self.freights).zip(self.types.all()))
+            .map(|((offer, paths), t)| match offer {
+                Some(offer) => trade::landed(t.kind, offer, paths),
+                None => Ok([None; Region::COUNT]),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        found::seens(areas, &self.types, (&self.freights, &abroad))
     }
 
     /// Bölgeler arası ticaretin (`books::check_trade`) ve dış ticaretin hesabı

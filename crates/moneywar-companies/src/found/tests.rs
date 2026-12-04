@@ -125,6 +125,30 @@ fn a_dearer_new_price_is_not_founded() {
     assert_eq!(found(0, &with_import(1_162)), None);
 }
 
+/// Mal dışarıdan geliyorsa alıcılar bugün varış fiyatını öder: yeni fiyat
+/// (1.163) donmuş fiyattan (1.000) yüksek olsa da varıştan yüksek değilse
+/// kurulur. Hiçbir yerden gelmiyorsa sınır yine donmuş fiyattır.
+#[test]
+fn a_dear_import_lets_a_price_above_the_frozen_one_found() {
+    let plant = Plant {
+        company: Company {
+            price: 1_000,
+            ..closed().company
+        },
+        ..closed()
+    };
+    let at = |import_price| {
+        let seen = Seen {
+            import_price,
+            ..seen(10_000)
+        };
+        prospect(&plant, &seen, &rules(0), true).unwrap()
+    };
+    assert!(at(Some(1_163)).is_some());
+    assert_eq!(at(Some(1_162)), None);
+    assert_eq!(at(None), None);
+}
+
 /// Hasat yoksa, girdi gelemiyorsa, tür bölgede yoksa ya da tesis açıksa
 /// (ya da kuruluyorsa) hesap yoktur.
 #[test]
@@ -327,4 +351,96 @@ fn the_first_step_holds_the_core_crew_and_one_maker() {
     let p = prospect(&small, &cheap, &rules(2), true).unwrap().unwrap();
     assert_eq!((p.levels, p.places, p.sales, p.jobs), (2, 4, 28, 4));
     assert_eq!((p.price, p.profit(10_000).unwrap()), (911, 1_068));
+}
+
+/// Ağaç (gönderilen ortak kurallarla), ham petrol yalnız Ege'de.
+fn tree_with_oil_only_in_ege() -> crate::CompanyRules {
+    let shipped: serde_json::Value =
+        serde_json::from_str(include_str!("../../scenarios/food.json")).unwrap();
+    let tree: serde_json::Value =
+        serde_json::from_str(include_str!("../../tests/common/tree.json")).unwrap();
+    let mut json = shipped.as_object().unwrap().clone();
+    for key in ["goods", "facilities", "regions"] {
+        json.insert(key.to_owned(), tree[key].clone());
+    }
+    let mut rules =
+        crate::CompanyRules::from_json(&serde_json::Value::Object(json).to_string()).unwrap();
+    for (key, resources) in &mut rules.regions {
+        if key != "ege" {
+            resources.remove("oil");
+        }
+    }
+    rules
+}
+
+/// Kapalı tesisin malı ve girdisi yurt dışından da gelir: varış, yurt içi ve
+/// yurt dışı varışın en ucuzudur; ikisi de yoksa `None`. Ege'nin petrol kuyusu
+/// ve kimya tesisi kapatılır; ülkede başka petrol yok.
+#[test]
+fn a_closed_plant_sees_foreign_arrivals_for_its_good_and_inputs() {
+    const OIL: usize = 6;
+    const CHEMICAL: usize = 7;
+    let rules = tree_with_oil_only_in_ege();
+    let json = include_str!("../../../moneywar-society/scenarios/baseline.json");
+    let scenario = moneywar_society::Scenario::from_json(json).unwrap();
+    let sim = crate::Simulation::new(&scenario, &rules).unwrap();
+    let (world, report) = sim.step(&sim.start()).unwrap();
+    let types = Types::new(&rules).unwrap();
+    let books: [Rulebook; Region::COUNT] =
+        std::array::from_fn(|i| Rulebook::new(&rules, &types, Region::ALL[i]).unwrap());
+    let shut = |plant: &Plant| Plant {
+        company: Company {
+            capacity: 0,
+            project: None,
+            ..plant.company.clone()
+        },
+        ..plant.clone()
+    };
+    let locals: [Local; Region::COUNT] = std::array::from_fn(|i| {
+        let local = world.locals[i].clone();
+        if i != Region::Ege.index() {
+            return local;
+        }
+        let plants = (local.facilities().enumerate())
+            .map(|(k, p)| {
+                if k == OIL || k == CHEMICAL {
+                    shut(p)
+                } else {
+                    p.clone()
+                }
+            })
+            .collect();
+        local.with_facilities(plants).unwrap()
+    });
+    let reports: [Vec<CompanyReport>; Region::COUNT] = std::array::from_fn(|i| {
+        report.facilities[i]
+            .iter()
+            .map(|f| f.company.clone())
+            .collect()
+    });
+    let outside = vec![0; types.len()];
+    let areas: [Area; Region::COUNT] = std::array::from_fn(|i| Area {
+        local: &locals[i],
+        reports: &reports[i],
+        rules: &books[i],
+        wage: 9_500,
+        place_value: 57_000,
+        outside_costs: &outside,
+    });
+    let freights = vec![crate::trade::Freights::default(); types.len()];
+    let ege = Region::Ege.index();
+    let seen_with = |abroad: &Abroad| {
+        let seens = seens(&areas, &types, (&freights, abroad)).unwrap();
+        let at = |k: usize| seens[ege][k].clone().unwrap();
+        (
+            at(OIL).import_price,
+            at(CHEMICAL).inputs[0].1,
+            at(CHEMICAL).import_price,
+        )
+    };
+    assert_eq!(seen_with(&[]), (None, None, None));
+    let mut abroad = vec![[None; Region::COUNT]; types.len()];
+    abroad[OIL][ege] = Some(500);
+    abroad[CHEMICAL][ege] = Some(900);
+    assert_eq!(seen_with(&abroad), (Some(500), Some(500), Some(900)));
 }

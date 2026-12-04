@@ -14,12 +14,12 @@
 //! - **Kâr:** satış × fiyat − açılan bütün işlerin maaşı (çekirdek kadro ve
 //!   yukarı yuvarlanan işçiler dahil; hepsi dolu sayılır) − girdiler − dış
 //!   girdi. Pozitif değilse kurulmaz.
-//! - Talep alıcıların bugün baktığı fiyatla (kapalı tesisin donmuş fiyatı,
-//!   yerel alıcıların bütçe dayanağı) ölçülür; yeni fiyat bundan ya da malın
-//!   dışarıdan en ucuz varış fiyatından yüksekse kurulmaz (alıcılar ucuz alımı
-//!   sürdürür).
-//! - Girdisi elde edilemeyen (yerel üreticisi kapalı ve dışarıdan da
-//!   gelemeyen) tür kurulmaz.
+//! - Yeni fiyat, malın bölgeye en ucuz varış fiyatından (başka bölgelerin açık
+//!   üreticilerinden ya da yurt dışından, gümrük ve taşıma dahil) yüksekse
+//!   kurulmaz: alıcılar bugün onu öder, ucuz alımı sürdürür. Mal hiçbir yerden
+//!   gelmiyorsa sınır kapalı tesisin donmuş fiyatıdır (talep o fiyatla ölçüldü).
+//! - Girdisi elde edilemeyen (yerel üreticisi kapalı, başka bölgeden ya da
+//!   yurt dışından da gelemeyen) tür kurulmaz.
 //!
 //! Önce firmalar: yeniden kurma firmanın tekliflerinden biridir (`choose`);
 //! geri ödemesi bu kârdan (firmanın verimiyle), yapım ayları dahil. Kârlı
@@ -86,7 +86,8 @@ pub(crate) struct Seen {
     pub place_value: u64,
     pub outside_cost: u64,
     pub inputs: Vec<(Input, Option<u64>)>,
-    /// Aynı malın başka bölgelerden en ucuz varış fiyatı (gelemiyorsa `None`).
+    /// Aynı malın başka bölgelerden ya da yurt dışından en ucuz varış fiyatı
+    /// (gelemiyorsa `None`).
     pub import_price: Option<u64>,
 }
 
@@ -204,11 +205,10 @@ pub(crate) fn prospect(
         construction: mul(places, seen.place_value)?,
         start_cash: mul(wages, u64::from(rules.start_cash_months))?,
     };
-    // Talep, alıcıların bugün baktığı fiyatla (kapalı tesisin donmuş fiyatı)
-    // ölçüldü; daha pahalı satacak tesis bu satışı bekleyemez. Dışarıdan daha
-    // ucuza gelen malı alıcılar ucuz alım olarak almaya devam eder.
-    let is_affordable =
-        found.price <= c.price && seen.import_price.is_none_or(|p| found.price <= p);
+    // Alıcılar bugün malın varış fiyatını öder; daha ucuza gelen malı ucuz alım
+    // olarak almaya devam eder. Hiçbir yerden gelmiyorsa talep kapalı tesisin
+    // donmuş fiyatıyla ölçüldü; daha pahalı satacak tesis onu bekleyemez.
+    let is_affordable = found.price <= seen.import_price.unwrap_or(c.price);
     Ok((is_affordable && found.profit(plant.base_input_bps)? > 0).then_some(found))
 }
 
@@ -414,15 +414,27 @@ pub(crate) struct Area<'a> {
     pub outside_costs: &'a [u64],
 }
 
+/// Mal başına (tür numarasıyla) bu ay bölgelere yurt dışından en ucuz varış;
+/// dış ticaret yoksa boş.
+pub(crate) type Abroad = [[Option<u64>; Region::COUNT]];
+
 /// Bu ayın kapalı tesislerinin gördükleri. Girdinin fiyatı, yerel üreticisi
 /// açıksa (ya da kuruluyorsa) onun fiyatı, ticaret açıksa açık üreticisi olan
-/// başka bölgelerden varış fiyatı (fiyat + taşıma); en ucuzu. Hiçbiri yoksa
-/// girdi bölgeye ulaşamaz.
+/// başka bölgelerden varış fiyatı (fiyat + taşıma) ve yurt dışından varış
+/// fiyatı (`abroad`); en ucuzu. Hiçbiri yoksa girdi bölgeye ulaşamaz.
 pub(crate) fn seens(
     areas: &[Area; Region::COUNT],
     types: &Types,
-    freights: &[Freights],
+    (freights, abroad): (&[Freights], &Abroad),
 ) -> Result<Seens, CompanyError> {
+    let arrival = |good: Kind, to: usize| -> Result<Option<u64>, CompanyError> {
+        let home = input_price(areas, freights, good, to)?;
+        let outside = abroad.get(good.index()).and_then(|a| a[to]);
+        Ok(match (home, outside) {
+            (Some(h), Some(o)) => Some(h.min(o)),
+            (h, o) => h.or(o),
+        })
+    };
     try_regions(|region| {
         let i = region.index();
         let area = &areas[i];
@@ -435,7 +447,7 @@ pub(crate) fn seens(
                     return Ok(None);
                 }
                 let inputs = (types.get(plant.kind)?.inputs.iter())
-                    .map(|input| Ok((*input, input_price(areas, freights, input.good, i)?)))
+                    .map(|input| Ok((*input, arrival(input.good, i)?)))
                     .collect::<Result<Vec<_>, CompanyError>>()?;
                 let outside_cost = (area.outside_costs.get(plant.kind.index()).copied())
                     .ok_or(CompanyError::Inconsistent("türün dış girdi bedeli yok"))?;
@@ -447,7 +459,7 @@ pub(crate) fn seens(
                     place_value: area.place_value,
                     outside_cost,
                     inputs,
-                    import_price: input_price(areas, freights, plant.kind, i)?,
+                    import_price: arrival(plant.kind, i)?,
                 }))
             })
             .collect()
@@ -646,8 +658,7 @@ fn rebuilt(
     let core = (w(seen.wage) * w(own.core_crew)).div_ceil(sales);
     let cost = labor + unit_inputs + core;
     let price = cost + cost * w(u64::from(own.normal_margin_bps)) / full;
-    let import = seen.import_price.map_or(u128::MAX, w);
-    if price > w(c.price) || price > import {
+    if price > w(seen.import_price.unwrap_or(c.price)) {
         return None;
     }
     let efficiency = firm.map_or(Some(full), |f| {

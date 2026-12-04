@@ -1387,12 +1387,18 @@ tesis vardır, firmalar o tesisin parçalarını (seviyelerini) alır ya da kura
        (doluluk × iş yeri − çekirdek kadro, × işçi başı üretim × hasat).
      - *Fiyat:* yeni tesisin birim maliyeti (maaş, girdiler, dış bedel) + çekirdek kadro
        maliyeti, normal marjla (`market::normal_price`). Girdi fiyatı bölgedeki üreticinin
-       fiyatı, yoksa en ucuz varış fiyatı (başka bölgenin fiyatı + taşıma).
+       fiyatı, yoksa en ucuz varış fiyatı (başka bölgenin fiyatı + taşıma ya da yurt
+       dışından varış: pazar fiyatı + dış taşıma + gümrük + iç taşıma; s12).
      - *Kârlılık:* kâr = satış × fiyat − **bütün açılan işlerin** maaşı (çekirdek kadro
        dahil, işçi sayısı yukarı yuvarlanır) − girdiler − dış bedel > 0. Ayrıca fiyat
-       kapalı tesisin donmuş fiyatını (alıcıların talebi o fiyatla ölçüldü) ve aynı malın
-       dışarıdan en ucuz varış fiyatını aşmamalı (aşarsa alıcılar ucuz alımı sürdürür ve
-       yeni tesis satamaz). Hasat 0 ya da bir girdisi bölgeye ulaşamıyorsa hesap yoktur.
+       aynı malın bölgeye en ucuz varış fiyatını (başka bölgelerden ya da yurt dışından,
+       gümrük dahil) aşmamalı: alıcılar bugün onu öder; aşarsa ucuz alımı sürdürür ve
+       yeni tesis satamaz. Mal hiçbir yerden gelmiyorsa sınır kapalı tesisin donmuş
+       fiyatıdır (alıcıların talebi o fiyatla ölçüldü). Hasat 0 ya da bir girdisi bölgeye
+       ulaşamıyorsa hesap yoktur. *s12 değişikliği:* eskiden donmuş fiyat her zaman sınırdı
+       ve yurt dışı varış sayılmıyordu; ithalata yenilip kapanan kuyu, dış fiyat dört
+       katına çıksa da yeniden kurulmuyordu (yeni fiyat 380 > donmuş 373; ayrıntı
+       `foreign-trade-plan.md` §12).
      - *Bedel:* iş yerleri × iş yeri değeri (yapım) + açılış kasası (maaş ×
        `start_cash_months`).
      - *Önce firmalar:* kârlı görünen kuruluş her firmaya bir kurdurma teklifidir

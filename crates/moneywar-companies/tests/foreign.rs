@@ -382,3 +382,58 @@ fn the_page_shows_foreign_trade_only_when_there_is_some() {
     let without = page(tree());
     assert!(!without.contains("Dış ticaret, bütün oyun"));
 }
+
+/// Ham petrol yalnız Ege'de, az verimle; ucuz ithalat kuyuyu kapatır. Dış fiyat
+/// ucuzken kuyu yeniden kurulmaz (maliyet artı fiyatı ithalatın varış
+/// fiyatından yüksek); 120. aydan sonra petrol satan pazarlarda fiyat dört katına
+/// çıkınca kuyu yeniden kurulur, açık kalır ve ülke petrolsüz kalmaz (Victoria 3:
+/// ithalata yenilen bina kapanır, kârlı olunca yeniden yapılır).
+#[test]
+fn a_well_closed_by_imports_is_refounded_when_imports_get_dear() {
+    const OIL: usize = 6;
+    const CHEMICAL: usize = 7;
+    const DEAR: usize = 120;
+    let mut rules = tree();
+    for key in common::REGION_KEYS.iter().filter(|k| **k != "ege") {
+        rules.regions.get_mut(*key).unwrap().remove("oil");
+    }
+    let mut foreign = markets();
+    for market in &mut foreign.markets {
+        if market.sells.contains_key("crude_oil") {
+            market.moves.shocks = vec![moneywar_companies::Shock {
+                from: u32::try_from(DEAR).unwrap(),
+                to: 1_000,
+                bps: 40_000,
+            }];
+        }
+    }
+    let history = play(&scenario("baseline"), &with_foreign(rules, foreign), 240);
+    let open = |m: usize| {
+        history.worlds()[m].facilities(Region::Ege)[OIL]
+            .company
+            .capacity
+            > 0
+    };
+    let founded: Vec<usize> = (history.reports().iter().enumerate())
+        .filter(|(_, r)| r.refounds.iter().any(|f| (f.region, f.plant) == (1, OIL)))
+        .map(|(m, _)| m + 1)
+        .collect();
+    let closed = (1..DEAR)
+        .find(|m| !open(*m))
+        .expect("ucuz ithalat kuyuyu kapatır");
+    println!("kapandı {closed}, kuruldu {founded:?}");
+    assert!(founded.iter().all(|m| *m >= DEAR), "ucuz ithalatta kuruldu");
+    let first = *founded.first().expect("pahalı ithalatta yeniden kurulmadı");
+    assert!(first < DEAR + 24, "{first}");
+    assert!((first + 12..=240).all(open), "yeniden kurulan kuyu kapandı");
+    let missing: u64 = (history.reports()[200..].iter())
+        .flat_map(|r| &r.facilities)
+        .map(|f| f[CHEMICAL].materials[0].missing)
+        .sum();
+    let made: u64 = (history.reports()[200..].iter())
+        .flat_map(|r| &r.facilities)
+        .map(|f| f[OIL].company.produced)
+        .sum();
+    println!("201–240. ay: petrol {made}, kimya eksiği {missing}");
+    assert!(made > 0);
+}

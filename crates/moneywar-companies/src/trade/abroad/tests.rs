@@ -285,3 +285,39 @@ fn a_gate_tie_is_drawn_from_the_seed() {
     assert_eq!(picks, (0..24).map(chosen).collect::<Vec<_>>());
     assert!(picks.contains(&Some(0)) && picks.contains(&Some(2)));
 }
+
+/// Bölgeye en ucuz dış varış: pazar fiyatı + dış taşıma 20 + %10 gümrük + iç
+/// taşıma, satan pazarların en ucuzu (marjsız). Alan pazar sayılmaz; yolu
+/// olmayan bölgeye varış yoktur.
+#[test]
+fn the_landed_price_is_the_cheapest_selling_market_with_tariff_and_freight() {
+    let quotes = [
+        quote(0, Side::Sells, (0, 300), 100),
+        quote(1, Side::Sells, (3, 280), 100),
+        quote(2, Side::Buys, (1, 10), 100),
+    ];
+    let offer = Offer {
+        quotes: &quotes,
+        tariff: Tariff {
+            import_bps: 1_000,
+            export_bps: 0,
+        },
+        office: OFFICE,
+        draw: (7, 1),
+    };
+    let paths = freights(&rules(), FREIGHT).unwrap();
+    let landed = landed(Kind::RAW, &offer, &paths).unwrap();
+    // Kapı 0: 320 + 32 = 352; kapı 3: 300 + 30 = 330.
+    assert_eq!(
+        landed,
+        [
+            Some(352),
+            Some(350),
+            Some(340),
+            Some(330),
+            Some(340),
+            Some(350),
+            None
+        ]
+    );
+}

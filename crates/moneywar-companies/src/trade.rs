@@ -23,6 +23,7 @@ use crate::{
 
 mod abroad;
 
+pub(crate) use abroad::landed;
 pub use abroad::{Direction, ForeignRoute};
 
 const N: usize = Region::COUNT;

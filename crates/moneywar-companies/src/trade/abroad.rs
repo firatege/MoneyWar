@@ -144,6 +144,22 @@ pub(super) fn sellers(
     Ok(sellers)
 }
 
+/// Malın bu ay her bölgeye yurt dışından en ucuz varış fiyatı (pazar fiyatı +
+/// dış taşıma + gümrük + iç taşıma; marjsız); hiçbir pazar satmıyorsa ya da
+/// bölgeye yol yoksa `None`.
+pub(crate) fn landed(
+    good: Kind,
+    offer: &Offer<'_>,
+    freights: &Freights,
+) -> Result<[Option<u64>; N], CompanyError> {
+    let sellers = sellers(good, offer, freights)?;
+    Ok(std::array::from_fn(|to| {
+        (sellers.iter())
+            .filter_map(|s| s.landing[to].map(|l| l.landed))
+            .min()
+    }))
+}
+
 /// İthalat gönderileri: bir pazarın derinliğini aşan istekler orantılı kesilir.
 pub(super) fn ship(
     sellers: &[Seller],
