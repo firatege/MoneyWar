@@ -1,296 +1,296 @@
 {
   "games": [
     {
-      "firm_less": "01748da55066f3c1",
-      "firms": "d4e0e3eb41dd53f8",
+      "firm_less": "e88a41857eacd1b7",
+      "firms": "6b48a96495a8c432",
       "name": "aging"
     },
     {
       "firm_less": "3a27526f112c9943",
-      "firms": "fc07e66e6929f6c0",
+      "firms": "b63ad533de246f31",
       "name": "away"
     },
     {
       "firm_less": "2d701c31df54cd45",
-      "firms": "9c31c08f5eee3c04",
+      "firms": "2f9bac41142fd1e2",
       "name": "baseline"
     },
     {
       "firm_less": "755f0ffde4c1dde1",
-      "firms": "d3a583695f1911a7",
+      "firms": "07ab620258c0e315",
       "name": "craft"
     },
     {
       "firm_less": "5673bd8abfce8e00",
-      "firms": "da49be042ed929d6",
+      "firms": "45b81442dc98055a",
       "name": "crisis"
     },
     {
-      "firm_less": "fdbbeb8e2130902c",
-      "firms": "421931bae8cf167e",
+      "firm_less": "a7fdba9ff122fa70",
+      "firms": "701f6aff08614184",
       "name": "growing"
     },
     {
       "firm_less": "48699d43f2702f59",
-      "firms": "906295ba12429c6d",
+      "firms": "28ac16ad9d56e4e3",
       "name": "migration"
     },
     {
-      "firm_less": "ab46588624770142",
-      "firms": "4b2dc224e64039e1",
+      "firm_less": "30e64f5edca7a70d",
+      "firms": "9cc17e444d66a60b",
       "name": "mixed"
     },
     {
-      "firm_less": "a2356e25e5d7df68",
-      "firms": "0042ac8a46d74b32",
+      "firm_less": "39c37b7b0134e2e6",
+      "firms": "8f6e7807dda0145c",
       "name": "price_crisis"
     },
     {
       "firm_less": "60c7b526d2595cc4",
-      "firms": "c27bb8cc93775dc9",
+      "firms": "1c8d5c6c65180a6d",
       "name": "together"
     },
     {
-      "firm_less": "437e769d07c5666a",
-      "firms": "7f1c8db661500f7b",
+      "firm_less": "5e6c4a3c67df035f",
+      "firms": "e41d4e465be65c8c",
       "name": "dev-00-aging"
     },
     {
-      "firm_less": "82572acdeb144166",
-      "firms": "964811f589c8c1bf",
+      "firm_less": "700f22e35833cfa9",
+      "firms": "876339c0d9053689",
       "name": "dev-01-aging"
     },
     {
-      "firm_less": "ee7d300397345768",
-      "firms": "83aad6694bce0a55",
+      "firm_less": "d308395bad8e98ff",
+      "firms": "ceff7b2194eeffab",
       "name": "dev-02-aging"
     },
     {
-      "firm_less": "e2a2094fd40526cb",
-      "firms": "9da8ea9d9379e72c",
+      "firm_less": "4bd56bf66677c82b",
+      "firms": "67e5acd3981b962c",
       "name": "dev-03-aging"
     },
     {
       "firm_less": "869af6cf6a348c55",
-      "firms": "5fa7a4931ff029fe",
+      "firms": "c0e2d0ee8cbe29f8",
       "name": "dev-04-away"
     },
     {
       "firm_less": "8ffa3205b650836d",
-      "firms": "29b109f4f814d69a",
+      "firms": "b5671fdf86725db3",
       "name": "dev-05-away"
     },
     {
       "firm_less": "8ef58558ad701a0a",
-      "firms": "d1d22cd8bc65ad65",
+      "firms": "fbd3330acd6d963c",
       "name": "dev-06-away"
     },
     {
       "firm_less": "2ec2a987b46d0220",
-      "firms": "dbabbeeba9d81ecf",
+      "firms": "804f4e414d1cbf51",
       "name": "dev-07-away"
     },
     {
       "firm_less": "f9a731ee93f4cc16",
-      "firms": "1e0ec33e0771a989",
+      "firms": "cf21d08ac96c0525",
       "name": "dev-08-baseline"
     },
     {
       "firm_less": "3c0d0ea2a950ae0b",
-      "firms": "0dee1af2101b226d",
+      "firms": "cc9ea454145f4e21",
       "name": "dev-09-baseline"
     },
     {
       "firm_less": "015ea11c4984154f",
-      "firms": "99275115092c553d",
+      "firms": "1eca7a4dcf991a87",
       "name": "dev-10-baseline"
     },
     {
       "firm_less": "a5be3b412c99590f",
-      "firms": "95155bc02afa960f",
+      "firms": "41d58ebb61139d03",
       "name": "dev-11-baseline"
     },
     {
       "firm_less": "9d613431060806cd",
-      "firms": "a89243ddba9a0572",
+      "firms": "3a4c2918421aca5f",
       "name": "dev-12-craft"
     },
     {
       "firm_less": "11939830a59674eb",
-      "firms": "22ecd58c9567a411",
+      "firms": "92a356c00f4a0e4f",
       "name": "dev-13-craft"
     },
     {
       "firm_less": "05158e19b271520a",
-      "firms": "2102e9c121562bee",
+      "firms": "1034fa14669520fa",
       "name": "dev-14-craft"
     },
     {
       "firm_less": "afbfd49321953cca",
-      "firms": "8188043b5d53f3c5",
+      "firms": "065c1a0fc744792c",
       "name": "dev-15-craft"
     },
     {
       "firm_less": "907f89ed186a2a31",
-      "firms": "64c07dc30b6553d3",
+      "firms": "4ba052db3cf392ec",
       "name": "dev-16-crisis"
     },
     {
       "firm_less": "bbcd581bd3841b24",
-      "firms": "15cc201ba5a8b876",
+      "firms": "d6e28f08f00f696f",
       "name": "dev-17-crisis"
     },
     {
       "firm_less": "b9d1b4a301e97c29",
-      "firms": "bb874e7c78327c10",
+      "firms": "5ef2924dd78e268a",
       "name": "dev-18-crisis"
     },
     {
       "firm_less": "5e4cba35957a38e7",
-      "firms": "134063c95a84d00a",
+      "firms": "5c1c41a3d25c0dc9",
       "name": "dev-19-crisis"
     },
     {
-      "firm_less": "43435a36b2149852",
-      "firms": "e8415a4948a67d2c",
+      "firm_less": "19af4ab0b891210d",
+      "firms": "79de8a7c1af6c945",
       "name": "dev-20-growing"
     },
     {
-      "firm_less": "afd66829026e258d",
-      "firms": "f35aa0aa7bb4ab09",
+      "firm_less": "fcc80768cc845564",
+      "firms": "792d53fa3f003aaa",
       "name": "dev-21-growing"
     },
     {
-      "firm_less": "3cd23c481ad110bb",
-      "firms": "d071f39a94de3f4a",
+      "firm_less": "89db18270b0b5cc4",
+      "firms": "91f1bcbc9c60ec1c",
       "name": "dev-22-growing"
     },
     {
-      "firm_less": "790996b26aae67dd",
-      "firms": "a40d51c55c8da922",
+      "firm_less": "adc40aeefadbac64",
+      "firms": "c7b5ef7ba2096601",
       "name": "dev-23-growing"
     },
     {
       "firm_less": "92bb42426322e3d1",
-      "firms": "84baae99d7378ec5",
+      "firms": "716a4635453b1d80",
       "name": "dev-24-migration"
     },
     {
       "firm_less": "c781c8c69f27aae7",
-      "firms": "79a03d46ed641371",
+      "firms": "9a92992858bc7ce1",
       "name": "dev-25-migration"
     },
     {
       "firm_less": "b212d7c0bb0b922f",
-      "firms": "39311a716c3a4417",
+      "firms": "b363da9dbf02e9ef",
       "name": "dev-26-migration"
     },
     {
       "firm_less": "b572a235a3a42aab",
-      "firms": "ed72fc494c51518e",
+      "firms": "f6c826f786cefa87",
       "name": "dev-27-migration"
     },
     {
-      "firm_less": "d1170d5fc6a7ceaf",
-      "firms": "acd07d0f1255adcd",
+      "firm_less": "de122f239adbd46d",
+      "firms": "7f52aff1d71b4fc2",
       "name": "dev-28-mixed"
     },
     {
-      "firm_less": "16af900f26f8d5b4",
-      "firms": "696dc8af34bb7d45",
+      "firm_less": "10086d7bf8fa153a",
+      "firms": "7e2d533914968cd8",
       "name": "dev-29-mixed"
     },
     {
-      "firm_less": "62c4c7db9c9cbaf9",
-      "firms": "a897d58fab43370d",
+      "firm_less": "1194da50c9146ca5",
+      "firms": "2decba2a16245c5e",
       "name": "dev-30-mixed"
     },
     {
-      "firm_less": "06a5a32f7dbd5219",
-      "firms": "24d7087a437f5c45",
+      "firm_less": "ca729506ed402ba8",
+      "firms": "116e2df50a9ad74b",
       "name": "dev-31-mixed"
     },
     {
-      "firm_less": "377ea4887c60066a",
-      "firms": "002f72228bff5be2",
+      "firm_less": "5b07ec1afb729b79",
+      "firms": "deceb42c3f15007c",
       "name": "dev-32-price_crisis"
     },
     {
-      "firm_less": "412d0db4e96dfc8e",
-      "firms": "abc8f8d3681e5951",
+      "firm_less": "300a82b72aa50a61",
+      "firms": "9c338c4ac2be1bd7",
       "name": "dev-33-price_crisis"
     },
     {
-      "firm_less": "23cc5fb0d7853fb3",
-      "firms": "5d4ec75dafadb535",
+      "firm_less": "b5f92b8ed0295afb",
+      "firms": "45adee6b2c34498e",
       "name": "dev-34-price_crisis"
     },
     {
-      "firm_less": "f8fade79bf19f5fd",
-      "firms": "8653b2e8bf5230c4",
+      "firm_less": "af19084e9c072e64",
+      "firms": "5959cedd595a940e",
       "name": "dev-35-price_crisis"
     },
     {
       "firm_less": "26d1ff9b10d09f25",
-      "firms": "ec78ed8b4e935709",
+      "firms": "64cdfb664347f79a",
       "name": "dev-36-together"
     },
     {
       "firm_less": "5b641c6b2183fe8d",
-      "firms": "6e9febf12779104b",
+      "firms": "f455c82bd79d1333",
       "name": "dev-37-together"
     },
     {
       "firm_less": "cec0e1324baf0340",
-      "firms": "747593b1487332ec",
+      "firms": "d73f7125c4b74372",
       "name": "dev-38-together"
     },
     {
       "firm_less": "b04827852173766f",
-      "firms": "5ee2dbdcdb4d936f",
+      "firms": "9ec61b1c9005f903",
       "name": "dev-39-together"
     }
   ],
   "months": 500,
   "quick": [
     {
-      "firms": "a7b8dfbbec589630",
+      "firms": "688eafe5565d91b8",
       "name": "aging"
     },
     {
-      "firms": "1f493db9cb3ede4f",
+      "firms": "108973bc5c34a5d5",
       "name": "away"
     },
     {
-      "firms": "8fe08e1a54df0117",
+      "firms": "e23f246aa9850940",
       "name": "baseline"
     },
     {
-      "firms": "1ebf9bcbb39731ad",
+      "firms": "0937530f2e8b0db1",
       "name": "craft"
     },
     {
-      "firms": "dd62145d4ecfcd44",
+      "firms": "df5789b8bca87d32",
       "name": "crisis"
     },
     {
-      "firms": "9374f443e98d7c13",
+      "firms": "3fbde186422cef10",
       "name": "growing"
     },
     {
-      "firms": "837c2dc56a117b30",
+      "firms": "1f19f5f7b0a964e0",
       "name": "migration"
     },
     {
-      "firms": "4fda37f691726a9e",
+      "firms": "cc017b10c326e079",
       "name": "mixed"
     },
     {
-      "firms": "96a2362262618ea6",
+      "firms": "7f54be612767b135",
       "name": "price_crisis"
     },
     {
-      "firms": "16d374ba1697942e",
+      "firms": "944851c1e042eb66",
       "name": "together"
     }
   ],

@@ -117,11 +117,11 @@ pub(crate) struct PlantPay {
     pub payout: u64,
     /// Maaş, dış girdi ve ham madde alımı.
     pub costs: u64,
-    /// Bu ay dış parayla kurtarıldı.
-    pub taken_over: bool,
     /// Kullanılmayan yapım parası ve onu ödeyen firma.
     pub returned: u64,
     pub returned_to: Option<usize>,
+    /// Tesis bu ay kapandı: bütün kasası ödendi, kalanı tutamaz.
+    pub closes: bool,
 }
 
 pub(crate) type Pays = [Vec<PlantPay>; Region::COUNT];
@@ -146,9 +146,9 @@ pub(crate) fn pays(reports: &Reports, kinds: &Kinds) -> Result<Pays, CompanyErro
                         .wages
                         .saturating_add(company.inputs)
                         .saturating_add(company.purchases),
-                    taken_over: company.injection > 0,
                     returned: company.returned,
                     returned_to: company.grant_firm,
+                    closes: company.closed_places > 0 && company.closing_cash == 0,
                 })
             })
             .collect()
@@ -217,6 +217,9 @@ pub(crate) fn check_owned(
             && company.capacity.checked_rem(company.level_places) == Some(0)
     };
     let blended = |plant: &Plant, holdings: &Holdings| -> Option<u128> {
+        if holdings.total() == 0 {
+            return Some(u128::from(plant.base_input_bps));
+        }
         let full = u128::from(BPS);
         let mut weight = u128::from(holdings.independent_levels()) * full;
         for (firm, k) in holdings.holders() {
@@ -268,7 +271,11 @@ pub(crate) fn give(
 pub(crate) fn first_owners(locals: &[Local; Region::COUNT]) -> Result<Owners, CompanyError> {
     try_regions(|region| {
         (locals[region.index()].facilities())
-            .map(|plant| Holdings::independent(levels_of(&plant.company)?))
+            .map(|plant| match levels_of(&plant.company)? {
+                // Bölgede olmayan tür: kapalı tesis, seviyesiz defter.
+                0 => Ok(Holdings::closed()),
+                levels => Holdings::independent(levels),
+            })
             .collect()
     })
 }
@@ -313,28 +320,40 @@ pub(crate) fn resized(
     })
 }
 
-/// Bu ay dış parayla kurtarılan tesislerin bütün seviyeleri bağımsız olur.
-pub(crate) fn after_takeovers(owners: &Owners, plants: &Pays) -> Result<Owners, CompanyError> {
-    if owners.iter().zip(plants).any(|(o, p)| o.len() != p.len()) {
-        return Err(CompanyError::Inconsistent("sahip ve tesis sayısı farklı"));
-    }
-    Ok(std::array::from_fn(|region| {
-        (owners[region].iter().zip(&plants[region]))
-            .map(|(holdings, plant)| {
-                if plant.taken_over {
-                    holdings.release_all()
-                } else {
-                    holdings.clone()
-                }
+/// Kâr paylarının bölündüğü defterler: ay sonu defteri (`after`, `resized`);
+/// yalnız bu ay kapanan (son seviyesi de kaldırılan) tesiste ay başı defteri
+/// (`start`): son kâr payı, yani bütün kasası, son seviyelerin sahiplerine gider.
+///
+/// # Errors
+///
+/// Sayılar uyuşmazsa ya da tesis aynı ay hem yapım bitirip hem kapanırsa.
+pub(crate) fn paying_ledgers(
+    start: &Owners,
+    after: &Owners,
+    reports: &Reports,
+) -> Result<Owners, CompanyError> {
+    try_regions(|region| {
+        let i = region.index();
+        let (start, after, reports) = (&start[i], &after[i], &reports[i]);
+        if start.len() != after.len() || after.len() != reports.len() {
+            return Err(CompanyError::Inconsistent("sahip ve tesis sayısı farklı"));
+        }
+        (start.iter().zip(after).zip(reports))
+            .map(|((was, now), r)| match (now.total(), r.closed_places) {
+                (0, 1..) if r.opened_places > 0 => Err(CompanyError::Inconsistent(
+                    "tesis aynı ay hem büyüdü hem kapandı",
+                )),
+                (0, 1..) => Ok(was.clone()),
+                _ => Ok(now.clone()),
             })
             .collect()
-    }))
+    })
 }
 
 /// Defterin ay içindeki değişimi, `resized` kullanılmadan: biten seviyeler
 /// ödeyene eklenir; kaldırmada önce bağımsızlar gider, sonra firmalar en çok
 /// seviyeden aşağı `t` düzeyine iner (`t`, `Σ max(0, k_f − t)` kalan kaldırmayı
-/// aşmayan en küçük düzeydir); kurtarılan tesisin bütün seviyeleri bağımsız olur.
+/// aşmayan en küçük düzeydir); son seviye de gidince defter seviyesizdir.
 pub(crate) fn check_ledgers(
     (old, new): (&Owners, &Owners),
     (reports, locals): (&Reports, &[Local; Region::COUNT]),
@@ -387,17 +406,15 @@ fn expected(was: &Holdings, c: &CompanyReport, plant: &Plant) -> Option<Holdings
     }
     let total =
         independent - from_independent + firms.iter().map(|(_, k)| (*k).min(floor)).sum::<u32>();
-    let start = Holdings::independent(total).ok()?;
-    let next = (firms.iter())
+    let start = match total {
+        0 => Holdings::closed(),
+        _ => Holdings::independent(total).ok()?,
+    };
+    (firms.iter())
         .filter(|(_, k)| (*k).min(floor) > 0)
         .try_fold(start, |held, (firm, k)| {
             held.transfer(*firm, (*k).min(floor)).ok()
-        })?;
-    Some(if c.injection > 0 {
-        next.release_all()
-    } else {
-        next
-    })
+        })
 }
 
 /// Bölge başına, tesis sırasıyla, bütün seviyeleri firmalardayken dağıtılamayan
@@ -476,11 +493,16 @@ fn returns(count: usize, plants: &Pays) -> Result<Vec<u64>, CompanyError> {
 }
 
 /// Bütün seviyeleri firmalarda olan tesislerin dağıtılamayan kâr payı kalanı.
+/// Kapanan tesis kasa tutamaz: kalanı bağımsız payı gibi dışarıdaki sahiplere
+/// gider (firmalara bölünmeyen birkaç kuruş).
 fn unpaid(owners: &Owners, plants: &Pays) -> Result<Unpaid, CompanyError> {
     try_regions(|region| {
         let i = region.index();
         (owners[i].iter().zip(&plants[i]))
-            .map(|(holdings, pay)| Ok(holdings.split(pay.payout)?.unpaid))
+            .map(|(holdings, pay)| {
+                let left = holdings.split(pay.payout)?.unpaid;
+                Ok(if pay.closes { 0 } else { left })
+            })
             .collect()
     })
 }
@@ -621,13 +643,13 @@ fn seen(r: &FirmReport) -> [u128; 9] {
 }
 
 /// Bir tesisin dağıtılamayan kalanı, `settle`'dan bağımsız: firmaların tabanları
-/// toplamının kâr payından farkı, bağımsız seviye yoksa.
+/// toplamının kâr payından farkı, bağımsız seviye yoksa ve tesis kapanmıyorsa.
 fn unpaid_of(holdings: &Holdings, pay: &PlantPay) -> u128 {
     let total = u128::from(holdings.total());
     let firms: u128 = (holdings.holders())
         .map(|(_, k)| u128::from(pay.payout) * u128::from(k) / total)
         .sum();
-    if holdings.independent_levels() == 0 {
+    if holdings.independent_levels() == 0 && !pay.closes {
         u128::from(pay.payout) - firms
     } else {
         0

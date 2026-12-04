@@ -33,6 +33,20 @@ pub struct GoodRules {
     /// Hanelere satılan mal bir toplum arzını besler; yoksa hane alıcısı yoktur.
     #[serde(default)]
     pub feeds: Option<FeedRules>,
+    /// Sepet malı: hiçbir arzı beslemez, hanelerin temel ihtiyaç dışındaki
+    /// sepetinden alınır.
+    #[serde(default)]
+    pub basket: Option<BasketRules>,
+}
+
+/// Sepet malının payı: bir birimin başlangıç fiyatı, bölgenin temel ihtiyaç
+/// dışındaki sepetinin (`sepet − temel ihtiyaç`) payı olarak (bps). Bir kişi
+/// ayda bir birim alır; tesisin dış girdi bedeli her bölgede bu fiyata göre
+/// kurulur (`setup::calibrate`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BasketRules {
+    pub share_bps: u32,
 }
 
 /// Malın beslediği toplum arzı ve isteğe bağlı olarak temel ihtiyaçtaki payı.
@@ -131,7 +145,8 @@ pub struct FacilityRules {
     pub job: JobKind,
     /// Tesisi ayakta tutan, boyundan bağımsız kadro.
     pub core_crew: u64,
-    /// Verimi bölgenin bu kaynağına bağlıdır (`regions`); yalnız girdisiz türde.
+    /// Verimi bölgenin bu kaynağına bağlıdır (`regions`); tür girdi de alabilir
+    /// (gübre kullanan tarla): üretim, işçi × verimin ve girdilerin küçüğüdür.
     #[serde(default)]
     pub resource: Option<String>,
     /// Verimi bu toplum arzının olaylı/olaysız oranından alır.
@@ -300,7 +315,6 @@ fn facility_type(
         _ => return bad("girdisi olan türün sipariş kuralı olur, girdisizin olmaz"),
     };
     let land_bps = match &f.resource {
-        Some(_) if !inputs.is_empty() => return bad("kaynak yalnız girdisiz tesiste olur"),
         None => None,
         Some(name) => Some(yields(name, regions)?),
     };
@@ -315,6 +329,7 @@ fn facility_type(
         freight: good.trade.freight(),
         feeds: good.feeds.map(|feeds| feeds.supply),
         essentials_bps: good.feeds.and_then(|feeds| feeds.essentials_bps),
+        basket_bps: good.basket.map(|basket| basket.share_bps),
         yield_from: f.yield_from,
         job: f.job,
         start: Start {
@@ -324,16 +339,20 @@ fn facility_type(
     })
 }
 
-/// Kaynağın bölge sırasıyla verimleri; her bölgede olmalı.
+/// Kaynağın bölge sırasıyla verimleri. Bölgede yazılmayan kaynağın verimi 0'dır:
+/// orada yoktur ve o türden tesis kurulmaz. Kaynak en az bir bölgede olmalı.
 fn yields(name: &str, regions: &Resources<'_>) -> Result<[u32; Region::COUNT], CompanyError> {
-    try_regions(|region| {
-        let found = regions[region.index()].get(name).map(|r| r.yield_bps);
+    let land = try_regions(|region| {
+        let found = regions[region.index()].get(name).map_or(0, |r| r.yield_bps);
         match found {
-            Some(bps) if (1..=MAX_YIELD_BPS).contains(&bps) => Ok(bps),
-            Some(_) => bad("kaynağın verimi 1–100.000 bps olmalı"),
-            None => bad("tesisin kaynağı her bölgede olmalı"),
+            bps if bps <= MAX_YIELD_BPS => Ok(bps),
+            _ => bad("kaynağın verimi en çok 100.000 bps olmalı"),
         }
-    })
+    })?;
+    if land.iter().all(|bps| *bps == 0) {
+        return bad("tesisin kaynağı en az bir bölgede olmalı");
+    }
+    Ok(land)
 }
 
 #[cfg(test)]
@@ -510,16 +529,77 @@ mod tests {
         assert!(rejects(set(5_000, BPS + 1)));
     }
 
+    /// Eski kural: kaynak her bölgede olmalıydı. Yeni kural: bölgede yazılmayan
+    /// ya da verimi 0 olan kaynak orada yoktur (o türden tesis kurulmaz); kaynak
+    /// en az bir bölgede olmalıdır.
     #[test]
-    fn a_resource_is_in_every_region() {
-        assert!(rejects(|r| {
-            marmara(r).remove("grain");
-        }));
+    fn a_resource_may_be_missing_in_a_region() {
+        let mut rules = shipped();
+        marmara(&mut rules).remove("grain");
+        let at = |region: &str| REGION_KEYS.iter().position(|k| *k == region).unwrap();
+        rules
+            .regions
+            .get_mut("ege")
+            .unwrap()
+            .insert("grain".to_owned(), ResourceRules { yield_bps: 0 });
+        assert!(rules.validate().is_ok());
+        let land = facility_types(&rules).unwrap()[1].land_bps.unwrap();
+        assert_eq!((land[at("marmara")], land[at("ege")]), (0, 0));
+        assert!(land.iter().filter(|l| **l > 0).count() == Region::COUNT - 2);
+        let nowhere = |r: &mut CompanyRules| {
+            for resources in r.regions.values_mut() {
+                resources.insert("grain".to_owned(), ResourceRules { yield_bps: 0 });
+            }
+        };
+        assert!(rejects(nowhere), "kaynak en az bir bölgede olmalı");
     }
 
+    /// Kaynağa bağlı tür girdi de alabilir (gübre kullanan tarla): verimi yine
+    /// bölgenin kaynağından, girdisi tabloda, sipariş kuralı zorunlu; girdisini
+    /// üreten tür zincirde ondan sonra çalışır.
     #[test]
-    fn only_a_type_without_inputs_has_a_resource() {
-        assert!(rejects(|r| food(r).resource = Some("grain".to_owned())));
+    fn a_resource_type_may_take_inputs() {
+        let mut rules = shipped();
+        rules.goods.push(GoodRules {
+            id: "fertilizer".to_owned(),
+            name: "gübre".to_owned(),
+            trade: GoodTrade::Shipped(Shipping { freight: 10 }),
+            feeds: None,
+            basket: None,
+        });
+        rules.facilities.push(FacilityRules {
+            id: "fertilizer_plant".to_owned(),
+            name: "gübre tesisi".to_owned(),
+            output: "fertilizer".to_owned(),
+            resource: None,
+            yield_from: None,
+            ..rules.facilities[1].clone()
+        });
+        let fertilizer = InputRules {
+            good: "fertilizer".to_owned(),
+            amount_bps: 2_000,
+        };
+        farm(&mut rules).inputs = vec![fertilizer];
+        let without_orders = rules.clone();
+        farm(&mut rules).orders = Some(OrderRules {
+            spare_bps: 5_000,
+            speed_bps: 2_500,
+        });
+        assert!(rules.validate().is_ok());
+        let types = facility_types(&rules).unwrap();
+        assert_eq!(types[1].land_bps, Some([10_000; 7]));
+        assert_eq!(types[1].inputs[0].good, Kind::new(2).unwrap());
+        assert_eq!(types[1].yield_from, Some(Feed::Food));
+        let table = crate::kinds::Types::new(&rules).unwrap();
+        assert_eq!(table.layers().unwrap(), [0, 1, 2]);
+        assert!(matches!(
+            without_orders.validate(),
+            Err(CompanyError::InvalidRules(_))
+        ));
+        // Kaynak en az bir bölgede tanımlı olmalı.
+        assert!(rejects(|r| {
+            food(r).resource = Some("salt".to_owned());
+        }));
     }
 
     #[test]
@@ -529,7 +609,8 @@ mod tests {
                 marmara(r).insert("grain".to_owned(), ResourceRules { yield_bps });
             }
         };
-        assert!(rejects(set(0)));
+        assert!(!rejects(set(0)), "0: bölgede yok");
+        assert!(!rejects(set(MAX_YIELD_BPS)));
         assert!(rejects(set(MAX_YIELD_BPS + 1)));
     }
 
@@ -587,6 +668,36 @@ mod tests {
         }));
         let shipped = facility_types(&shipped()).unwrap();
         assert_eq!(shipped[0].essentials_bps, None, "gıdanın payı fiyatından");
+    }
+
+    /// Sepet malı ve payı veriden okunur (`"basket": { "share_bps": … }`); arz
+    /// besleyen mal sepet malı olamaz, girdi olan mal da.
+    #[test]
+    fn a_basket_share_comes_from_the_data() {
+        let json = include_str!("../scenarios/food.json");
+        let basket = json.replacen(
+            "\"feeds\": {\n        \"supply\": \"food\"\n      }",
+            "\"basket\": { \"share_bps\": 1500 }",
+            1,
+        );
+        assert_ne!(basket, json);
+        let rules = CompanyRules::from_json(&basket).unwrap();
+        let types = facility_types(&rules).unwrap();
+        assert_eq!((types[0].feeds, types[0].basket_bps), (None, Some(1_500)));
+        let shipped = facility_types(&shipped()).unwrap();
+        assert_eq!((shipped[0].basket_bps, shipped[1].basket_bps), (None, None));
+        let in_basket = Some(BasketRules { share_bps: 1_500 });
+        assert!(
+            rejects(|r| r.goods[0].basket = in_basket),
+            "arz da besliyor"
+        );
+        assert!(rejects(|r| r.goods[1].basket = in_basket), "girdi olan mal");
+        assert!(rejects(|r| {
+            r.goods[0].feeds = None;
+            r.goods[0].basket = Some(BasketRules { share_bps: 0 });
+        }));
+        let strict = basket.replacen("\"share_bps\": 1500", "\"share_bps\": 1500, \"x\": 1", 1);
+        assert!(CompanyRules::from_json(&strict).is_err());
     }
 
     #[test]

@@ -243,7 +243,8 @@ impl Trace {
         self.put(
             "later",
             &[
-                c.last_takeover.map_or(-1, i128::from),
+                // Eski kurtarma ayı; kurtarma kalktı, kayıt biçimi aynı kalır.
+                -1,
                 c.wanted.map_or(-1, i128::from),
                 grant[0],
                 grant[1],
@@ -317,7 +318,8 @@ impl Trace {
             "money",
             &[
                 r.sales.into(),
-                r.injection.into(),
+                // Eski kurtarma parası; kurtarma kalktı, kayıt biçimi aynı kalır.
+                0,
                 r.wages.into(),
                 r.inputs.into(),
                 r.purchases.into(),

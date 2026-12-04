@@ -172,20 +172,105 @@ pub fn check_stock(name: &str, h: &History, from: usize) {
     }
 }
 
-/// Bölgedeki bütün şirketlere giren yeni sahip parası.
-pub fn new_money(h: &History, month: usize, region: Region) -> u64 {
-    let plants = plants(h, month, region);
-    let money: u64 = plants.iter().map(|plant| plant.company.injection).sum();
-    money + raw(h, month, region).injection
+/// Durmuş: bu ay işçisi ve işi yok.
+pub fn is_stopped(r: &CompanyReport) -> bool {
+    r.staff == 0 && r.jobs == 0
 }
 
-pub fn check_no_takeover(name: &str, h: &History) {
+/// Bölgedeki tesislerin bu ay durmuşken kaybettiği iş yerleri (eski kuralda bu
+/// yerde dış parayla kurtarma vardı; kurtarma yok, durmuş tesis küçülür).
+pub fn stopped_places(h: &History, month: usize, region: Region) -> u64 {
+    (h.reports()[month - 1].facilities[region.index()].iter())
+        .map(|f| &f.company)
+        .filter(|r| is_stopped(r))
+        .map(|r| r.closed_places)
+        .sum()
+}
+
+/// Hiçbir tesis durmuşken küçülmez (eski: hiçbir tesis kurtarılmaz).
+pub fn check_never_stopped(name: &str, h: &History) {
     for month in 1..=h.reports().len() {
         for region in Region::ALL {
-            let money = new_money(h, month, region);
-            assert_eq!(money, 0, "{name}, ay {month} {}", region.name());
+            let places = stopped_places(h, month, region);
+            assert_eq!(places, 0, "{name}, ay {month} {}", region.name());
         }
     }
+}
+
+/// Kaldırma adımı, seviye: `max(1, ⌊L × 500 / 10.000⌋)` (gönderilen kural).
+fn removal_step(levels: u64) -> u64 {
+    (levels * 500 / 10_000).max(1)
+}
+
+/// Bir tesisin bütün ayları, yeni kurala göre: durmuş tesis her ay tam bir
+/// adım küçülür (kaldırma sırası eşit firmaları korursa daha az); son seviye de
+/// gidince kapanır: o ay bütün kasası sahiplerine gider (firmalara bölünmeyen
+/// artık bağımsız sahiplere), kalan malı hurdaya çıkar. Kapalı tesis yeniden
+/// kurulmadıkça kapalı kalır; işi, satışı, siparişi ve alımı yoktur. Tesisin
+/// (son) kapandığı ay döner.
+pub fn check_shrinking(h: &History, region: Region, kind: Kind) -> Option<usize> {
+    let mut closed_at = None;
+    for m in 1..=h.reports().len() {
+        let at_month = |w: usize| h.worlds()[w].facility(region, kind).expect("tesis");
+        let facility = &kind_reports(&h.reports()[m - 1], region.index(), kind)[0];
+        let (old, new, r) = (&at_month(m - 1).company, at_month(m), &facility.company);
+        let at = format!("ay {m} {} {kind:?}", region.name());
+        if old.capacity == 0 && old.project.is_none() {
+            // Kapalı tesis yalnız yeniden kurulursa açılır: kuruluşu bir ay önce
+            // yazılır, yapımı bu ay başlar (ya da kuruluş bu ay yazılır).
+            if old.founding().is_some() || new.company.founding().is_some() {
+                assert_eq!((r.jobs, r.staff, r.sold), (0, 0, 0), "{at}: kuruluyor");
+                continue;
+            }
+            assert_eq!(new.company.capacity, 0, "{at}: kapalı kalır");
+            assert_eq!((r.jobs, r.staff, r.produced, r.sold), (0, 0, 0, 0), "{at}");
+            assert_eq!((r.purchases, r.inputs, r.wages), (0, 0, 0), "{at}");
+            assert_eq!(
+                (new.company.stock, new.company.expected_demand),
+                (0, 0),
+                "{at}"
+            );
+            let bins = &facility.materials;
+            assert!(bins.iter().all(|m| m.ordered == 0 && m.bought == 0), "{at}");
+            assert!(new.materials.iter().all(|m| m.stock == 0), "{at}");
+            continue;
+        }
+        if old.capacity == 0 {
+            // Yeniden kurulan tesisin ilk adımı yapılıyor: işi ve satışı yok.
+            assert_eq!(
+                (r.jobs, r.staff, r.sold, r.closed_places),
+                (0, 0, 0, 0),
+                "{at}"
+            );
+            continue;
+        }
+        let levels = old.capacity / old.level_places;
+        if is_stopped(r) && old.project.is_none() && r.opened_places == 0 {
+            // Adımı eşit firmalar engellerse her biri birer seviye kaybeder.
+            let step = removal_step(levels).min(levels) * old.level_places;
+            let held = h.worlds()[m - 1].ledger(region, kind).expect("defter");
+            let tied = u64::from(held.independent_levels()) < removal_step(levels);
+            assert!(r.closed_places > 0, "{at}: durmuş tesis küçülür");
+            assert!(r.closed_places <= step || tied, "{at}: bir adım");
+        }
+        if new.company.capacity == 0 {
+            closed_at = Some(m);
+            let ledger = h.worlds()[m - 1].ledger(region, kind).expect("defter");
+            let holders = ledger.holders().count() as u64;
+            let left = new.company.cash;
+            assert!(is_stopped(r), "{at}: yalnız durmuş tesis kapanır");
+            // Kapanan tesiste kasa kalmaz: kâr payının firmalara bölünmeyen
+            // artığı da bağımsız sahiplere (dışarıya) gider.
+            assert_eq!(left, 0, "{at}: {holders} sahip");
+            assert_eq!(r.scrapped, old.stock + r.produced - r.sold, "{at}: hurda");
+            assert_eq!(new.company.stock, 0, "{at}");
+            let ledger = h.worlds()[m].ledger(region, kind).expect("defter");
+            assert_eq!((ledger.total(), ledger.holders().count()), (0, 0), "{at}");
+        } else {
+            assert_eq!(r.scrapped, 0, "{at}: açık tesis hurdaya çıkarmaz");
+        }
+    }
+    closed_at
 }
 
 /// Bölge tablosunun anahtarları, `Region::ALL` sırasıyla.
@@ -306,7 +391,7 @@ pub fn check_books(h: &History) {
 
 /// Firma parası: açılış geçen ayın kasası, kapanış bu ayın kasası; açılış + kalan +
 /// dönen = kurdurma + satın alma + fazla + kapanış. Satın alma ve kurdurma parası
-/// o ayın işlerinin toplamı, sahibe giden kâr payının kalmayanı ve fazladır.
+/// o ayın işlerinin (yeniden kuruluşlar dahil) toplamı, sahibe giden kâr payının kalmayanı ve fazladır.
 /// Firmanın seviyesi ay başındaki defterlerden sayılır.
 fn check_firm_money(old: &World, new: &World, report: &MonthReport, month: usize) {
     assert_eq!(report.firms.len(), new.firms().len(), "ay {month}");
@@ -325,11 +410,14 @@ fn check_firm_money(old: &World, new: &World, report: &MonthReport, month: usize
         let paid: u64 = (report.purchases.iter().filter(|d| d.firm == id))
             .map(|d| d.price)
             .sum();
+        // Kurdurmalar ve firmanın yeniden kuruluşları (getirdiği para).
+        let founded = (report.refounds.iter()).filter(|d| d.firm == Some(id));
         let cost: u64 = (report.builds.iter().filter(|d| d.firm == id))
             .map(|d| d.cost)
+            .chain(founded.clone().map(|d| d.money))
             .sum();
         assert_eq!((f.bought, f.invested), (paid, cost), "{at}: işler");
-        let projects = report.builds.iter().filter(|d| d.firm == id).count();
+        let projects = report.builds.iter().filter(|d| d.firm == id).count() + founded.count();
         assert_eq!(usize::try_from(f.projects).unwrap(), projects, "{at}");
         assert_eq!(f.to_owner, f.payouts - f.kept + f.excess, "{at}: sahibe");
     }
@@ -401,9 +489,13 @@ fn check_market(old: &World, report: &MonthReport, region: Region, at: &str) {
 /// Bir şirketin stoğu, kasası, işleri ve ayırdığı maaş.
 fn check_company(a: &Company, b: &Company, r: &CompanyReport, at: &str) {
     assert_eq!(a.stock, r.opening_stock, "{at}");
-    assert_eq!(a.stock + r.produced, r.sold + b.stock, "{at}: mal");
     assert_eq!(
-        a.cash + r.sales + r.injection + r.grant,
+        a.stock + r.produced,
+        r.sold + r.scrapped + b.stock,
+        "{at}: mal"
+    );
+    assert_eq!(
+        a.cash + r.sales + r.grant + r.founding,
         r.wages + r.inputs + r.purchases + r.construction + r.payout + b.cash,
         "{at}: kasa"
     );
@@ -415,7 +507,7 @@ fn check_company(a: &Company, b: &Company, r: &CompanyReport, at: &str) {
     assert!(r.moved <= r.staff, "{at}: geçenler");
     // Girdi ve ham madde ancak gelecek ayın maaşı ayrıldıktan sonra alınır.
     let spent = r.inputs + r.purchases;
-    let before = a.cash + r.injection + r.sales - r.wages;
+    let before = a.cash + r.sales - r.wages;
     assert!(
         spent == 0 || before - spent >= r.jobs * r.wage,
         "{at}: gelecek ayın maaşı"
@@ -440,7 +532,7 @@ fn check_worth(
     let worth = change(a.cash, b.cash, 1) + goods + change(places(a), places(b), r.place_value);
     assert_eq!(
         worth,
-        profit - i128::from(r.payout) + i128::from(r.injection) + i128::from(r.grant)
+        profit - i128::from(r.payout) + i128::from(r.grant) + i128::from(r.founding)
             - i128::from(r.closed_places * r.place_value),
         "{at}: net değer"
     );
@@ -462,7 +554,17 @@ fn check_total(old: &World, new: &World, report: &MonthReport) {
     let used: u64 = (all().filter(|f| f.kind == Kind::FOOD))
         .map(|f| f.company.produced)
         .sum();
-    assert_eq!(total(old) + made, total(new) + used, "bütün ham madde");
+    // Kapanan tesisin kalan ham maddesi (tarlanın malı ya da gıda tesisinin
+    // girdisi) hurdaya çıkar.
+    let scrapped: u64 = (all().filter(|f| f.kind == Kind::RAW))
+        .map(|f| f.company.scrapped)
+        .chain(all().flat_map(|f| f.materials.iter().map(|m| m.scrapped)))
+        .sum();
+    assert_eq!(
+        total(old) + made,
+        total(new) + used + scrapped,
+        "bütün ham madde"
+    );
 }
 
 /// Ham madde: her birim ve her ödeme bir üreticiye, taşıma ücreti taşımacıya
@@ -504,7 +606,11 @@ fn check_plant_materials(
         (a.materials[0].stock, b.materials[0].stock)
     );
     assert_eq!(m.used, food.produced, "{at}: kullanım");
-    assert_eq!(m.opening + m.bought, m.used + m.closing, "{at}: ham madde");
+    assert_eq!(
+        m.opening + m.bought,
+        m.used + m.scrapped + m.closing,
+        "{at}: ham madde"
+    );
     assert!(m.used <= m.opening && m.bought <= m.ordered, "{at}");
     let (mut imported, mut cheap, mut goods, mut freight) = (0, 0, 0, 0);
     for route in (routes.iter()).filter(|route| route.to == region && route.plant == plant) {

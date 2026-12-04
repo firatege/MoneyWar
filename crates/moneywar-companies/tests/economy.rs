@@ -8,10 +8,12 @@ use common::guarantees::{
     COMPANIES, check_calm, check_prices, check_society, check_waves, follows_trend,
 };
 use common::{
-    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, food, market,
-    plants, play, raw, rules, scenario, shared,
+    SETTLED, STEPS, check_books, check_never_stopped, check_stock, closed, coverage, food, market,
+    plants, play, raw, rules, scenario, shared, stopped_places,
 };
-use moneywar_companies::{Company, CompanyRules, FacilityRules, History, World, in_kurus};
+use moneywar_companies::{
+    Company, CompanyRules, Decision, FacilityRules, History, World, in_kurus,
+};
 use moneywar_society::{Event, Job, Region, Scenario, Supply};
 
 const SCENARIOS: [&str; 2] = ["baseline", "together"];
@@ -39,7 +41,7 @@ fn food_stays_available_without_new_owners() {
         let h = play(&scenario(name), &rules(), STEPS);
         check_books(&h);
         check_stock(name, &h, SETTLED);
-        check_no_takeover(name, &h);
+        check_never_stopped(name, &h);
     }
 }
 
@@ -122,7 +124,7 @@ fn a_bad_harvest_heals() {
         let calm = play(&scenario(name), &rules(), STEPS);
         check_books(&shock);
         check_stock(name, &shock, END as usize + 12);
-        check_no_takeover(name, &shock);
+        check_never_stopped(name, &shock);
         for region in Region::ALL {
             let staff = |h: &History| {
                 h.worlds()[END as usize + 12]
@@ -148,7 +150,7 @@ fn companies_adapt_to_lasting_wage_and_yield_changes() {
             let h = play(&with_event(name, event.clone()), &rules(), STEPS);
             check_books(&h);
             check_stock(name, &h, START as usize + 36);
-            check_no_takeover(name, &h);
+            check_never_stopped(name, &h);
         }
     }
 }
@@ -182,7 +184,7 @@ fn food_returns_after_a_large_cost_increase() {
             check_books(&h);
             check_stock(&label, &h, START as usize + 36);
             if prices == 15_000 {
-                check_no_takeover(&label, &h);
+                check_never_stopped(&label, &h);
             }
         }
     }
@@ -222,10 +224,43 @@ fn food_and_prices_recover_after_a_temporary_crisis() {
                 let (price, cost) = (r.price * 10_000, r.unit_cost);
                 let is_fair = price >= cost * 10_250 && price <= cost * 11_500;
                 assert!(is_fair, "{label}, ay {month}: {} {cost}", r.price);
-                assert_eq!(r.injection, 0, "{label}, ay {month}");
+                assert_eq!(
+                    stopped_places(&h, month, Region::Ege),
+                    0,
+                    "{label}, ay {month}"
+                );
             }
         }
     }
+}
+
+/// Hasatsız ayda tarla hiçbir şey yapamaz: bekler (`Idle`). Bekleyen tesis kâr
+/// payı ödemez, yalnız çekirdek kadroyu tutar (en az 1) ve seviyelerini korur.
+#[test]
+fn a_facility_that_cannot_make_anything_waits_without_paying_out() {
+    const START: u32 = 61;
+    let mut event = Event::new("hasatsız", Some(Region::Ege), START, START + 11);
+    event.supplies_bps[Supply::Food as usize] = 0;
+    let h = play(&with_event("baseline", event), &closed(), 120);
+    check_books(&h);
+    let mut idle = 0;
+    for month in START as usize..=(START + 11) as usize {
+        assert_eq!(
+            raw(&h, month, Region::Ege).decision,
+            Decision::Idle,
+            "ay {month}"
+        );
+        let food_plant = food(&h, month, Region::Ege);
+        for c in [raw(&h, month, Region::Ege), food_plant] {
+            if c.decision == Decision::Idle {
+                idle += 1;
+                assert_eq!(c.payout, 0, "ay {month}");
+                assert!(c.jobs <= c.jobs_before.max(1), "ay {month}");
+            }
+        }
+    }
+    assert!(idle >= 12);
+    assert_eq!(stopped_places(&h, START as usize + 11, Region::Ege), 0);
 }
 
 #[test]
@@ -301,7 +336,7 @@ fn results_do_not_depend_on_exact_numbers() {
                 let h = play(&scenario(name), &rules, STEPS);
                 let label = format!("{name}, {label} %{value}");
                 check_stock(&label, &h, SETTLED);
-                check_no_takeover(&label, &h);
+                check_never_stopped(&label, &h);
                 check_waves(&label, &h);
             }
         }
@@ -332,7 +367,7 @@ fn slower_and_faster_decisions_stay_stable() {
                 let label = format!("{name} {speed:?} #{i}");
                 let h = play(&scenario(name), rules, STEPS);
                 check_stock(&label, &h, SETTLED);
-                check_no_takeover(&label, &h);
+                check_never_stopped(&label, &h);
                 check_waves(&label, &h);
             }
         }
@@ -352,7 +387,7 @@ fn food_lasts_through_a_long_worker_shortage() {
     for name in ["aging", "together"] {
         let h = play(&scenario(name), &rules(), 1_200);
         check_stock(name, &h, SETTLED);
-        check_no_takeover(name, &h);
+        check_never_stopped(name, &h);
     }
 }
 
@@ -404,9 +439,13 @@ fn pay_does_not_swing() {
     }
 }
 
-/// 23. sınır: geçici kıtlıkta artan maaş, kıtlık bitince geri iner.
+/// 23. sınır: geçici kıtlıkta artan maaş, kıtlık bitince tırmanmayı sürdürmez.
+///
+/// Prim dar bir bantta kalır. İndirim kuralı (E) kadro düşünce indirimi geri aldığı
+/// için prim kıtlıktaki tepesine (1.200) döner, bir adım altına (1.000) iner;
+/// kıtlıktan sonraki ilk indirimden (111. ay) sonuna dek yalnız bu iki değer.
 #[test]
-fn pay_falls_back_after_a_temporary_shortage() {
+fn pay_stops_climbing_after_a_temporary_shortage() {
     let mut event = Event::new("iş artışı", Some(Region::Ege), 61, 84);
     event.posts_bps[Job::General as usize] = 13_000;
     let scenario = Scenario {
@@ -415,9 +454,15 @@ fn pay_falls_back_after_a_temporary_shortage() {
     };
     let h = play(&scenario, &rules(), STEPS);
     let ege = |month| food(&h, month, Region::Ege);
-    assert!((61..=96).any(|m| ege(m).premium_bps > 0));
+    let peak = (61..=96).map(|m| ege(m).premium_bps).max().unwrap_or(0);
+    assert!(peak > 0);
     assert!((120..=h.reports().len()).all(|m| coverage(market(&h, m, Region::Ege)) >= 9_500));
-    assert!((156..=h.reports().len()).all(|m| ege(m).premium_bps <= 200));
+    assert!((97..=h.reports().len()).all(|m| ege(m).premium_bps <= peak));
+    let band = (peak - 200)..=peak;
+    assert!(
+        (111..=h.reports().len()).all(|m| band.contains(&ege(m).premium_bps)),
+        "tepe {peak}"
+    );
 }
 
 /// Haneler gerçekten ortalama maaşı alır: toplumun kendi gelir kaydından

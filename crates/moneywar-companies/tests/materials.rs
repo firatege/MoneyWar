@@ -5,7 +5,7 @@ mod common;
 use common::Shipped;
 
 use common::{
-    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, equal, food, materials,
+    SETTLED, STEPS, check_books, check_never_stopped, check_stock, closed, equal, food, materials,
     play, raw, scenario, shared,
 };
 use moneywar_companies::{Decision, History};
@@ -37,7 +37,7 @@ fn materials_never_hold_back_food_in_calm_games() {
         let h = play(&scenario(name), &rules, STEPS);
         check_books(&h);
         check_stock(name, &h, SETTLED);
-        check_no_takeover(name, &h);
+        check_never_stopped(name, &h);
         for (month, region) in all(&h, 1) {
             let missing = materials(&h, month, region).missing;
             assert_eq!(missing, 0, "{name}, ay {month} {}", region.name());
@@ -74,7 +74,7 @@ fn a_bad_harvest_hits_raw_materials_once() {
 }
 
 /// Ham madde yokken gıda yapılmaz. Şirket bunu düşük verim sanıp iş açmaz,
-/// siparişi de gerçek kullanıma göre azalmaz.
+/// siparişi de gerçek kullanıma göre azalmaz; hiç ham maddesi yoksa bekler.
 #[test]
 fn a_shortage_is_not_mistaken_for_low_yield_or_low_need() {
     let h = play(&bad_harvest(0, 61..=78), &closed(), STEPS);
@@ -95,8 +95,9 @@ fn a_shortage_is_not_mistaken_for_low_yield_or_low_need() {
             10_000,
             "ay {month}"
         );
-        assert!(r.jobs <= r.jobs_before || r.injection > 0, "ay {month}");
-        has_reason |= r.decision == Decision::NoMaterials;
+        assert!(r.jobs <= r.jobs_before, "ay {month}");
+        // Hiç ham maddesi yoksa üretemez ve bekler (yalnız çekirdek kadro).
+        has_reason |= matches!(r.decision, Decision::NoMaterials | Decision::Idle);
     }
     assert!(has_reason);
 }

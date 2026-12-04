@@ -7,8 +7,8 @@
 use moneywar_society::{Region, RegionInput, StepReport};
 
 use crate::{
-    Company, CompanyError, CompanyReport, CompanyRules, Decision, FacilityReport, Grant, Kind,
-    MarketReport, Materials, MaterialsReport, PayDecision, Plant, Project, RegionReport,
+    Company, CompanyError, CompanyReport, CompanyRules, Decision, FacilityReport, Founding, Grant,
+    Kind, MarketReport, Materials, MaterialsReport, PayDecision, Plant, Project, RegionReport,
     company::{Local, Streaks},
     finance,
     holdings::Holdings,
@@ -27,11 +27,9 @@ use crate::{
 /// Bir şirketin, toplum adımından önce belli olan ayı.
 #[derive(Debug)]
 pub(crate) struct Desk {
-    /// El değiştirdiyse yeni sahibin parasıyla birlikte.
     pub company: Company,
     pub plan: Plan,
     jobs_before: u64,
-    injection: u64,
     now: Conditions,
     pay_decision: PayDecision,
 }
@@ -46,6 +44,9 @@ pub(crate) struct PlantDesk {
     /// Malın beslediği toplum arzı; hanelerin talebi onun ihtiyacından çıkar.
     /// Hanelere satan ama arz beslemeyen malın hane alıcısı yoktur.
     pub feeds: Option<Feed>,
+    /// Sepet malı: haneler kişi başı bir birim, temel ihtiyaçtan sonra kalan
+    /// parayla alır (`remaining_bps`).
+    basket: bool,
     pub job: JobKind,
     pub desk: Desk,
     /// Türün girdileri ve tesisin her girdiden stoğu, aynı sırayla.
@@ -137,6 +138,7 @@ impl Office<'_> {
             kind: plant.kind,
             to_households: !self.types.is_input(plant.kind),
             feeds: kind.feeds,
+            basket: kind.basket_bps.is_some(),
             job: kind.job,
             desk: self.open_desk(&plant.company, now, rules)?,
             inputs: kind.inputs.clone(),
@@ -147,7 +149,8 @@ impl Office<'_> {
         })
     }
 
-    /// Maaş → el değiştirme → kadro planı.
+    /// Maaş → kadro planı. Dış parayla kurtarma yoktur: parası yetmeyen tesis
+    /// durur (`plan`), durmuş tesis küçülür ve kapanır (`spend`).
     fn open_desk(
         &self,
         old: &Company,
@@ -159,13 +162,11 @@ impl Office<'_> {
             wage: pay::company_wage(now.other_wage, company.premium_bps)?,
             ..now
         };
-        let (company, injection) = plan::take_over(&company, &now, rules, self.month)?;
         let plan = plan::plan(&company, &now, rules)?;
         Ok(Desk {
             company,
             plan,
             jobs_before: old.jobs,
-            injection,
             now,
             pay_decision,
         })
@@ -289,7 +290,10 @@ impl Office<'_> {
             input_cost: done.input_cost,
             ..desk.now
         };
+        let is_closing = closes(desk, kitchen.shift.staffing.staff, held, &self.rules.common)?;
+        let done = if is_closing { done.scrapped() } else { done };
         let shift = kitchen.shift.pay(done.paid)?;
+        let shift = if is_closing { shift.scrapped() } else { shift };
         let (values, rules) = (self.setup.values(plant.kind)?, self.rules.of(plant.kind)?);
         let (company, company_report) =
             self.settle((desk, held), &shift, (&now, &done.changes), values, rules)?;
@@ -328,35 +332,61 @@ impl Office<'_> {
 
         let updated = record(company, plan, shift, profit, rules)?;
         let payroll = next_payroll(desk)?;
-        let reserve = Company::reserve(plan.jobs, desk.now.wage, rules)?;
+        // Üretemeyen (bekleyen) tesis bütün kasasını yeniden başlamaya ayırır:
+        // kâr payı ödemez, büyümez.
+        let reserve = if plan.decision == Decision::Idle {
+            shift.cash
+        } else {
+            Company::reserve(plan.jobs, desk.now.wage, rules)?
+        };
         let money = (shift.cash, reserve, payroll);
         let dated = (values.place, self.month);
         let spending = spend(&updated, money, profit, dated, held, rules)?;
-        let outlook = market::learn(&updated, later.0, shift.sale.demand, rules)?;
         let left = company.stock - shift.sale.sold;
-        let price = if company.last_takeover == Some(self.month) {
-            market::restart_price(company.price, &outlook, rules)?
+        // Kapalı tesisin fiyatı donar, beklentisi sıfırdır: satmaz, sipariş vermez.
+        // Yeniden kurulan tesis ilk adımı bitene kadar kuruluş fiyatını ve
+        // beklentisini tutar (satacak malı yok; fiyatı öğrenemez).
+        let (next, unit_cost) = if spending.company.capacity == 0 {
+            let is_founded = spending.company.project.is_some();
+            let shut = Company {
+                expected_demand: if is_founded {
+                    updated.expected_demand
+                } else {
+                    0
+                },
+                ..spending.company
+            };
+            (shut, 0)
+        } else if plan.decision == Decision::Idle {
+            // Üretemeyen (bekleyen) tesis fiyatını ve beklentilerini dondurur:
+            // yapamadığı malın verimini ve talebini öğrenemez.
+            (spending.company, 0)
         } else {
-            market::next_price(company.price, &outlook, left, self.month, rules)?
+            let outlook = market::learn(&updated, later.0, shift.sale.demand, rules)?;
+            let open = Company {
+                price: market::next_price(company.price, &outlook, left, self.month, rules)?,
+                expected_demand: outlook.demand,
+                expected_yield_bps: outlook.yield_bps,
+                expected_fill_bps: outlook.fill_bps,
+                ..spending.company
+            };
+            (open, outlook.unit_cost)
         };
-        let next = Company {
-            price,
-            expected_demand: outlook.demand,
-            expected_yield_bps: outlook.yield_bps,
-            expected_fill_bps: outlook.fill_bps,
-            ..spending.company
-        };
+        let price = next.price;
         let report = CompanyReport {
             construction: spending.construction,
             grant: spending.grant,
             returned: spending.returned,
-            grant_firm: company.grant.map(|g| g.firm),
+            grant_firm: (company.grant.map(|g| g.firm)).or(spending.returned_to),
+            founding: spending.founding,
+            founding_firm: spending.founding_firm,
             opened_places: spending.opened.map_or(0, |p| p.places),
             opened_for: spending.opened.and_then(|p| p.firm),
             payout: spending.payout,
             closed_places: spending.closed_places,
+            scrapped: shift.scrapped,
             next_price: price,
-            unit_cost: outlook.unit_cost,
+            unit_cost,
             closing_cash: next.cash,
             profit,
             decision: explain(plan.decision, shift.staffing.staff, plan.jobs, rules)?,
@@ -412,18 +442,26 @@ pub(crate) struct Closing {
 }
 
 /// Hanelere satan tesisin satışı: talep, malın beslediği ihtiyacın hanelerin
-/// parasının yettiği kısmıdır (`essentials_bps`); arz beslemeyen malın hane
-/// alıcısı yoktur.
+/// parasının yettiği kısmıdır (`essentials_bps`). Sepet malında ihtiyaç
+/// buradaki kişi başı bir birimdir (gıda ihtiyacı) ve temel ihtiyaçtan sonra
+/// kalan paranın yettiği kısmı alınır (`remaining_bps`). Arz beslemeyen, sepette
+/// olmayan malın hane alıcısı yoktur.
 fn household_sale(
     plant: &PlantDesk,
     society: &StepReport,
     region: Region,
 ) -> Result<Sold, CompanyError> {
     let i = region.index();
-    let needed = (plant.feeds).map_or(0, |feed| {
-        society.wellbeing[i].needs[feed.need() as usize].needed
-    });
-    let demand = market::demand(needed, society.income[i].essentials_bps)?;
+    let (needs, income) = (&society.wellbeing[i].needs, &society.income[i]);
+    let (needed, affordable_bps) = match (plant.feeds, plant.basket) {
+        (Some(feed), _) => (needs[feed.need() as usize].needed, income.essentials_bps),
+        (None, true) => (
+            needs[Feed::Food.need() as usize].needed,
+            income.remaining_bps,
+        ),
+        (None, false) => (0, income.essentials_bps),
+    };
+    let demand = market::demand(needed, affordable_bps)?;
     sell(plant, needed, demand)
 }
 
@@ -575,6 +613,8 @@ struct Shift {
     /// Üretimden sonraki stok ve kasa.
     stock: u64,
     cash: u64,
+    /// Tesis kapanırken hurdaya çıkan mal.
+    scrapped: u64,
 }
 
 impl Shift {
@@ -587,6 +627,15 @@ impl Shift {
             cash,
             ..self
         })
+    }
+
+    /// Kapanan tesisin kalan malı hurdaya çıkar.
+    fn scrapped(self) -> Self {
+        Self {
+            scrapped: self.stock,
+            stock: 0,
+            ..self
+        }
     }
 }
 
@@ -623,6 +672,7 @@ fn work(
         missing: output.missing,
         stock: add(left, output.made)?,
         cash: cash - inputs,
+        scrapped: 0,
     })
 }
 
@@ -632,6 +682,11 @@ struct Spending {
     construction: u64,
     grant: u64,
     returned: u64,
+    /// Yapım parası geri dönen kuran firma (kuruluş yapılamadıysa).
+    returned_to: Option<usize>,
+    /// Kuranların kasaya giren parası ve kuran firma.
+    founding: u64,
+    founding_firm: Option<usize>,
     payout: u64,
     closed_places: u64,
     /// Bu ay biten yapım.
@@ -651,14 +706,21 @@ fn spend(
     rules: &CompanyRules,
 ) -> Result<Spending, CompanyError> {
     let (built, opened) = build(company)?;
-    // Bu ay dış parayla kurtarılan tesis firmanın parasını kullanmaz.
-    let is_rescued = company.last_takeover == Some(month);
+    let closed_places = closing(&built, opened, held, rules)?;
+    // Kapanan tesis yeni yapıma başlamaz; firmanın parası bütünüyle döner.
+    let is_closing = closed_places > 0 && closed_places == built.capacity;
+    let founded = match built.founding {
+        Some(founding) if !is_closing => founded_project(&built, founding, place_value, rules)?,
+        _ => None,
+    };
     let started = match built.grant {
-        Some(granted) if !is_rescued => granted_project(&built, granted, place_value, rules)?,
+        _ if is_closing => None,
+        _ if founded.is_some() => founded,
+        Some(granted) => granted_project(&built, granted, place_value, rules)?,
         None if built.wanted.is_some() => {
             finance::expansion(&built, cash, reserve, place_value, month, rules)?
         }
-        Some(_) | None => None,
+        None => None,
     };
     let construction = started.map_or(0, |(_, cost)| cost);
     // Firmanın parası yalnız onun yapımına gider; kalan bütünüyle ona döner.
@@ -668,10 +730,25 @@ fn spend(
     } else {
         0
     };
-    let returned = offered - grant;
-    let closed_places = closing(&built, opened, held, rules)?;
-    let cash = add(cash, grant)? - construction;
-    let payout = finance::payout(cash, reserve, payroll, profit, rules)?;
+    // Kuranların parası bütünüyle kasaya girer (yapım + açılış kasası); kuruluş
+    // yapılamazsa firmanın parası ona döner, bağımsızların parası hiç gelmez.
+    let (founding, founding_firm, unused) = match (built.founding, founded) {
+        (Some(f), Some(_)) => (f.money, f.firm, 0),
+        (Some(f), None) if f.firm.is_some() => (0, None, f.money),
+        _ => (0, None, 0),
+    };
+    let returned = offered - grant + unused;
+    let returned_to = built.founding.and_then(|f| f.firm).filter(|_| unused > 0);
+    let cash = add(add(cash, grant)?, founding)? - construction;
+    // Kapanan tesisin bütün kasası sahiplerine ödenir (ay başı defteriyle bölünür).
+    // İşi olmayan tesis (durmuş ya da yeniden kuruluyor) kâr payı ödemez.
+    let payout = if is_closing {
+        cash
+    } else if built.jobs == 0 {
+        0
+    } else {
+        finance::payout(cash, reserve, payroll, profit, rules)?
+    };
     // Küçülmeden sonra yeniden beklenir; yoksa her ay iş yeri kapanırdı.
     let streaks = Streaks {
         idle: if closed_places > 0 {
@@ -687,6 +764,7 @@ fn spend(
         project: started.map(|(project, _)| project).or(built.project),
         streaks,
         grant: None,
+        founding: None,
         wanted: None,
         ..built
     };
@@ -696,28 +774,67 @@ fn spend(
         construction,
         grant,
         returned,
+        returned_to,
+        founding,
+        founding_firm,
         payout,
         closed_places,
         opened,
     })
 }
 
-/// Kaldırılacak iş yerleri: boş kalan tam seviyeler, kaldırma sırasının izin
-/// verdiği kadar (bu ay biten seviyeler deftere eklendikten sonra).
+/// Kaldırılacak iş yerleri: boş kalan tam seviyeler ya da durmuş tesisin bir
+/// adımı, kaldırma sırasının izin verdiği kadar. Yapımı bu ay biten tesiste hiç.
 fn closing(
     built: &Company,
     opened: Option<Project>,
     held: &Holdings,
     rules: &CompanyRules,
 ) -> Result<u64, CompanyError> {
+    if opened.is_some() {
+        return Ok(0);
+    }
     let places = finance::closing_places(built, built.jobs, rules)?;
-    let levels = |places: u64| {
-        u32::try_from(places / built.level_places).map_err(|_| CompanyError::Overflow)
+    let wanted = u32::try_from(places / built.level_places).map_err(|_| CompanyError::Overflow)?;
+    let (_, removed) = held.shrunk(wanted)?;
+    // Durmuş tesisin adımını eşit firmalar engellerse eşitlik kuralının izin
+    // verdiği en küçük kaldırma: en çok seviyeli eşit firmalar birer seviye.
+    let is_stopped = built.staff == 0 && built.jobs == 0;
+    let removed = match (removed, wanted) {
+        (0, 1..) if is_stopped => smallest_removal(held, wanted)?,
+        _ => removed,
     };
-    let new = opened.map_or(Ok(0), |p| levels(p.places))?;
-    let grown = held.grown(opened.and_then(|p| p.firm), new)?;
-    let (_, removed) = grown.shrunk(levels(places)?)?;
     mul(u64::from(removed), built.level_places)
+}
+
+/// `wanted`'dan büyük, kaldırma sırasının bir seviye kaldırabildiği en küçük
+/// sayıyla kaldırılan; bütün seviyeler istenince hepsi gider.
+fn smallest_removal(held: &Holdings, wanted: u32) -> Result<u32, CompanyError> {
+    for n in wanted + 1..=held.total() {
+        let (_, removed) = held.shrunk(n)?;
+        if removed > 0 {
+            return Ok(removed);
+        }
+    }
+    Ok(0)
+}
+
+/// Tesis bu ay kapanıyor mu: son seviyesi de kaldırılıyor. `staff`, bu ayın
+/// işçileridir (`record` ile aynı); kaldırma `spend` ile aynı hesaptır.
+fn closes(
+    desk: &Desk,
+    staff: u64,
+    held: &Holdings,
+    rules: &CompanyRules,
+) -> Result<bool, CompanyError> {
+    let now = Company {
+        jobs: desk.plan.jobs,
+        staff,
+        ..desk.company.clone()
+    };
+    let (built, opened) = build(&now)?;
+    let closed = closing(&built, opened, held, rules)?;
+    Ok(closed > 0 && closed == built.capacity)
 }
 
 /// Firmanın parasıyla yapım: o ayın iş yeri değeriyle, yalnız firmanın parasının
@@ -741,6 +858,32 @@ fn granted_project(
         places,
         months_left: rules.build_months,
         firm: Some(grant.firm),
+    };
+    Ok(Some((project, mul(places, place_value)?)))
+}
+
+/// Kapalı tesisin yeniden kuruluşu: kuranların parasının yettiği kadar (en çok
+/// ilk adım) tam seviye, o ayın iş yeri değeriyle. Biten seviyeler kuranındır
+/// (firma ya da bağımsızlar); paranın kalanı tesisin açılış kasasıdır.
+fn founded_project(
+    company: &Company,
+    founding: Founding,
+    place_value: u64,
+    rules: &CompanyRules,
+) -> Result<Option<(Project, u64)>, CompanyError> {
+    let level_value = mul(place_value, company.level_places)?;
+    let affordable = mul(
+        founding.money.checked_div(level_value).unwrap_or(0),
+        company.level_places,
+    )?;
+    let places = founding.places.min(affordable);
+    if places == 0 || !company.is_closed() {
+        return Ok(None);
+    }
+    let project = Project {
+        places,
+        months_left: rules.build_months,
+        firm: founding.firm,
     };
     Ok(Some((project, mul(places, place_value)?)))
 }
@@ -835,7 +978,6 @@ fn describe(desk: &Desk, shift: &Shift, values: Values) -> CompanyReport {
         next_price: company.price,
         unit_cost: 0,
         sales: shift.sale.money,
-        injection: desk.injection,
         wages: shift.wages,
         inputs: shift.inputs,
         purchases: shift.purchases,
@@ -843,6 +985,8 @@ fn describe(desk: &Desk, shift: &Shift, values: Values) -> CompanyReport {
         grant: 0,
         returned: 0,
         grant_firm: None,
+        founding: 0,
+        founding_firm: None,
         opened_places: 0,
         opened_for: None,
         payout: 0,
@@ -851,6 +995,7 @@ fn describe(desk: &Desk, shift: &Shift, values: Values) -> CompanyReport {
         stock_value: values.stock,
         place_value: values.place,
         closed_places: 0,
+        scrapped: 0,
     }
 }
 
@@ -905,18 +1050,90 @@ mod tests {
         assert_eq!(dear.company.cash, 1_000);
     }
 
+    /// Kapalı (seviyesiz) tesis, 11 iş yeri seviyeli; ay başı defteri seviyesiz.
+    fn founding(firm: Option<usize>) -> Company {
+        Company {
+            capacity: 0,
+            level_places: 11,
+            jobs: 0,
+            staff: 0,
+            cash: 0,
+            founding: Some(Founding {
+                places: 11,
+                money: 1_000,
+                firm,
+            }),
+            streaks: Streaks::default(),
+            ..ready()
+        }
+    }
+
+    fn found_spent(company: &Company, place_value: u64) -> Spending {
+        spend(
+            company,
+            (0, 0, 0),
+            0,
+            (place_value, 24),
+            &Holdings::closed(),
+            &rules(),
+        )
+        .unwrap()
+    }
+
+    /// Yeniden kuruluş: kuranların parası bütünüyle kasaya girer, ilk adımın yapımı
+    /// başlar (seviyeler kuranın), kalan açılış kasasıdır; kâr payı ödenmez.
+    /// Bir seviyeye yetmezse kuruluş olmaz: firmanın parası döner, bağımsızlarınki
+    /// hiç gelmez.
     #[test]
-    fn a_rescued_or_busy_plant_returns_the_whole_grant() {
-        let rescued = Company {
-            last_takeover: Some(24),
-            ..granted()
-        };
-        let taken = spent(&rescued, 0, 0, 10);
+    fn a_founding_starts_the_first_step_and_keeps_the_rest_as_cash() {
+        let s = found_spent(&founding(Some(2)), 60);
         assert_eq!(
-            (taken.construction, taken.grant, taken.returned),
-            (0, 0, 50)
+            (s.construction, s.founding, s.founding_firm),
+            (660, 1_000, Some(2))
         );
-        assert_eq!(taken.company.project, None);
+        let project = s.company.project.unwrap();
+        assert_eq!(
+            (project.places, project.firm, project.months_left),
+            (11, Some(2), 6)
+        );
+        assert_eq!((s.company.cash, s.payout, s.returned), (340, 0, 0));
+        assert_eq!(s.company.founding, None);
+        let free = found_spent(&founding(None), 60);
+        assert_eq!(
+            (free.founding, free.company.project.unwrap().firm),
+            (1_000, None)
+        );
+        let dear = found_spent(&founding(Some(2)), 91);
+        assert_eq!(
+            (dear.construction, dear.founding, dear.returned),
+            (0, 0, 1_000)
+        );
+        assert_eq!((dear.returned_to, dear.company.cash), (Some(2), 0));
+        let dear = found_spent(&founding(None), 91);
+        assert_eq!(
+            (dear.founding, dear.returned, dear.returned_to),
+            (0, 0, None)
+        );
+        assert_eq!(dear.company.project, None);
+    }
+
+    /// İşi olmayan açık tesis (durmuş) kâr payı ödemez.
+    #[test]
+    fn a_facility_without_jobs_pays_no_dividend() {
+        let idle = Company {
+            jobs: 0,
+            staff: 3,
+            ..ready()
+        };
+        assert_eq!(spent(&idle, 100_000, 0, 10).payout, 0);
+        assert!(spent(&ready(), 100_000, 0, 10).payout > 0);
+    }
+
+    /// Eski kural: dış parayla kurtarılan tesiste firmanın yapım parası bütünüyle
+    /// dönerdi. Kurtarma kalktı; yapımı süren tesiste ve bir seviyeye yetmeyen
+    /// parada yine bütünüyle döner.
+    #[test]
+    fn a_busy_plant_returns_the_whole_grant() {
         let building = Company {
             project: Some(Project {
                 places: 1,
@@ -935,6 +1152,40 @@ mod tests {
             (0, 50),
             "bir seviyeye yetmiyor"
         );
+    }
+
+    /// Durmuş (kadrosuz, işsiz) tesis son seviyesini kaybettiği ay kapanır: bütün
+    /// kasası sahiplerine ödenir (seviyelerine göre bölünmesi firma hesabında),
+    /// büyümek istemez (beklentisinin sıfırlanması `settle`'da). Kadrosu olan tesis aynı durumda
+    /// kapanmaz ve kasasını tutar.
+    #[test]
+    fn a_closing_facility_pays_out_all_its_cash() {
+        let stopped = Company {
+            capacity: 1,
+            jobs: 0,
+            staff: 0,
+            cash: 777,
+            expected_demand: 40,
+            streaks: Streaks::default(),
+            ..ready()
+        };
+        let held = Holdings::independent(1).unwrap();
+        let close = |company: &Company| {
+            spend(company, (company.cash, 0, 0), 0, (10, 24), &held, &rules()).unwrap()
+        };
+        let s = close(&stopped);
+        assert_eq!((s.closed_places, s.payout), (1, 777));
+        let c = &s.company;
+        assert_eq!((c.capacity, c.cash, c.wanted), (0, 0, None));
+        assert!(c.is_closed());
+        let working = close(&Company {
+            staff: 1,
+            jobs: 1,
+            ..stopped.clone()
+        });
+        assert_eq!(working.closed_places, 0);
+        assert_eq!(working.company.capacity, 1);
+        assert!(working.payout < 777);
     }
 
     /// Büyüme adımı önce firmalara sunulur: tesis (gıda ya da ham madde, ikisi de
@@ -1014,5 +1265,83 @@ mod tests {
             .unwrap();
         assert_eq!(close(&idle(40), &mixed), 2);
         assert_eq!(close(&idle(40), &Holdings::independent(40).unwrap()), 2);
+    }
+
+    /// Durmuş tesisin adımını eşit firmalar engellerse, eşitlik kuralının izin
+    /// verdiği en küçük kaldırma yapılır: en çok seviyeli eşit firmaların her biri
+    /// birer seviye kaybeder. Yoksa son seviyeleri iki firmada eşit kalan tesis
+    /// hiç kapanmazdı. Durmamış tesiste eski kural sürer (hiç kaldırılmaz).
+    #[test]
+    fn a_stopped_facility_is_not_held_open_by_tied_firms() {
+        let stopped = |capacity| Company {
+            capacity,
+            jobs: 0,
+            staff: 0,
+            streaks: Streaks::default(),
+            ..ready()
+        };
+        let close = |company: &Company, held: &Holdings| {
+            let s = spend(company, (0, 0, 1_000), 0, (10, 24), held, &rules()).unwrap();
+            (s.closed_places, s.company.capacity)
+        };
+        let two = Holdings::independent(2)
+            .and_then(|h| h.transfer(0, 1))
+            .and_then(|h| h.transfer(3, 1))
+            .unwrap();
+        assert_eq!(
+            close(&stopped(2), &two),
+            (2, 0),
+            "son iki seviye birlikte gider"
+        );
+        let three = Holdings::independent(6)
+            .and_then(|h| h.transfer(0, 2))
+            .and_then(|h| h.transfer(3, 2))
+            .and_then(|h| h.transfer(5, 2))
+            .unwrap();
+        assert_eq!(
+            close(&stopped(6), &three),
+            (3, 3),
+            "üç eşit firma birer seviye"
+        );
+        let working = Company {
+            jobs: 1,
+            staff: 1,
+            streaks: Streaks {
+                idle: 12,
+                ..Streaks::default()
+            },
+            ..stopped(6)
+        };
+        assert_eq!(close(&working, &three), (0, 6));
+    }
+
+    /// Kapanan tesisin kalan malı hurdaya çıkar; satış ve kasa değişmez.
+    #[test]
+    fn a_closing_shift_scraps_its_stock() {
+        let shift = Shift {
+            needed: 10,
+            sale: Sale {
+                demand: 10,
+                sold: 4,
+                money: 40,
+            },
+            staffing: Staffing {
+                staff: 0,
+                moved: 0,
+                carry: 0,
+                part: 0,
+            },
+            wages: 0,
+            inputs: 0,
+            purchases: 0,
+            made: 0,
+            missing: 0,
+            stock: 6,
+            cash: 90,
+            scrapped: 0,
+        }
+        .scrapped();
+        assert_eq!((shift.stock, shift.scrapped, shift.cash), (0, 6, 90));
+        assert_eq!(shift.sale.sold, 4);
     }
 }

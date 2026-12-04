@@ -121,6 +121,16 @@ fn only_a_plant_that_wants_to_grow_is_offered() {
         ..plant(120_000)
     };
     assert_eq!(offer_for(1, building, &free()), None);
+    // Durmuş tesis (işçisi ve işi yok) kurdurma hedefi değildir.
+    let stopped = Plant {
+        company: Company {
+            staff: 0,
+            jobs: 0,
+            ..plant(120_000).company
+        },
+        ..plant(120_000)
+    };
+    assert_eq!(offer_for(1, stopped, &free()), None);
 }
 
 fn market() -> ([Local; Region::COUNT], Owners) {

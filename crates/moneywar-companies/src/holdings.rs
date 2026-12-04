@@ -70,6 +70,16 @@ impl Holdings {
         })
     }
 
+    /// Kapanmış (ya da hiç kurulmamış) tesisin defteri: seviyesi yok.
+    #[must_use]
+    pub fn closed() -> Self {
+        Self {
+            total: 0,
+            independent: 0,
+            firms: BTreeMap::new(),
+        }
+    }
+
     /// `k` yeni seviye eklenir: ödeyen firma `payer`'ın, yoksa bağımsızdır.
     ///
     /// # Errors
@@ -98,11 +108,12 @@ impl Holdings {
     /// seviyeler; sonra en çok seviyesi olan firma birer seviye kaybeder, en çok
     /// seviyede eşit kalan firmaların her biri birer seviye kaybeder. Eşit kalan
     /// firma sayısı kalan kaldırılacak seviyeden çoksa o ay hiçbir firma seviyesi
-    /// kaldırılmaz. Sıra ya da numara kullanılmaz. Yeni defter ve kaldırılan sayı.
+    /// kaldırılmaz. Sıra ya da numara kullanılmaz. Son seviye de kaldırılabilir:
+    /// defter seviyesiz kalır (tesis kapanır). Yeni defter ve kaldırılan sayı.
     ///
     /// # Errors
     ///
-    /// Tesis seviyesiz kalacaksa.
+    /// Sayı sınırı aşılırsa.
     pub(crate) fn shrunk(&self, n: u32) -> Result<(Self, u32), CompanyError> {
         let from_independent = self.independent.min(n);
         let mut firms = self.firms.clone();
@@ -128,9 +139,6 @@ impl Holdings {
             rest -= count;
         }
         let removed = n - rest;
-        if removed >= self.total {
-            return Err(CompanyError::Inconsistent("tesis seviyesiz kalırdı"));
-        }
         let next = Self {
             total: self.total - removed,
             independent: self.independent - from_independent,
@@ -155,6 +163,9 @@ impl Holdings {
             })
             .sum::<Result<u128, CompanyError>>()?;
         let full = u128::from(BPS);
+        if self.total == 0 {
+            return Ok(base);
+        }
         let weight = u128::from(self.independent) * full + firms;
         let scaled = (u128::from(base) * weight).div_ceil(u128::from(self.total) * full);
         u32::try_from(scaled).map_err(|_| CompanyError::Overflow)
@@ -210,41 +221,11 @@ impl Holdings {
         })
     }
 
-    /// Firma `firm`'nin bütün seviyeleri bağımsız sahibe döner.
-    ///
-    /// # Errors
-    ///
-    /// Firmanın bu tesiste seviyesi yoksa.
-    pub fn release(&self, firm: usize) -> Result<Self, CompanyError> {
-        let levels = self.levels_of(firm);
-        if levels == 0 {
-            return Err(CompanyError::Inconsistent("seviyesi olmayan firma"));
-        }
-        let firms = (self.holders())
-            .filter(|(other, _)| *other != firm)
-            .collect();
-        Ok(Self {
-            total: self.total,
-            independent: self.independent + levels,
-            firms,
-        })
-    }
-
-    /// Bütün firmaların seviyeleri bağımsız sahibe döner (dış parayla devir).
-    #[must_use]
-    pub fn release_all(&self) -> Self {
-        Self {
-            total: self.total,
-            independent: self.total,
-            firms: BTreeMap::new(),
-        }
-    }
-
-    /// Defter tutarlı mı: seviyesi var, parçalar toplamı tutar, sıfır kayıt yok.
+    /// Defter tutarlı mı: parçalar toplamı tutar, sıfır kayıt yok. Seviyesiz
+    /// defter (kapalı tesis) geçerlidir; onda kimsenin seviyesi yoktur.
     pub fn is_valid(&self) -> bool {
         let firms: Option<u32> = (self.firms.values()).try_fold(0u32, |sum, l| sum.checked_add(*l));
-        self.total > 0
-            && self.firms.values().all(|levels| *levels > 0)
+        self.firms.values().all(|levels| *levels > 0)
             && firms.and_then(|f| f.checked_add(self.independent)) == Some(self.total)
     }
 }
@@ -262,13 +243,17 @@ pub(crate) struct Split {
 }
 
 impl Holdings {
-    /// Firma `firm`'nin `amount`'taki payı: `⌊amount × k_f / L⌋` (u128'de).
+    /// Firma `firm`'nin `amount`'taki payı: `⌊amount × k_f / L⌋` (u128'de);
+    /// seviyesiz defterde sıfır.
     ///
     /// # Errors
     ///
     /// Sonuç sınırı aşarsa (aşamaz: pay tutardan büyük değildir).
     pub(crate) fn share_of(&self, firm: usize, amount: u64) -> Result<u64, CompanyError> {
-        let part = u128::from(amount) * u128::from(self.levels_of(firm)) / u128::from(self.total);
+        let levels = u128::from(self.levels_of(firm));
+        let part = (u128::from(amount) * levels)
+            .checked_div(u128::from(self.total))
+            .unwrap_or(0);
         u64::try_from(part).map_err(|_| CompanyError::Overflow)
     }
 

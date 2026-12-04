@@ -112,8 +112,11 @@ fn render_facts(history: &History) -> String {
     let all = || (Region::ALL.into_iter()).flat_map(|region| markets(history, region));
     let stock = all().map(coverage).min().unwrap_or(0);
     let short = all().filter(|r| r.available < r.needed).count();
-    let owners = |companies: &mut dyn Iterator<Item = &CompanyReport>| {
-        companies.filter(|r| r.injection > 0).count().to_string()
+    // Durmuş (işsiz, kadrosuz) tesisin seviye kaybettiği aylar.
+    let stopped = |companies: &mut dyn Iterator<Item = &CompanyReport>| {
+        (companies.filter(|r| r.closed_places > 0 && r.staff == 0 && r.jobs == 0))
+            .count()
+            .to_string()
     };
     let reports = || history.reports().iter();
     let mut plants = (reports()
@@ -131,8 +134,11 @@ fn render_facts(history: &History) -> String {
         ("En düşük stok / ihtiyaç", Unit::Percent.show(stock)),
         ("Stokun ihtiyaca yetmediği ay*", short.to_string()),
         ("Karşılanmayan gıda talebi", show_percent(unmet)),
-        ("Gıda tesisi el değiştirdi", owners(&mut plants)),
-        ("Ham madde şirketi el değiştirdi", owners(&mut raws)),
+        ("Durmuş gıda tesisinin küçüldüğü ay", stopped(&mut plants)),
+        (
+            "Durmuş ham madde tesisinin küçüldüğü ay",
+            stopped(&mut raws),
+        ),
         (
             "Başka bölgeye giden ham madde",
             show_percent(traded(history)),

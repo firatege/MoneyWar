@@ -138,14 +138,12 @@ fn rebuilt_ledger(was: &Holdings, c: &CompanyReport, level: u64) -> Holdings {
         left -= tied;
     }
     let held: u32 = firms.iter().map(|(_, k)| *k).sum();
-    let start = Holdings::independent(independent + held).unwrap();
-    let next = (firms.iter().filter(|(_, k)| *k > 0))
-        .fold(start, |h, (firm, k)| h.transfer(*firm, *k).unwrap());
-    if c.injection > 0 {
-        next.release_all()
-    } else {
-        next
-    }
+    let start = match independent + held {
+        0 => Holdings::closed(),
+        total => Holdings::independent(total).unwrap(),
+    };
+    (firms.iter().filter(|(_, k)| *k > 0))
+        .fold(start, |h, (firm, k)| h.transfer(*firm, *k).unwrap())
 }
 
 /// Seviye cinsinden büyüme adımı: `max(1, ⌊L × adım / 10.000⌋)`.

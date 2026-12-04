@@ -10,7 +10,7 @@ use common::Shipped;
 
 use common::guarantees::{check_calm, check_prices, check_society};
 use common::{
-    ALL_SCENARIOS, SETTLED, STEPS, check_books, check_no_takeover, check_stock, play, rules,
+    ALL_SCENARIOS, SETTLED, STEPS, check_books, check_never_stopped, check_stock, play, rules,
     scenario,
 };
 use moneywar_companies::CompanyRules;
@@ -44,7 +44,7 @@ fn one_facility_keeps_food_available_without_new_owners() {
     for name in SCENARIOS {
         let h = play(&scenario(name), &one(), STEPS);
         check_stock(name, &h, SETTLED);
-        check_no_takeover(name, &h);
+        check_never_stopped(name, &h);
     }
 }
 
@@ -71,12 +71,15 @@ fn one_facility_staffs_calmly_and_waves_do_not_grow() {
 
 /// Üçüncü adım: başlangıçta ~40 seviye; büyüme bir adımlık tam seviye
 /// (`max(1, ⌊L × 500 / 10.000⌋)`), küçülme en çok bir adım. Defter her ay tesisin
-/// seviye sayısını izler (`check_books`).
+/// seviye sayısını izler (`check_books`). Küçülen tek tesis yaşlanan dünyadadır ve
+/// maaş indirimini geri alma kuralıyla (E) küçülmesi 596. aya düşer (öncesinde
+/// 493. ay); bu yüzden `aging` 600 ay oynanır.
 #[test]
 fn one_facility_grows_and_shrinks_in_whole_levels() {
     let (mut grown, mut shrunk) = (0, 0);
     for name in ALL_SCENARIOS {
-        let h = play(&scenario(name), &one(), STEPS);
+        let months = if name == "aging" { STEPS + 100 } else { STEPS };
+        let h = play(&scenario(name), &one(), months);
         for region in Region::ALL {
             let start = h.first().food_plant(region).company.levels().unwrap();
             assert!(

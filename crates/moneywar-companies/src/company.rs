@@ -32,6 +32,24 @@ pub(crate) struct Streaks {
     pub filled: u32,
     pub busy: u32,
     pub idle: u32,
+    /// Kapalı tesisin yeniden kurulmasının kârlı göründüğü ve kimsenin
+    /// kurmadığı aylar (`found`).
+    pub waiting: u32,
+    /// Üretemediği için beklemiş tesisin, kadrosu gerekene dönene kadarki
+    /// ayları (0: toparlanmıyor). Bu sürede fazlasını dağıtmaz.
+    pub recovering: u32,
+    /// Son "işler dolu" indirimi; kadro onun altına düşerse indirim geri alınır.
+    pub cut: Option<Cut>,
+}
+
+/// "İşler dolu" indirimi: o ayki kadro, indirimden önceki prim ve geri
+/// alınıp alınmadığı. Geri alınmışsa kadro o sayıya dönene dek yeniden
+/// indirilmez.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(crate) struct Cut {
+    pub staff: u64,
+    pub from_bps: u32,
+    pub undone: bool,
 }
 
 /// Ay sonundaki durum; para kuruştur.
@@ -67,13 +85,25 @@ pub struct Company {
     pub(crate) streaks: Streaks,
     /// Son ayların kârı; en yeni ay başta.
     pub(crate) profits: [i64; PROFIT_MONTHS],
-    pub(crate) last_takeover: Option<u32>,
     /// Ay sonunda büyümek istediği iş yerleri (bir büyüme adımı). Firmalar o ay
     /// bu adımı parasını ödeyerek kurdurabilir; kimse kurdurmazsa tesis gelecek
     /// ay kendi kasasıyla büyür (kasası yetiyorsa).
     pub wanted: Option<u64>,
     /// Bir firmanın ödediği, gelecek ay başlayacak yapımın parası.
     pub(crate) grant: Option<Grant>,
+    /// Kapalı tesisi yeniden kuranların getirdiği, gelecek ay başlayacak ilk
+    /// adımın parası (`found`).
+    pub(crate) founding: Option<Founding>,
+}
+
+/// Kapalı tesisin yeniden kurulması: ilk büyüme adımının iş yerleri ve
+/// kuranların getirdiği para (yapım + açılış kasası). `firm` yoksa kuranlar
+/// bağımsızdır ve para dışarıdan gelir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Founding {
+    pub places: u64,
+    pub money: u64,
+    pub firm: Option<usize>,
 }
 
 /// Firmanın bir tesisin büyüme adımı için ödediği para. Kullanılmayan kısmı
@@ -194,9 +224,22 @@ impl Company {
         mul(mul(jobs, wage)?, u64::from(rules.reserve_months))
     }
 
-    /// Kapanmadan önce kalan en küçük kadro.
-    pub(crate) fn min_crew(&self, rules: &CompanyRules) -> Result<u64, CompanyError> {
-        Ok(share(self.capacity, rules.min_crew_bps)?.max(1))
+    /// Kapalı mı: seviyesi yok ve yapımı da yok. Kapalı tesisin işi, siparişi,
+    /// satışı ve alımı olmaz; fiyatı yalnız yerel alıcıların girdi bütçesinin
+    /// dayanağıdır (kapanıştaki son fiyat ya da kurulmadıysa ülke dayanağı).
+    pub fn is_closed(&self) -> bool {
+        self.capacity == 0 && self.project.is_none()
+    }
+
+    /// Durmuş mu: açık ama işçisi ve işi yok (parası bir maaşa yetmedi). Durmuş
+    /// tesis her ay küçülür; seviyeleri satılmaz, kurdurma hedefi değildir.
+    pub fn is_stopped(&self) -> bool {
+        self.capacity > 0 && self.staff == 0 && self.jobs == 0
+    }
+
+    /// Bu ay yazılan yeniden kuruluş (yapımı gelecek ay başlar).
+    pub fn founding(&self) -> Option<Founding> {
+        self.founding
     }
 
     /// Zarar ederken kasası da yedeğin yarısının altına indi mi?

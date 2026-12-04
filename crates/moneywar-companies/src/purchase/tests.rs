@@ -122,6 +122,30 @@ fn a_purchase_is_one_growth_step_or_the_remaining_independents() {
     assert_eq!((again.levels, again.gain), (2, 6_000));
 }
 
+/// Durmuş tesisin (işçisi ve işi yok) seviyeleri satılmaz: küçülüp kapanıyor.
+#[test]
+fn a_stopped_plant_offers_no_levels() {
+    let stopped = Plant {
+        company: Company {
+            staff: 0,
+            jobs: 0,
+            ..plant(120_000).company
+        },
+        ..plant(120_000)
+    };
+    assert!(is_for_sale(&plant(120_000), &free()));
+    assert!(!is_for_sale(&stopped, &free()));
+    let working = Plant {
+        company: Company {
+            staff: 0,
+            jobs: 1,
+            ..plant(120_000).company
+        },
+        ..plant(120_000)
+    };
+    assert!(is_for_sale(&working, &free()));
+}
+
 /// Kazanç 4 → 71 ay, kötü durumda 3 → 94 ay: geçer. Kazanç 3 → kötü durum 2 →
 /// 141 ay: geçmez. Kâr yoksa teklif yok.
 #[test]

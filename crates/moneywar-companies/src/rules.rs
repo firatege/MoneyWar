@@ -149,11 +149,12 @@ pub struct CompanyRules {
     /// zaman tam seviyedir.
     pub level_bps: u32,
     pub build_months: u32,
+    /// Kapalı tesisin yeniden kurulması kârlı göründükten sonra firmalara
+    /// tanınan süre: bu kadar ay üst üste kârlı görünür ve hiçbir firma kurmazsa
+    /// bağımsızlar (ülkenin küçük sahipleri) kendi paralarıyla kurar.
+    pub found_wait_months: u32,
     /// Yeni iş yerinin bedeli, başlangıçtaki aylık maaş olarak.
     pub place_cost_wages: u32,
-    /// Kasası bu kadroya yetmeyen şirket dış parayla kurtarılır.
-    pub min_crew_bps: u32,
-    pub takeover_months: u32,
 }
 
 impl CompanyRules {
@@ -251,7 +252,6 @@ impl CompanyRules {
             self.busy_use_bps,
             self.capacity_step_bps,
             self.level_bps,
-            self.min_crew_bps,
         ];
         if shares.iter().any(|s| !(1..=BPS).contains(s)) {
             return error("hızlar ve oranlar 0'dan büyük, en çok %100 olmalı");
@@ -328,7 +328,7 @@ impl CompanyRules {
             self.busy_months,
             self.idle_months,
             self.build_months,
-            self.takeover_months,
+            self.found_wait_months,
         ];
         let amounts = [
             self.reserve_months,

@@ -43,11 +43,11 @@ pub struct Build {
 /// Kurdurma kuralları: firma, geri ödeme sınırları ve yapım süresi.
 pub(crate) type Rules<'a> = (&'a FirmRules, &'a DealRules, u32);
 
-/// Tesis bu ay büyümek istiyor ve yapımı yok mu? İstediği iş yerleri.
+/// Tesis bu ay büyümek istiyor, yapımı yok ve durmamış mı? İstediği iş yerleri.
 fn wanted(plant: &Plant) -> Option<u64> {
     let c = &plant.company;
     c.wanted
-        .filter(|_| c.project.is_none() && c.grant.is_none())
+        .filter(|_| c.project.is_none() && c.grant.is_none() && !c.is_stopped())
 }
 
 /// Firmanın bu tesis için teklifi; sınırları geçemezse yoktur.
@@ -187,6 +187,7 @@ pub(crate) fn check(
             && c.wanted == Some(places)
             && c.project.is_none()
             && c.grant.is_none()
+            && !(c.capacity > 0 && c.staff == 0 && c.jobs == 0)
             && deal.places == places
             && deal.levels == levels
             && u128::from(deal.cost) == cost

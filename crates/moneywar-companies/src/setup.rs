@@ -12,10 +12,11 @@ use crate::{
     },
     holdings::levelled,
     kinds::TypeRules,
-    kinds::{FacilityType, Feed, Input, JobKind, Types},
+    kinds::{FacilityType, Feed, Households, Input, JobKind, StartShare, Types},
     market,
     math::{BPS, add, mul, portions, ratio, share},
     month::Opening,
+    world::try_regions,
 };
 
 const KURUS: u64 = 100;
@@ -126,13 +127,9 @@ pub(crate) struct Conditions {
     pub harvest_bps: u64,
     /// Her girdiden en az bir aylık stok var mı? Girdisiz türde hep evet.
     pub has_materials: bool,
-    /// Bir birim çıktının girdilerinin yerel fiyatı (`Σ miktar_i × fiyat_i`,
-    /// girdi başına yukarı yuvarlanır); girdisiz türde sıfır.
-    pub material_price: u64,
-    /// Yeni sahip şirketi çalıştırabilir mi? Girdi kullanan tesiste her girdiden
-    /// yarım aylık gerekir: elindeki ve yerel üreticinin stoğu, beklenen talebe
-    /// göre. Ham madde için hasat gerekir.
-    pub can_restart: bool,
+    /// Bu ay bir şey üretilebilir mi: hasat var ve her girdiden ay başında
+    /// biraz stok var. Üretemeyen tesis yalnız çekirdek kadroyu tutar.
+    pub can_make: bool,
 }
 
 /// Bölgenin ilk ayı. `scenario` kuruş cinsindendir; `first`, toplumun olaysız
@@ -140,12 +137,15 @@ pub(crate) struct Conditions {
 /// üreten türler (en derin katman), çünkü alıcının birim maliyeti girdisinin
 /// başlangıç fiyatını içerir. Temel ihtiyaçtaki payı verilen türün dış girdi
 /// bedeli bu bölgede paydan kurulur (`calibrate`); dönen kurallar bunu taşır.
+/// `refs`, girdilerin ülke dayanağıdır (`country_prices`, tür numarasıyla):
+/// kalibrasyon girdiyi yerel fiyatla ve dayanakla ölçer, küçüğünü alır.
 pub(crate) fn start_local(
     scenario: &Scenario,
     state: &State,
     region: Region,
     first: &StepReport,
     (rules, types): (&Rulebook, &Types),
+    (refs, exports): (&[Option<u64>], &[u64]),
 ) -> Result<(Setup, Local, Rulebook), CompanyError> {
     let error = |reason| CompanyError::InvalidStart {
         region: region.name(),
@@ -155,61 +155,33 @@ pub(crate) fn start_local(
         &scenario.region(region).economy,
         &scenario.region(region).living,
     );
-    let (wage, general_posts) = (economy.wages[GENERAL], economy.posts[GENERAL]);
-    let workers = state.labor(region).employed_in(Job::General);
-    let fill = fill_rate(workers, general_posts, &rules.common)?;
-    let demands = start_demands(types, first, region)?;
-    let mut opened: Vec<Option<(Opened, TypeRules)>> = vec![None; types.len()];
-    for kind in types.work_order()?.iter().rev().flatten() {
-        let t = types.get(*kind)?;
-        let inputs = (t.inputs.iter())
-            .map(|input| {
-                let maker = (opened.get(input.good.index()).and_then(Option::as_ref))
-                    .ok_or(CompanyError::Inconsistent("girdinin üreticisi kurulmadı"))?;
-                Ok((*input, maker.0.plant.company.price))
-            })
-            .collect::<Result<Vec<_>, CompanyError>>()?;
-        let own = rules.of(*kind)?;
-        let own = match t.essentials_bps {
-            None => own.clone(),
-            Some(bps) => TypeRules {
-                input_cost: calibrate(share(economy.essentials_cost, bps)?, wage, &inputs, own)?
-                    .ok_or_else(|| {
-                        error("temel ihtiyaçtaki pay, tesisin kendi maliyetine yetmiyor")
-                    })?,
-                ..own.clone()
-            },
-        };
-        let at = kind.index();
-        let plant = open_type((t, &own), &inputs, (demands[at], wage, fill))?;
-        opened[at] = Some((plant, own));
-    }
-    let (opened, own): (Vec<Opened>, Vec<TypeRules>) = (opened.into_iter())
-        .collect::<Option<Vec<_>>>()
-        .ok_or(CompanyError::Inconsistent("tür kurulmadı"))?
-        .into_iter()
-        .unzip();
+    let ground = Ground::new(scenario, state, (region, first, exports), (rules, types))?;
+    let (wage, general_posts, workers) = (ground.wage, ground.general_posts, ground.workers);
+    let (opened, own): (Vec<Opened>, Vec<TypeRules>) =
+        (open_types(&ground, (rules, types), Some(refs), refs)?.into_iter())
+            .collect::<Option<Vec<_>>>()
+            .ok_or(CompanyError::Inconsistent("tür kurulmadı"))?
+            .into_iter()
+            .unzip();
     let jobs: Vec<u64> = opened.iter().map(|o| o.plant.company.jobs).collect();
     let other_posts = (jobs.iter())
         .try_fold(0, |sum, jobs| add(sum, *jobs))
         .map(|jobs| general_posts.checked_sub(jobs))?
         .ok_or_else(|| error("şirketlerin işleri genel işlerden fazla"))?;
-    // Arz besleyen malların kişi başı bedeli (fiyat × kişi başı ihtiyaç),
-    // bütün tesisin başlangıç fiyatıyla.
-    let fed: Vec<u64> = (types.all().zip(&opened))
-        .filter_map(|(t, o)| {
-            t.feeds
-                .map(|feed| per_person(feed, o.whole_price, living.cold_bps))
-        })
-        .collect::<Result<_, _>>()?;
-    let fed_cost = fed.iter().try_fold(0, |sum, price| add(sum, *price))?;
+    // Hanelerin aldığı malların kişi başı bedeli (fiyat × kişi başı ihtiyaç),
+    // bütün tesisin başlangıç fiyatıyla: arz besleyenler temel ihtiyaçtan ve
+    // sepetten, sepet malları yalnız sepetten düşülür.
+    let prices: Vec<(Households, u64)> = (types.all().zip(&opened))
+        .map(|(t, o)| (t.households(), o.whole_price))
+        .collect();
+    if (prices.iter()).any(|(buyers, price)| *buyers != Households::Nobody && *price == 0) {
+        return Err(error("hanelere satılan malın fiyatı sıfır olamaz"));
+    }
+    let (fed_cost, basket_cost) = household_costs(&prices, living.cold_bps)?;
     let essentials_rest = (economy.essentials_cost.checked_sub(fed_cost))
         .ok_or_else(|| error("arz besleyen malların fiyatı temel ihtiyaçlardan pahalı"))?;
-    if (types.all().zip(&opened)).any(|(t, o)| t.feeds.is_some() && o.whole_price == 0) {
-        return Err(error("arz besleyen malın fiyatı sıfır olamaz"));
-    }
-    let basket_rest = (economy.basket.checked_sub(fed_cost))
-        .ok_or_else(|| error("arz besleyen malların fiyatı sepetten pahalı"))?;
+    let basket_rest = (economy.basket.checked_sub(add(fed_cost, basket_cost)?))
+        .ok_or_else(|| error("hanelere satılan malların fiyatı sepetten pahalı"))?;
     let sides: Vec<u64> = jobs.into_iter().chain([other_posts]).collect();
     let staff = portions(workers, &sides)?;
     let place = mul(wage, u64::from(rules.common.place_cost_wages))?;
@@ -234,6 +206,294 @@ pub(crate) fn start_local(
         types: own,
     };
     Ok((setup, local, book))
+}
+
+/// Bir bölgenin, türlerin kurulmasına yeten başlangıç değerleri.
+struct Ground {
+    region: Region,
+    wage: u64,
+    general_posts: u64,
+    /// Başlangıçta genel işlerde çalışanlar.
+    workers: u64,
+    fill: u64,
+    essentials: u64,
+    basket: u64,
+    demands: Vec<u64>,
+}
+
+impl Ground {
+    fn new(
+        scenario: &Scenario,
+        state: &State,
+        (region, first, exports): (Region, &StepReport, &[u64]),
+        (rules, types): (&Rulebook, &Types),
+    ) -> Result<Self, CompanyError> {
+        let economy = &scenario.region(region).economy;
+        let (wage, general_posts) = (economy.wages[GENERAL], economy.posts[GENERAL]);
+        let workers = state.labor(region).employed_in(Job::General);
+        Ok(Self {
+            region,
+            wage,
+            general_posts,
+            workers,
+            fill: fill_rate(workers, general_posts, &rules.common)?,
+            essentials: economy.essentials_cost,
+            basket: economy.basket,
+            demands: start_demands(types, first, region, exports)?,
+        })
+    }
+}
+
+/// Bölgenin türleri, en derin katmandan başlayarak, tür numarasıyla. `refs`
+/// yoksa (fiyat turu) payı verilen türler kurulmaz: onlar hiçbir türün girdisi
+/// değildir (arz besleyen mal), fiyatları kimsenin dayanağı olmaz. `imports`,
+/// bölgede olmayan girdilerin ülke dayanağıdır (tür numarasıyla): fiyat
+/// turunda dayanağı henüz olmayan girdiyi kullanan tür fiyatlanmaz; son turda
+/// (`refs` var) bu bir başlangıç hatasıdır. Bölgede olmayan tür son turda kapalı
+/// tesis olarak kurulur (`absent`).
+fn open_types(
+    ground: &Ground,
+    (rules, types): (&Rulebook, &Types),
+    refs: Option<&[Option<u64>]>,
+    imports: &[Option<u64>],
+) -> Result<Vec<Option<(Opened, TypeRules)>>, CompanyError> {
+    let error = |reason| CompanyError::InvalidStart {
+        region: ground.region.name(),
+        reason,
+    };
+    let mut opened: Vec<Option<(Opened, TypeRules)>> = vec![None; types.len()];
+    for kind in types.work_order()?.iter().rev().flatten() {
+        let t = types.get(*kind)?;
+        let own = rules.of(*kind)?;
+        let at = kind.index();
+        let prices = input_prices(ground.region, (t, types), &opened, imports)?;
+        if !t.is_present(ground.region) {
+            if t.households() != Households::Nobody {
+                return Err(error("hanelere satılan malın tesisi bölgede kurulamıyor"));
+            }
+            if refs.is_some() {
+                let price = imports.get(at).copied().flatten().unwrap_or(0);
+                opened[at] = Some((absent(t, price, &prices, ground.fill), own.clone()));
+            }
+            continue;
+        }
+        let Some(inputs) = prices.iter().copied().collect::<Option<Vec<_>>>() else {
+            if refs.is_some() {
+                return Err(error(
+                    "girdi bölgeye ulaşamıyor: bölgede yok, taşınmaz ya da hiçbir yerde üretilmiyor",
+                ));
+            }
+            continue;
+        };
+        let own = match (t.start_share(), refs) {
+            (None, _) => own.clone(),
+            (Some(_), None) => continue,
+            (Some(share), Some(refs)) => TypeRules {
+                input_cost: calibrated(ground, share, (&inputs, refs), own)?,
+                ..own.clone()
+            },
+        };
+        let demand = ground.demands[at];
+        let plant = open_type(
+            (t, &own),
+            &inputs,
+            (demand.max(1), ground.wage, ground.fill),
+        )?;
+        // Bölgede alıcısı ve dışa satımı olmayan tür kapalı (seviyesiz) başlar;
+        // fiyatı bir birimlik tesisin fiyatıdır (yeniden kurulmanın dayanağı).
+        let plant = if demand == 0 { unwanted(plant) } else { plant };
+        opened[at] = Some((plant, own));
+    }
+    Ok(opened)
+}
+
+/// Türün girdileri ve başlangıç fiyatları, girdi sırasıyla: girdi bölgede
+/// varsa yerel tesisin fiyatı (kurulmadıysa `None`), yoksa ülke dayanağı
+/// (`imports`; dayanak yoksa `None`).
+fn input_prices(
+    region: Region,
+    (t, types): (&FacilityType, &Types),
+    opened: &[Option<(Opened, TypeRules)>],
+    imports: &[Option<u64>],
+) -> Result<Vec<Option<(Input, u64)>>, CompanyError> {
+    (t.inputs.iter())
+        .map(|input| {
+            let at = input.good.index();
+            let price = if types.get(input.good)?.is_present(region) {
+                let maker = opened.get(at).and_then(Option::as_ref);
+                maker.map(|maker| maker.0.plant.company.price)
+            } else {
+                imports.get(at).copied().flatten()
+            };
+            Ok(price.map(|price| (*input, price)))
+        })
+        .collect()
+}
+
+/// Bölgede olmayan türün kapalı tesisi: seviyesi, işi, kasası ve stoğu yok;
+/// seviye boyu 1. Fiyatı ülke dayanağıdır (yerel alıcıların girdi bütçesi
+/// buna dayanır); girdileri bilinen fiyatla, bilinmeyen sıfırla tutulur.
+fn absent(t: &FacilityType, price: u64, inputs: &[Option<(Input, u64)>], fill: u64) -> Opened {
+    let materials = (inputs.iter())
+        .map(|input| Materials {
+            stock: 0,
+            cost: input.map_or(0, |(_, price)| price),
+        })
+        .collect();
+    let company = Company {
+        cash: 0,
+        stock: 0,
+        jobs: 0,
+        staff: 0,
+        capacity: 0,
+        level_places: 1,
+        project: None,
+        price,
+        expected_demand: 0,
+        expected_yield_bps: u64::from(BPS),
+        expected_fill_bps: fill,
+        premium_bps: 0,
+        move_carry: 0,
+        staff_part: 0,
+        streaks: Streaks::default(),
+        profits: [0; PROFIT_MONTHS],
+        wanted: None,
+        grant: None,
+        founding: None,
+    };
+    Opened {
+        plant: Plant {
+            kind: t.kind,
+            company,
+            materials,
+            input_bps: t.start.own_input_bps,
+            base_input_bps: t.start.own_input_bps,
+        },
+        whole_price: price,
+        cost: price,
+    }
+}
+
+/// Başlangıçta talebi olmayan türün kapalı tesisi: seviyesi, işi, kasası ve
+/// stoğu yok; seviye boyu ve fiyatı bir birimlik tesisinki.
+fn unwanted(opened: Opened) -> Opened {
+    let Opened {
+        plant,
+        whole_price,
+        cost,
+    } = opened;
+    let Plant {
+        company, materials, ..
+    } = plant.clone();
+    let company = Company {
+        cash: 0,
+        stock: 0,
+        jobs: 0,
+        staff: 0,
+        capacity: 0,
+        project: None,
+        expected_demand: 0,
+        ..company
+    };
+    let materials = (materials.into_iter())
+        .map(|m| Materials { stock: 0, ..m })
+        .collect();
+    Opened {
+        plant: Plant {
+            company,
+            materials,
+            ..plant
+        },
+        whole_price,
+        cost,
+    }
+}
+
+/// Payı verilen türün bu bölgedeki dış girdi bedeli (`calibrate`). Girdi,
+/// yerel başlangıç fiyatıyla ülke dayanağının küçüğüyle fiyatlanır: kıt girdi
+/// dışarıdan daha ucuza gelebiliyorsa kıtlık dış bedelin içine gömülmez. Hedef
+/// fiyat, temel ihtiyacın ya da temel ihtiyaç dışındaki sepetin payıdır.
+fn calibrated(
+    ground: &Ground,
+    share: StartShare,
+    (inputs, refs): (&[(Input, u64)], &[Option<u64>]),
+    own: &TypeRules,
+) -> Result<u64, CompanyError> {
+    let priced: Vec<(Input, u64)> = (inputs.iter())
+        .map(|(input, local)| {
+            let country = refs.get(input.good.index()).copied().flatten();
+            (*input, country.map_or(*local, |c| c.min(*local)))
+        })
+        .collect();
+    let error = |reason| CompanyError::InvalidStart {
+        region: ground.region.name(),
+        reason,
+    };
+    let target = match share {
+        StartShare::Essentials(bps) => crate::math::share(ground.essentials, bps)?,
+        StartShare::Basket(bps) => {
+            let rest = (ground.basket.checked_sub(ground.essentials))
+                .ok_or_else(|| error("sepet temel ihtiyaçtan küçük"))?;
+            crate::math::share(rest, bps)?
+        }
+    };
+    calibrate(target, ground.wage, &priced, own)?.ok_or_else(|| {
+        error("temel ihtiyaçtaki ya da sepetteki pay, tesisin kendi maliyetine yetmiyor")
+    })
+}
+
+/// Bölgenin türlerinin başlangıç fiyatları, tür numarasıyla (fiyat turu): payı
+/// verilen türde, bölgede olmayan türde ve bölgede olmayan girdisinin dayanağı
+/// (`imports`) henüz bilinmeyen türde yok.
+pub(crate) fn start_prices(
+    scenario: &Scenario,
+    state: &State,
+    region: Region,
+    first: &StepReport,
+    (rules, types): (&Rulebook, &Types),
+    (imports, exports): (&[Option<u64>], &[u64]),
+) -> Result<Vec<Option<u64>>, CompanyError> {
+    let ground = Ground::new(scenario, state, (region, first, exports), (rules, types))?;
+    let opened = open_types(&ground, (rules, types), None, imports)?;
+    Ok((opened.iter())
+        .map(|o| o.as_ref().map(|(o, _)| o.plant.company.price))
+        .collect())
+}
+
+/// Girdilerin ülke dayanağı, tür numarasıyla: taşınabilen malda fiyatı olan
+/// bölgelerin en ucuz başlangıç fiyatı + malın bir adım taşıma ücreti. Yerel
+/// malda, ticaret kapalıyken (`freights` yok) ya da hiçbir bölgede fiyatı yoksa
+/// dayanak yoktur. `prices`, bölge başına `start_prices`'tır.
+pub(crate) fn country_prices(
+    prices: &[Vec<Option<u64>>],
+    freights: &[Option<u64>],
+) -> Result<Vec<Option<u64>>, CompanyError> {
+    (freights.iter().enumerate())
+        .map(|(kind, freight)| {
+            let cheapest = (prices.iter())
+                .filter_map(|region| region.get(kind).copied().flatten())
+                .min();
+            (cheapest.zip(*freight))
+                .map(|(price, freight)| add(price, freight))
+                .transpose()
+        })
+        .collect()
+}
+
+/// Hanelere satılan malların kişi başı bedeli, `(arz besleyenler, sepet
+/// malları)`: arz besleyende fiyat × kişi başı ihtiyaç, sepet malında fiyat
+/// (kişi başı bir birim).
+fn household_costs(
+    prices: &[(Households, u64)],
+    cold_bps: u32,
+) -> Result<(u64, u64), CompanyError> {
+    prices
+        .iter()
+        .try_fold((0, 0), |(fed, basket), (buyers, price)| match buyers {
+            Households::Need(feed) => Ok((add(fed, per_person(*feed, *price, cold_bps)?)?, basket)),
+            Households::Basket => Ok((fed, add(basket, *price)?)),
+            Households::Nobody => Ok((fed, basket)),
+        })
 }
 
 /// Arz besleyen bir malın kişi başı bedeli: fiyat × kişi başı ihtiyaç
@@ -272,33 +532,78 @@ struct Opened {
 }
 
 /// Türlerin başlangıç talebi, tür numarasıyla (3.12): tüketim malında
-/// beslediği ihtiyacın ilk ay paranın yettiği kısmı (arz beslemeyen malda
-/// sıfır); diğer mallarda, malı kullanan türlerin talebi × girdi miktarı.
+/// beslediği ihtiyacın ilk ay paranın yettiği kısmı; sepet malında buradaki
+/// kişiler × kalan paranın yetme oranı (hane alıcısı olmayan malda sıfır);
+/// diğer mallarda, malı kullanan türlerin talebi × girdi miktarı, artı bu
+/// bölgenin türün olmadığı bölgelere sattığı (`exports`, `export_demands`).
 /// Katmanlar sırasıyla hesaplanır: kullanıcının katmanı daha küçüktür.
 pub(crate) fn start_demands(
     types: &Types,
     first: &StepReport,
     region: Region,
+    exports: &[u64],
 ) -> Result<Vec<u64>, CompanyError> {
     let i = region.index();
     let mut demands = vec![0; types.len()];
     for kind in types.work_order()?.iter().flatten() {
         let t = types.get(*kind)?;
-        let demand = match t.feeds {
-            Some(feed) => {
-                let needed = first.wellbeing[i].needs[feed.need() as usize].needed;
+        let needs = &first.wellbeing[i].needs;
+        let demand = match t.households() {
+            Households::Need(feed) => {
+                let needed = needs[feed.need() as usize].needed;
                 market::demand(needed, first.income[i].essentials_bps)?
             }
-            None => (types.all()).try_fold(0, |sum, user| {
-                let Some(k) = user.input_of(*kind) else {
+            Households::Basket => {
+                let people = needs[Feed::Food.need() as usize].needed;
+                market::demand(people, first.income[i].remaining_bps)?
+            }
+            // Bölgede olmayan kullanıcının talebi üretici bölgelere dışa satım
+            // olarak yazılır; girdisi burada ikinci kez sayılmaz.
+            Households::Nobody => (types.all()).try_fold(0, |sum, user| {
+                let Some(k) = user.input_of(*kind).filter(|_| user.is_present(region)) else {
                     return Ok(sum);
                 };
                 add(sum, user.inputs[k].scale(demands[user.kind.index()])?)
             })?,
         };
-        demands[kind.index()] = demand;
+        let sent = exports.get(kind.index()).copied().unwrap_or(0);
+        demands[kind.index()] = add(demand, sent)?;
     }
     Ok(demands)
+}
+
+/// Bölge başına, tür numarasıyla, türün olmadığı bölgelerin başlangıç talebinden
+/// bu bölgeye düşen: olmayan bölgelerin talebi (oradaki kullanıcıların talebi)
+/// türün bulunduğu bölgelere kaynağın verimi oranında dağıtılır (aşağı
+/// yuvarlanır; en çok bölge sayısından az birim kimseye yazılmaz). Üretici
+/// bölgeler böylece dışarıya satacakları kadarla kurulur. Katman katman
+/// hesaplanır: ek talep de zincirde aşağı iner.
+pub(crate) fn export_demands(
+    types: &Types,
+    first: &StepReport,
+) -> Result<[Vec<u64>; Region::COUNT], CompanyError> {
+    let mut exports: [Vec<u64>; Region::COUNT] = std::array::from_fn(|_| vec![0; types.len()]);
+    for layer in types.work_order()? {
+        let demands =
+            try_regions(|region| start_demands(types, first, region, &exports[region.index()]))?;
+        for kind in layer {
+            let t = types.get(kind)?;
+            let Some(land) = t.land_bps else {
+                continue;
+            };
+            let at = kind.index();
+            let (absent, present): (Vec<Region>, Vec<Region>) =
+                Region::ALL.into_iter().partition(|r| !t.is_present(*r));
+            let wanted = (absent.iter()).try_fold(0, |sum, r| add(sum, demands[r.index()][at]))?;
+            let weight =
+                (present.iter()).try_fold(0, |sum, r| add(sum, u64::from(land[r.index()])))?;
+            for region in present {
+                let part = ratio(wanted, u64::from(land[region.index()]), weight)?;
+                exports[region.index()][at] = part;
+            }
+        }
+    }
+    Ok(exports)
 }
 
 /// Bir türün tesisi: `inputs`, türün girdileri ve her birinin başlangıç
@@ -417,9 +722,9 @@ fn found(
         staff_part: 0,
         streaks: Streaks::default(),
         profits: [0; PROFIT_MONTHS],
-        last_takeover: None,
         wanted: None,
         grant: None,
+        founding: None,
     };
     Ok((company, cost))
 }
@@ -491,18 +796,17 @@ impl Setup {
         let posts = economy.posts[GENERAL];
         let wage = economy.wages[GENERAL];
         let cold = input.living.cold_bps;
-        let fed =
-            (local.facilities()).try_fold(0, |sum, plant| match types.get(plant.kind)?.feeds {
-                Some(feed) => add(sum, per_person(feed, plant.company.price, cold)?),
-                None => Ok(sum),
-            })?;
+        let prices: Vec<(Households, u64)> = (local.facilities())
+            .map(|plant| Ok((types.get(plant.kind)?.households(), plant.company.price)))
+            .collect::<Result<_, CompanyError>>()?;
+        let (fed, in_basket) = household_costs(&prices, cold)?;
         let shared = Shared {
             other_posts: match self.general_posts {
                 0 => posts,
                 all => ratio(posts, self.other_posts, all)?,
             },
             other_wage: wage,
-            basket: add(index(self.basket_rest)?, fed)?,
+            basket: add(add(index(self.basket_rest)?, fed)?, in_basket)?,
             essentials: add(index(self.essentials_rest)?, fed)?,
         };
         let facilities = (local.facilities())
@@ -510,18 +814,11 @@ impl Setup {
                 let outside_cost = self.outside_cost(input, rules, plant.kind)?;
                 let kind = types.get(plant.kind)?;
                 let inputs = &kind.inputs;
+                let harvest_bps = harvest(kind.yield_from, (input, calm))?;
                 if inputs.is_empty() {
-                    let harvest_bps = harvest(kind.yield_from, (input, calm))?;
                     return raw_conditions(plant, (outside_cost, wage), harvest_bps);
                 }
-                let makers = (inputs.iter())
-                    .map(|input| {
-                        let maker = (local.of(input.good))
-                            .ok_or(CompanyError::Inconsistent("bölgede girdinin üreticisi yok"))?;
-                        Ok(&maker.company)
-                    })
-                    .collect::<Result<Vec<_>, CompanyError>>()?;
-                plant_conditions(plant, (outside_cost, wage), (inputs, &makers))
+                plant_conditions(plant, (outside_cost, wage), harvest_bps, inputs)
             })
             .collect::<Result<_, _>>()?;
         Ok((shared, facilities))
@@ -561,36 +858,35 @@ fn raw_conditions(
         priced_outside_cost,
         harvest_bps,
         has_materials: true,
-        material_price: 0,
-        can_restart: harvest_bps > 0,
+        can_make: harvest_bps > 0,
     })
 }
 
-/// Girdi kullanan tesisin bu ayki koşulları. `inputs` türün girdileri, `makers`
-/// her girdinin yerel üreticisidir (aynı sırayla); yeniden başlamada üreticinin
-/// bütün stoğu sayılır. Tek birimlik tek girdide: maliyet + son girdi maliyeti,
-/// stok ≥ talep, (stok + üreticinin stoğu) ≥ talep / 2.
+/// Girdi kullanan tesisin bu ayki koşulları. `inputs` türün girdileridir. Tek
+/// birimlik tek girdide: maliyet + son girdi maliyeti, stok ≥ talep.
+/// `harvest_bps`, hasat bağının verimidir (bağ yoksa normal).
 fn plant_conditions(
     plant: &Plant,
     (outside_cost, wage): (u64, u64),
-    (inputs, makers): (&[Input], &[&Company]),
+    harvest_bps: u64,
+    inputs: &[Input],
 ) -> Result<Conditions, CompanyError> {
     let Plant {
         company, materials, ..
     } = plant;
-    if materials.len() != inputs.len() || makers.len() != inputs.len() {
+    if materials.len() != inputs.len() {
         return Err(CompanyError::Inconsistent("girdi sayısı farklı"));
     }
     let demand = company.expected_demand;
     let priced_outside_cost = share(outside_cost, plant.base_input_bps)?;
-    let (mut input_cost, mut price) = (priced_outside_cost, 0);
-    let (mut has_materials, mut can_restart) = (true, true);
-    for ((input, own), maker) in inputs.iter().zip(materials).zip(makers) {
+    let mut input_cost = priced_outside_cost;
+    let mut has_materials = true;
+    let mut has_some = true;
+    for (input, own) in inputs.iter().zip(materials) {
         let needed = input.scale(demand)?;
         input_cost = add(input_cost, input.scale(own.cost)?)?;
-        price = add(price, input.scale(maker.price)?)?;
         has_materials &= own.stock >= needed;
-        can_restart &= add(own.stock, maker.stock)? >= needed / 2;
+        has_some &= own.stock > 0;
     }
     Ok(Conditions {
         wage,
@@ -598,10 +894,9 @@ fn plant_conditions(
         input_cost,
         outside_cost: share(outside_cost, plant.input_bps)?,
         priced_outside_cost,
-        harvest_bps: BPS.into(),
+        harvest_bps,
         has_materials,
-        material_price: price,
-        can_restart,
+        can_make: harvest_bps > 0 && has_some,
     })
 }
 
@@ -680,10 +975,10 @@ mod tests {
         let i = Region::Ege.index();
         let needed = first.wellbeing[i].needs[Need::Food as usize].needed;
         let bread = market::demand(needed, first.income[i].essentials_bps).unwrap();
-        let demands = start_demands(&bakery_chain(true), &first, Region::Ege).unwrap();
+        let demands = start_demands(&bakery_chain(true), &first, Region::Ege, &[]).unwrap();
         let salt = bread.div_ceil(2) + bread.div_ceil(5);
         assert_eq!(demands, [bread, bread, salt, 2 * bread]);
-        let none = start_demands(&bakery_chain(false), &first, Region::Ege).unwrap();
+        let none = start_demands(&bakery_chain(false), &first, Region::Ege, &[]).unwrap();
         assert_eq!(none, [0; 4]);
     }
 
@@ -698,8 +993,15 @@ mod tests {
         let start = |fed| {
             let types = bakery_chain(fed);
             let book = Rulebook::new(&rules, &types, Region::Ege).unwrap();
-            let (setup, local, _) =
-                start_local(&scenario, &state, Region::Ege, &first, (&book, &types)).unwrap();
+            let (setup, local, _) = start_local(
+                &scenario,
+                &state,
+                Region::Ege,
+                &first,
+                (&book, &types),
+                (&[], &[]),
+            )
+            .unwrap();
             (setup, local)
         };
         let (setup, local) = start(true);
@@ -736,13 +1038,322 @@ mod tests {
         region: Region,
         cold: u32,
     ) -> Result<(Setup, Local, Rulebook), CompanyError> {
+        start_with(types, (region, cold), &[])
+    }
+
+    /// `start_in`, girdilerin ülke dayanağı `refs` ile.
+    fn start_with(
+        types: &Types,
+        (region, cold): (Region, u32),
+        refs: &[Option<u64>],
+    ) -> Result<(Setup, Local, Rulebook), CompanyError> {
         let (mut scenario, state, first) = baseline();
         for r in &mut scenario.regions {
             r.living.cold_bps = cold;
         }
         let rules = crate::finance::tests::rules();
         let book = Rulebook::new(&rules, types, region).unwrap();
-        start_local(&scenario, &state, region, &first, (&book, types))
+        start_local(
+            &scenario,
+            &state,
+            region,
+            &first,
+            (&book, types),
+            (refs, &[]),
+        )
+    }
+
+    /// Ülke dayanağı: taşınabilen malda bölgelerin en ucuz başlangıç fiyatı + bir
+    /// adım taşıma; yerel malda (taşıma yok) ve hiçbir bölgede fiyatı olmayan
+    /// türde (payı verilen) yok. Eski kural: bir bölgede fiyatı yoksa dayanak
+    /// yoktu. Yeni kural: türün olmadığı bölge sayılmaz, en ucuzu olanlardandır.
+    #[test]
+    fn the_country_price_is_the_cheapest_start_price_plus_freight() {
+        let prices = [
+            vec![Some(500), Some(300), None, Some(90)],
+            vec![Some(400), Some(200), None, Some(70)],
+            vec![Some(450), Some(260), None, Some(80)],
+        ];
+        let steps = [None, Some(40), Some(40), Some(15)];
+        assert_eq!(
+            country_prices(&prices, &steps).unwrap(),
+            [None, Some(240), None, Some(85)]
+        );
+        // Sıra sonucu değiştirmez.
+        let turned: Vec<Vec<Option<u64>>> = prices.iter().rev().cloned().collect();
+        assert_eq!(
+            country_prices(&turned, &steps).unwrap(),
+            [None, Some(240), None, Some(85)]
+        );
+        // Tür 1 ikinci bölgede yok: dayanak kalan bölgelerin en ucuzundan.
+        let mut absent = prices.to_vec();
+        absent[1][1] = None;
+        assert_eq!(
+            country_prices(&absent, &steps).unwrap(),
+            [None, Some(300), None, Some(85)]
+        );
+    }
+
+    /// Fırın zinciri, tuzu (tür 2) `region`'da olmayan kaynağa bağlı.
+    fn saltless(region: Region) -> Types {
+        let mut list: Vec<FacilityType> = bakery_chain(true).all().cloned().collect();
+        let mut land = [10_000; Region::COUNT];
+        land[region.index()] = 0;
+        list[2].land_bps = Some(land);
+        Types::from_list(list).unwrap()
+    }
+
+    /// Bölgede olmayan tür kapalı (seviyesiz) tesis olarak listede durur: işi,
+    /// kasası, stoğu ve defterinde seviyesi yoktur; fiyatı ülke dayanağıdır (en
+    /// ucuz bölge + taşıma). Onu kullanan tesisler girdiyi bu dayanakla fiyatlar.
+    #[test]
+    fn an_absent_type_starts_closed_at_the_country_price() {
+        let types = saltless(Region::Ege);
+        let mut refs = vec![None; 4];
+        refs[2] = Some(77);
+        let (setup, local, book) = start_with(&types, (Region::Ege, 0), &refs).unwrap();
+        let salt = local.of(Kind::at(2)).unwrap();
+        let c = &salt.company;
+        assert!(c.is_closed());
+        assert_eq!(
+            (c.price, c.cash, c.stock, c.jobs, c.staff),
+            (77, 0, 0, 0, 0)
+        );
+        assert_eq!((c.expected_demand, c.level_places), (0, 1));
+        assert_eq!(book.of(Kind::at(2)).unwrap().output_per_worker, 0);
+        assert_eq!(setup.material_value(Kind::at(2)).unwrap(), 77);
+        for user in [Kind::at(0), Kind::at(1)] {
+            let plant = local.of(user).unwrap();
+            assert_eq!(plant.materials[1].cost, 77, "{user:?}");
+            assert!(plant.materials[1].stock > 0);
+        }
+        // Tuz başka bölgede var; Ege'deki tesisi o bölgede açıktır.
+        let elsewhere = start_with(&types, (Region::Marmara, 0), &refs).unwrap().1;
+        assert!(!elsewhere.of(Kind::at(2)).unwrap().company.is_closed());
+    }
+
+    /// Bölgede olmayan girdinin dayanağı yoksa (taşınmaz ya da hiçbir yerde
+    /// üretilmiyor) ya da hanelere satılan mal bölgede yoksa oyun başlamaz.
+    #[test]
+    fn a_good_that_cannot_reach_a_region_stops_the_start() {
+        let unreachable = start_with(&saltless(Region::Ege), (Region::Ege, 0), &[]);
+        assert!(matches!(
+            unreachable,
+            Err(CompanyError::InvalidStart { .. })
+        ));
+        let mut list: Vec<FacilityType> = bakery_chain(true).all().cloned().collect();
+        let mut land = [10_000; Region::COUNT];
+        land[Region::Ege.index()] = 0;
+        list[0].land_bps = Some(land);
+        let breadless = Types::from_list(list).unwrap();
+        let refs = [Some(1_000), None, None, None];
+        let start = start_with(&breadless, (Region::Ege, 0), &refs);
+        assert!(matches!(start, Err(CompanyError::InvalidStart { .. })));
+    }
+
+    /// Bölgede olmayan türün başlangıç talebi (Ege'nin tuzu), türün bulunduğu
+    /// bölgelere kaynağın verimi oranında (aşağı yuvarlanır) dağıtılır; bütün
+    /// türler her yerdeyse ek talep yoktur. Ek talep zincirde aşağı iner.
+    #[test]
+    fn an_absent_region_s_demand_is_served_by_the_producing_regions() {
+        let (_, _, first) = baseline();
+        let types = saltless(Region::Ege);
+        let salt = start_demands(&types, &first, Region::Ege, &[]).unwrap()[2];
+        let exports = export_demands(&types, &first).unwrap();
+        assert_eq!(exports[Region::Ege.index()], [0, 0, 0, 0]);
+        for region in Region::ALL.into_iter().filter(|r| *r != Region::Ege) {
+            assert_eq!(
+                exports[region.index()],
+                [0, 0, salt / 6, 0],
+                "{}",
+                region.name()
+            );
+        }
+        let all = export_demands(&bakery_chain(true), &first).unwrap();
+        assert!(all.iter().flatten().all(|e| *e == 0));
+        // Verim oranı: Marmara'nın verimi iki kat.
+        let mut list: Vec<FacilityType> = types.all().cloned().collect();
+        let mut land = [10_000; Region::COUNT];
+        (land[Region::Ege.index()], land[Region::Marmara.index()]) = (0, 20_000);
+        list[2].land_bps = Some(land);
+        let rich = export_demands(&Types::from_list(list).unwrap(), &first).unwrap();
+        assert_eq!(rich[Region::Marmara.index()][2], salt * 2 / 7);
+        assert_eq!(rich[Region::Akdeniz.index()][2], salt / 7);
+        // Ek talep bölgenin kendi talebine eklenir ve girdilerine iner.
+        let mut chain: Vec<FacilityType> = bakery_chain(true).all().cloned().collect();
+        let mut land = [10_000; Region::COUNT];
+        land[Region::Ege.index()] = 0;
+        chain[1].land_bps = Some(land);
+        let millless = Types::from_list(chain).unwrap();
+        let flour = start_demands(&millless, &first, Region::Ege, &[]).unwrap()[1];
+        let exports = export_demands(&millless, &first).unwrap();
+        let at = Region::Marmara.index();
+        let own = start_demands(&millless, &first, Region::Marmara, &[]).unwrap();
+        let more = start_demands(&millless, &first, Region::Marmara, &exports[at]).unwrap();
+        assert_eq!(more[1], own[1] + flour / 6);
+        assert_eq!(more[3], own[3] + 2 * (flour / 6), "un tahıl ister");
+    }
+
+    /// Bölgede olmayan kullanıcının talebi bölgenin girdi talebine girmez (o
+    /// talep üretici bölgelere dışa satım olarak yazılır; iki kez sayılmaz).
+    /// Ege'de un yoksa tahılı yalnız un ister: talebi sıfırdır; tuzu yalnız
+    /// ekmek ister. Talebi sıfır olan tür bölgede kapalı (seviyesiz) başlar.
+    #[test]
+    fn an_absent_user_adds_no_local_demand_and_an_unwanted_type_starts_closed() {
+        let (_, _, first) = baseline();
+        let i = Region::Ege.index();
+        let needed = first.wellbeing[i].needs[moneywar_society::Need::Food as usize].needed;
+        let bread = market::demand(needed, first.income[i].essentials_bps).unwrap();
+        let mut chain: Vec<FacilityType> = bakery_chain(true).all().cloned().collect();
+        let mut land = [10_000; Region::COUNT];
+        land[Region::Ege.index()] = 0;
+        chain[1].land_bps = Some(land);
+        let millless = Types::from_list(chain).unwrap();
+        let demands = start_demands(&millless, &first, Region::Ege, &[]).unwrap();
+        // Unun kendi talebi kalır: üretici bölgelere dışa satım olarak yazılır.
+        assert_eq!(demands, [bread, bread, bread.div_ceil(2), 0]);
+        let refs = [None, Some(900), None, None];
+        let (_, local, _) = start_with(&millless, (Region::Ege, 0), &refs).unwrap();
+        let grain = &local.of(Kind::at(3)).unwrap().company;
+        assert!(grain.is_closed());
+        assert_eq!((grain.cash, grain.stock, grain.jobs), (0, 0, 0));
+        assert!(grain.price > 0, "yerel alıcıların dayanağı");
+        assert!(!local.of(Kind::at(2)).unwrap().company.is_closed());
+    }
+
+    /// Fiyat turunda olmayan girdinin dayanağı henüz yoksa onu kullanan türün
+    /// fiyatı da yoktur; dayanak gelince fiyatlanır. Olmayan türün fiyatı yoktur.
+    #[test]
+    fn the_price_round_waits_for_an_absent_input() {
+        let types = saltless(Region::Ege);
+        let (scenario, state, first) = baseline();
+        let rules = crate::finance::tests::rules();
+        let book = Rulebook::new(&rules, &types, Region::Ege).unwrap();
+        let round = |refs: &[Option<u64>]| {
+            start_prices(
+                &scenario,
+                &state,
+                Region::Ege,
+                &first,
+                (&book, &types),
+                (refs, &[]),
+            )
+            .unwrap()
+        };
+        let first_round = round(&[]);
+        assert_eq!(
+            (first_round[0], first_round[1], first_round[2]),
+            (None, None, None)
+        );
+        assert!(first_round[3].is_some());
+        let mut refs = vec![None; 4];
+        refs[2] = Some(77);
+        let second = round(&refs);
+        assert!(second[0].is_some() && second[1].is_some());
+        assert_eq!(second[2], None);
+    }
+
+    /// Kalibrasyon girdiyi yerel fiyatla ülke dayanağının küçüğüyle fiyatlar:
+    /// dayanak yerel kömürden ucuzsa payın dış girdi bedeli büyür (kıtlık dış
+    /// bedele gömülmez); pahalıysa ya da yoksa yerel fiyat kalır. Tesisin gerçek
+    /// birim maliyeti yine yerel kömürledir.
+    #[test]
+    fn the_calibration_prices_an_input_at_the_cheaper_of_local_and_country() {
+        let types = heated_chain(Some(2_000));
+        let start = |refs: &[Option<u64>]| start_with(&types, (Region::Ege, 10_000), refs);
+        let (_, local, book) = start(&[]).unwrap();
+        let coal = local.of(Kind::at(5)).unwrap().company.price;
+        let fuel = |book: &Rulebook| book.of(Kind::at(4)).unwrap().input_cost;
+        let with = |price| {
+            let mut refs = vec![None; 6];
+            refs[5] = Some(price);
+            refs
+        };
+        let (_, _, cheap) = start(&with(coal / 2)).unwrap();
+        assert!(
+            fuel(&cheap) > fuel(&book),
+            "ucuz dayanak dış bedeli büyütür"
+        );
+        // 1,5 kömür: dış bedel tam kömür farkı × 1,5 kadar büyür (yuvarlamayla).
+        let gap = (coal - coal / 2) * 15_000 / 10_000;
+        assert!(fuel(&cheap).abs_diff(fuel(&book) + gap) <= 2, "{gap}");
+        for refs in [with(coal), with(coal * 2), vec![None; 6]] {
+            let (_, _, same) = start(&refs).unwrap();
+            assert_eq!(fuel(&same), fuel(&book), "dayanak yerelden pahalıysa yerel");
+        }
+        // Dayanak başka türdeyse kömür yerel kalır.
+        let mut other = vec![None; 6];
+        other[0] = Some(1);
+        assert_eq!(fuel(&start(&other).unwrap().2), fuel(&book));
+    }
+
+    /// Fırın zincirinin yanına tuzdan (0,5) ev eşyası yapan tesis (4) eklenir;
+    /// malı sepet malıdır, payı `share` (temel ihtiyaç dışındaki sepetin payı).
+    fn durable_chain(share: u32) -> Types {
+        let mut list: Vec<FacilityType> = bakery_chain(true).all().cloned().collect();
+        let mut durable = crate::kinds::tests::plain(4, &[(2, 5_000)]);
+        durable.output_per_worker = 500;
+        durable.basket_bps = Some(share);
+        list.push(durable);
+        Types::from_list(list).unwrap()
+    }
+
+    /// Sepet malı yalnız sepetten düşülür (temel ihtiyaçtan değil); fiyatı,
+    /// payıyla temel ihtiyaç dışındaki sepetten kurulur (bütün tesisin başlangıç
+    /// fiyatı `pay × (sepet − temel ihtiyaç)`'ı aşmayan en büyük); başlangıç
+    /// talebi buradaki kişiler × `remaining_bps`'tir; ayın sepetine tesis
+    /// fiyatıyla geri eklenir, temel ihtiyaca eklenmez. Başlangıçta sepet ve
+    /// temel ihtiyaç yine birebir senaryonundur.
+    #[test]
+    fn a_basket_good_is_taken_out_of_the_basket_only() {
+        use moneywar_society::Need;
+        let (scenario, _, first) = baseline();
+        let economy = &scenario.region(Region::Ege).economy;
+        let types = durable_chain(2_000);
+        let (setup, local, book) = start_in(&types, Region::Ege, 5_000).unwrap();
+        let (bread_only, ..) = start_in(&bakery_chain(true), Region::Ege, 5_000).unwrap();
+        assert_eq!(
+            setup.essentials_rest, bread_only.essentials_rest,
+            "temel ihtiyaç aynı"
+        );
+        let taken = bread_only.basket_rest - setup.basket_rest;
+        let target = (economy.basket - economy.essentials_cost) * 2_000 / 10_000;
+        assert!(taken <= target && taken + 2 >= target, "{taken} / {target}");
+        let durable = local.of(Kind::at(4)).unwrap();
+        assert_eq!(durable.materials.len(), 1);
+        assert_ne!(
+            book.of(Kind::at(4)).unwrap().input_cost,
+            100,
+            "dış bedel paydan"
+        );
+        let i = Region::Ege.index();
+        let people = first.wellbeing[i].needs[Need::Food as usize].needed;
+        let demands = start_demands(&types, &first, Region::Ege, &[]).unwrap();
+        assert_eq!(
+            demands[4],
+            market::demand(people, first.income[i].remaining_bps).unwrap()
+        );
+        assert!(demands[4] > 0);
+        assert_eq!(
+            demands[2],
+            demands[0].div_ceil(2) + demands[1].div_ceil(5) + demands[4].div_ceil(2)
+        );
+        let input = scenario.input(1).regions[i].clone();
+        let (shared, _) = setup
+            .conditions((&input, &input), &local, &book, &types)
+            .unwrap();
+        let bread = local.of(Kind::at(0)).unwrap().company.price;
+        let index = |v| ratio(v, input.economy.basket, setup.basket).unwrap();
+        assert_eq!(shared.essentials, index(setup.essentials_rest) + bread);
+        assert_eq!(
+            shared.basket,
+            index(setup.basket_rest) + bread + durable.company.price
+        );
+        // Payı tesisin kendi maliyetine yetmiyorsa başlamaz.
+        assert!(matches!(
+            start_in(&durable_chain(1), Region::Ege, 5_000),
+            Err(CompanyError::InvalidStart { .. })
+        ));
     }
 
     /// Kişi başı ihtiyaç: gıda ve konutta bir birim, ısınmada soğukluk kadar
@@ -905,7 +1516,7 @@ mod tests {
             (c.priced_outside_cost, c.input_cost, c.outside_cost),
             (200, 200, 182)
         );
-        assert_eq!((c.material_price, c.has_materials), (0, true));
+        assert!(c.has_materials);
         let free = Plant {
             input_bps: 10_000,
             ..raw
@@ -941,18 +1552,11 @@ mod tests {
             input_bps: 10_000,
             base_input_bps: 10_000,
         };
-        let maker = |price, stock| Company {
-            stock,
-            price,
-            ..ready()
-        };
-        let (grain_maker, salt_maker) = (maker(40, 0), maker(21, 0));
-        let makers = [&grain_maker, &salt_maker];
-        let c = plant_conditions(&plant, (400, 1_000), (&inputs, &makers)).unwrap();
-        // 400 + 30 + ⌈9 × 0,5⌉; yerel fiyat 40 + ⌈21 × 0,5⌉.
-        assert_eq!((c.input_cost, c.material_price), (435, 51));
-        assert_eq!((c.has_materials, c.can_restart), (true, true));
-        // Tuz 49: bir aylık (50) yok; yeniden başlamaya (25) yeter.
+        let c = plant_conditions(&plant, (400, 1_000), 10_000, &inputs).unwrap();
+        // 400 + 30 + ⌈9 × 0,5⌉.
+        assert_eq!(c.input_cost, 435);
+        assert!(c.has_materials);
+        // Tuz 49: bir aylık (50) yok.
         let short = |salt: u64| Plant {
             materials: vec![
                 Materials {
@@ -966,19 +1570,105 @@ mod tests {
             ],
             ..plant.clone()
         };
-        let c = plant_conditions(&short(49), (400, 1_000), (&inputs, &makers)).unwrap();
-        assert_eq!((c.has_materials, c.can_restart), (false, true));
-        let c = plant_conditions(&short(24), (400, 1_000), (&inputs, &makers)).unwrap();
-        assert_eq!((c.has_materials, c.can_restart), (false, false));
-        // Üreticinin stoğu da sayılır, girdi başına.
-        let stocked = maker(21, 1);
-        let c = plant_conditions(
-            &short(24),
-            (400, 1_000),
-            (&inputs, &[&grain_maker, &stocked]),
+        let c = plant_conditions(&short(49), (400, 1_000), 10_000, &inputs).unwrap();
+        assert!(!c.has_materials);
+        assert!(plant_conditions(&plant, (400, 1_000), 10_000, &inputs[..1]).is_err());
+    }
+
+    /// Girdili tesis de hasat bağının verimini alır (gübre kullanan tarla): verim
+    /// koşullara geçer. Girdiler yine ayrıca aranır.
+    #[test]
+    fn a_plant_with_inputs_takes_its_harvest() {
+        let plant = Plant {
+            kind: Kind::FOOD,
+            company: Company {
+                expected_demand: 100,
+                ..ready()
+            },
+            materials: vec![Materials {
+                stock: 100,
+                cost: 30,
+            }],
+            input_bps: 10_000,
+            base_input_bps: 10_000,
+        };
+        let grain = grain();
+        let at = |harvest| plant_conditions(&plant, (400, 1_000), harvest, &grain);
+        let half = at(5_000).unwrap();
+        assert_eq!(half.harvest_bps, 5_000);
+        let none = at(0).unwrap();
+        assert_eq!(none.harvest_bps, 0);
+        assert_eq!((none.input_cost, none.has_materials), (430, true));
+    }
+
+    /// Kaynağa bağlı, gübre kullanan tarla zincirde gübreden önce kurulur ve
+    /// başlar: girdi stoğuyla, fiyatına gübrenin başlangıç fiyatı girerek; verimi
+    /// kaynağın, hasadı gıda arzının. Koşullarda hasat gıda arzını izler.
+    #[test]
+    fn a_farm_with_inputs_starts_with_its_inputs_and_follows_the_harvest() {
+        let (scenario, state, first) = baseline();
+        let rules = crate::finance::tests::rules();
+        let farm = |fertilizer: bool| {
+            let mut farm = crate::kinds::tests::plain(1, &[]);
+            if fertilizer {
+                farm.inputs.push(Input {
+                    good: Kind::at(2),
+                    amount_bps: 2_000,
+                });
+            }
+            farm.output_per_worker = 50;
+            farm.land_bps = Some([20_000; Region::COUNT]);
+            farm.yield_from = Some(Feed::Food);
+            farm.orders = crate::OrderRules {
+                spare_bps: 5_000,
+                speed_bps: 2_500,
+            };
+            let mut food = crate::kinds::tests::plain(0, &[(1, 10_000)]);
+            food.feeds = Some(Feed::Food);
+            food.output_per_worker = 50;
+            let mut list = vec![food, farm, crate::kinds::tests::plain(2, &[])];
+            list[2].output_per_worker = 500;
+            Types::from_list(list).unwrap()
+        };
+        let start = |types: &Types| {
+            let book = Rulebook::new(&rules, types, Region::Ege).unwrap();
+            let started = start_local(
+                &scenario,
+                &state,
+                Region::Ege,
+                &first,
+                (&book, types),
+                (&[], &[]),
+            )
+            .unwrap();
+            (started, book)
+        };
+        let types = farm(true);
+        let ((setup, local, book), _) = start(&types);
+        let ((_, bare, _), _) = start(&farm(false));
+        let bare_price = bare.of(Kind::at(1)).unwrap().company.price;
+        let grown = local.of(Kind::at(1)).unwrap();
+        let fertilizer = local.of(Kind::at(2)).unwrap();
+        assert_eq!(grown.materials.len(), 1);
+        assert!(grown.materials[0].stock > 0);
+        assert_eq!(grown.materials[0].cost, fertilizer.company.price);
+        assert_eq!(
+            book.of(Kind::at(1)).unwrap().output_per_worker,
+            100,
+            "kaynak verimi"
         );
-        assert!(c.unwrap().can_restart);
-        assert!(plant_conditions(&plant, (400, 1_000), (&inputs, &[&grain_maker])).is_err());
+        assert!(
+            grown.company.price > bare_price,
+            "gübrenin bedeli fiyata girer"
+        );
+        let mut now = scenario.input(1).regions[Region::Ege.index()].clone();
+        let calm = now.clone();
+        now.living.supplies[moneywar_society::Supply::Food as usize] /= 2;
+        let (_, all) = setup
+            .conditions((&now, &calm), &local, &book, &types)
+            .unwrap();
+        assert_eq!(all[1].harvest_bps, 5_000, "girdili tarla da hasadı izler");
+        assert_eq!(all[0].harvest_bps, 10_000, "hasat bağı olmayan tür normal");
     }
 
     /// Fiyatın baktığı bedel tesisin kendi dış girdi bedelidir; ödenen bedel
@@ -992,8 +1682,8 @@ mod tests {
             input_bps: 9_100,
             base_input_bps: 10_000,
         };
-        let (grain, maker) = (grain(), ready());
-        let c = plant_conditions(&plant, (400, 1_000), (&grain, &[&maker])).unwrap();
+        let grain = grain();
+        let c = plant_conditions(&plant, (400, 1_000), 10_000, &grain).unwrap();
         assert_eq!(
             (c.priced_outside_cost, c.input_cost, c.outside_cost),
             (400, 430, 364)
@@ -1002,7 +1692,7 @@ mod tests {
             base_input_bps: 11_000,
             ..plant
         };
-        let c = plant_conditions(&dear, (400, 1_000), (&grain, &[&maker])).unwrap();
+        let c = plant_conditions(&dear, (400, 1_000), 10_000, &grain).unwrap();
         assert_eq!(
             (c.priced_outside_cost, c.input_cost, c.outside_cost),
             (440, 470, 364)

@@ -5,11 +5,13 @@ mod common;
 use common::Shipped;
 
 use common::{
-    SETTLED, STEPS, check_books, check_no_takeover, check_stock, closed, coverage, equal, exported,
-    facility, firm_less, food, freight, land, market, new_money, plants, play, raw, scenario,
-    uneven, with_freight,
+    SETTLED, STEPS, check_books, check_never_stopped, check_shrinking, check_stock, closed,
+    coverage, equal, exported, facility, firm_less, food, freight, land, market, plants, play, raw,
+    scenario, stopped_places, uneven, with_freight,
 };
-use moneywar_companies::{CompanyRules, FacilityRules, History, OrderRules, RouteKind, TradeRules};
+use moneywar_companies::{
+    CompanyRules, FacilityRules, History, Kind, OrderRules, RouteKind, TradeRules,
+};
 use moneywar_society::{Event, Region, Scenario, Supply};
 
 const START: u32 = 61;
@@ -157,7 +159,7 @@ fn different_land_creates_calm_trade() {
         let h = play(&scenario(name), &uneven(), STEPS);
         check_books(&h);
         check_stock(name, &h, SETTLED);
-        check_no_takeover(name, &h);
+        check_never_stopped(name, &h);
         let last = STEPS as usize;
         assert!(total_trade(&h, last) > 0, "{name}");
         for region in Region::ALL {
@@ -196,7 +198,7 @@ fn trade_eases_a_regional_crisis_and_then_fades() {
             if month >= LATE {
                 let (price, cost) = (r.price * 10_000, r.unit_cost);
                 assert!(price >= cost * 10_250 && price <= cost * 11_500, "{at}");
-                assert_eq!(new_money(&with, month, region), 0, "{at}");
+                assert_eq!(stopped_places(&with, month, region), 0, "{at}");
             }
         }
         let made: u64 = (Region::ALL.iter())
@@ -209,19 +211,6 @@ fn trade_eases_a_regional_crisis_and_then_fades() {
         );
     }
     check_stock("kriz", &with, LATE);
-}
-
-/// Yeni sahip kriz fiyatını sürdürmez; fiyat devralmadan sonraki ay düşer.
-#[test]
-fn a_new_owner_drops_the_crisis_price_next_month() {
-    let h = play(&no_harvest(Some(Region::Ege)), &equal(), STEPS);
-    let start = raw(&h, START as usize, Region::Ege).price;
-    let month = (1..STEPS as usize)
-        .find(|m| raw(&h, *m, Region::Ege).injection > 0)
-        .expect("ham madde şirketi krizde el değiştirmeli");
-    let price = |m| raw(&h, m, Region::Ege).price;
-    assert!(price(month) > start * 2, "{start} {}", price(month));
-    assert!(price(month + 1) * 10 <= start * 12, "{}", price(month + 1));
 }
 
 /// 43. sınır: hangi bölgede ve ne kadar sürerse sürsün, ticaret krizi ağırlaştırmaz.
@@ -246,7 +235,7 @@ fn trade_does_not_worsen_a_crisis_in_any_region() {
                 }
                 let late = (end as usize + 36..=STEPS as usize)
                     .flat_map(|m| Region::ALL.map(|r| (m, r)))
-                    .any(|(m, r)| new_money(&h, m, r) > 0);
+                    .any(|(m, r)| stopped_places(&h, m, r) > 0);
                 assert!(!late, "{name} {} {months}: geç devir", region.name());
                 (open_total, closed_total) = (open_total + open, closed_total + closed);
             }
@@ -256,10 +245,11 @@ fn trade_does_not_worsen_a_crisis_in_any_region() {
     assert!(open_total < closed_total, "{open_total} {closed_total}");
 }
 
-/// Çalışamayacak şirket el değiştirmez: uzun krizde yeni sahiplerin parası
-/// boşa gitmez, her şirket en çok bir kez el değiştirir.
+/// Eski: çalışamayacak şirket el değiştirmez, her şirket en çok bir kez el
+/// değiştirir. Yeni (kurtarma yok): uzun, ülke çapındaki krizde duran her tesis
+/// her ay bir adım küçülür ve kapanabilir; kapalı tesis kapalı kalır, hesaplar tutar.
 #[test]
-fn a_long_crisis_does_not_waste_new_owners() {
+fn a_long_crisis_shrinks_stopped_facilities_step_by_step() {
     let mut event = Event::new("hasat yok", None, START, START + 35);
     event.supplies_bps[Supply::Food as usize] = 0;
     let s = Scenario {
@@ -267,14 +257,10 @@ fn a_long_crisis_does_not_waste_new_owners() {
         ..scenario("baseline")
     };
     let h = play(&s, &closed(), STEPS);
+    check_books(&h);
     for region in Region::ALL {
-        let months = || 1..=h.reports().len();
-        let raws = months().filter(|m| raw(&h, *m, region).injection > 0);
-        assert!(raws.count() <= 1, "{}", region.name());
-        for plant in 0..h.first().food_plants(region).len() {
-            let money = |m: &usize| plants(&h, *m, region)[plant].company.injection;
-            let foods = months().filter(|m| money(m) > 0);
-            assert!(foods.count() <= 1, "{} {plant}", region.name());
+        for kind in [Kind::FOOD, Kind::RAW] {
+            check_shrinking(&h, region, kind);
         }
     }
 }
@@ -302,7 +288,7 @@ fn a_crisis_at_the_main_seller_heals() {
     check_stock("satıcı krizi", &h, LATE);
     for month in LATE..=STEPS as usize {
         for region in Region::ALL {
-            let money = new_money(&h, month, region);
+            let money = stopped_places(&h, month, region);
             assert_eq!(money, 0, "ay {month} {}", region.name());
         }
     }
@@ -391,7 +377,7 @@ fn trade_does_not_depend_on_exact_numbers() {
             let h = play(&scenario("together"), &rules, STEPS);
             let label = format!("{label} {times}/{parts}");
             check_stock(&label, &h, SETTLED);
-            check_no_takeover(&label, &h);
+            check_never_stopped(&label, &h);
             check_routes(&h, &rules);
         }
     }

@@ -38,12 +38,17 @@ pub enum Decision {
     CuttingLosses,
     /// Kasadaki para daha fazla maaşa yetmiyor.
     CashLimit,
+    /// Bu ay üretemiyor (hasat ya da girdi yok): yalnız çekirdek kadro kalır.
+    Idle,
+    /// Tesis kapalı: seviyesi yok, iş açmaz.
+    Closed,
 }
 
 impl Decision {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Steady => "kadro yeterli",
+            Self::Idle => "üretemiyor, yalnız çekirdek kadro",
             Self::NoWorkers => "işçi bulunamıyor",
             Self::Waiting => "bekliyor",
             Self::Hiring => "iş açıyor",
@@ -54,6 +59,7 @@ impl Decision {
             Self::NoPlaces => "boş iş yeri yok",
             Self::CuttingLosses => "zarar yüzünden küçülüyor",
             Self::CashLimit => "para maaşa yetmiyor",
+            Self::Closed => "kapalı",
         }
     }
 }
@@ -96,6 +102,14 @@ pub(crate) fn plan(
     now: &Conditions,
     rules: &TypeRules,
 ) -> Result<Plan, CompanyError> {
+    if company.is_closed() {
+        return Ok(Plan {
+            jobs: 0,
+            needed: 0,
+            decision: Decision::Closed,
+            streaks: company.streaks,
+        });
+    }
     let expected = company.expected_demand;
     let left = i128::from(company.stock) - i128::from(expected);
     let output = mul(rules.output_per_worker, company.expected_yield_bps)?;
@@ -118,6 +132,18 @@ pub(crate) fn plan(
         ..company.streaks
     };
     let (wanted, decision) = choose(company, now, rules, needed, &streaks)?;
+    // Bekleyen tesis, kadrosu gerekene dönene kadar toparlanıyor sayılır.
+    let recovering = match decision {
+        Decision::Idle => streaks.recovering.saturating_add(1),
+        _ if streaks.recovering > 0 && company.jobs < needed => {
+            streaks.recovering.saturating_add(1)
+        }
+        _ => 0,
+    };
+    let streaks = Streaks {
+        recovering,
+        ..streaks
+    };
     let affordable = company.cash.checked_div(now.wage).unwrap_or(u64::MAX);
     let (jobs, decision) = if affordable < wanted {
         (affordable, Decision::CashLimit)
@@ -147,9 +173,27 @@ fn choose(
     let jobs = company.jobs;
     let step = step_size(jobs, rules.staff_step_bps)?.min(jobs.abs_diff(needed));
     let is_short_of_cash = company.is_short_of_cash(now.wage, rules)?;
+    // İşi ve işçisi olmayan açık tesis (yeni açılan) işlerini oyun başındaki
+    // gibi bir kerede açar; parası yetmezse (durmuş tesis) kasa sınırı keser.
+    if jobs == 0 && company.staff == 0 && company.capacity > 0 {
+        return Ok((needed.min(company.capacity), Decision::Hiring));
+    }
+    // Üretemeyen tesis (hasat ya da girdi yok) işçi tutmaz; yalnız çekirdek
+    // kadroyu (en az bir kişi) tutar: kasası ve seviyeleri bekler.
+    let keep = jobs_for(rules.core_crew, company.expected_fill_bps)?.max(1);
+    if !now.can_make {
+        return Ok((keep.min(jobs), Decision::Idle));
+    }
+    // Bekledikten sonra yeniden üretebilen tesis (bir aylık girdisi de varsa)
+    // işlerini yeni açılan tesis gibi bir kerede açar.
+    if streaks.recovering > 0 && now.has_materials && needed > jobs {
+        return Ok((needed.min(company.capacity), Decision::Hiring));
+    }
     if streaks.loss >= rules.loss_months && (is_short_of_cash || !now.has_materials) {
+        // Zarar kesintisi çekirdek kadronun altına inmez (tesis durmaz).
         let cut = step_size(jobs, rules.staff_step_bps)?;
-        return Ok((jobs.saturating_sub(cut), Decision::CuttingLosses));
+        let floor = keep.min(jobs);
+        return Ok((jobs.saturating_sub(cut).max(floor), Decision::CuttingLosses));
     }
     if streaks.extra_staff >= rules.cut_months {
         return Ok((jobs.saturating_sub(step), Decision::Cutting));
@@ -180,75 +224,24 @@ fn choose(
     Ok((jobs, decision))
 }
 
-/// Kasası en küçük kadroya bile yetmeyen şirket, çalışabilecekse yeni sahibe
-/// geçer. Çalışamayacak şirketi alanın parası maaşlara gidip biterdi. Yeni
-/// sahibin koyduğu para dış kaynaktır ve kaydedilir. Kriz sırasında düşmüş
-/// verim beklentisi ona kalmaz; fiyatı ay sonunda `market::restart_price`
-/// belirler.
-pub(crate) fn take_over(
-    company: &Company,
-    now: &Conditions,
-    rules: &TypeRules,
-    month: u32,
-) -> Result<(Company, u64), CompanyError> {
-    let crew = company.min_crew(rules)?;
-    let is_too_soon = company
-        .last_takeover
-        .is_some_and(|last| month - last < rules.takeover_months);
-    let has_cash = company.cash >= mul(crew, now.wage)?;
-    if has_cash || is_too_soon || !now.can_restart || company.expected_demand == 0 {
-        return Ok((company.clone(), 0));
-    }
-    let jobs = restart_jobs(company, rules)?.max(company.jobs).max(crew);
-    let injection = restart_cash(jobs, now, rules)?.saturating_sub(company.cash);
-    let expected_yield_bps = company.expected_yield_bps.max(now.harvest_bps);
-    let renewed = Company {
-        cash: add(company.cash, injection)?,
-        expected_yield_bps,
-        jobs,
-        streaks: Streaks::default(),
-        last_takeover: Some(month),
-        ..company.clone()
-    };
-    Ok((renewed, injection))
-}
-
 /// Kadronun, kapasitenin ne kadarını istediğine göre büyüme ve küçülme sayaçları.
+/// Kapalı tesiste (iş yeri ve yapımı yok) sayaçlar değişmez.
 pub(crate) fn capacity_streaks(
     company: &Company,
     needed: u64,
     streaks: &Streaks,
     rules: &TypeRules,
 ) -> Result<Streaks, CompanyError> {
-    let used = ratio(needed, u64::from(BPS), company.planned_capacity()?)?;
+    let capacity = company.planned_capacity()?;
+    if capacity == 0 {
+        return Ok(*streaks);
+    }
+    let used = ratio(needed, u64::from(BPS), capacity)?;
     Ok(Streaks {
         busy: count(used >= u64::from(rules.busy_use_bps), streaks.busy),
         idle: count(used < u64::from(rules.idle_use_bps), streaks.idle),
         ..*streaks
     })
-}
-
-/// Normal verimde talebi karşılayan iş sayısı; var olan iş yerlerini aşmaz.
-fn restart_jobs(company: &Company, rules: &TypeRules) -> Result<u64, CompanyError> {
-    let makers = company.expected_demand.div_ceil(rules.output_per_worker);
-    let workers = add(makers, rules.core_crew)?;
-    Ok(jobs_for(workers, company.expected_fill_bps)?.min(company.capacity))
-}
-
-/// Yedek (en az bu ayın ve gelecek ayın maaşı) ve bir aylık girdi parası.
-/// Girdi parası olmadan şirket üretemez, satamaz ve yeniden batar. Elde ham
-/// madde yoksa ilk satış bir ay gecikir; önce ham madde de alınmalıdır.
-fn restart_cash(jobs: u64, now: &Conditions, rules: &TypeRules) -> Result<u64, CompanyError> {
-    let payroll = mul(jobs, now.wage)?;
-    let reserve = Company::reserve(jobs, now.wage, rules)?.max(mul(payroll, 2)?);
-    let output = mul(jobs, rules.output_per_worker)?;
-    let inputs = mul(output, add(now.outside_cost, now.material_price)?)?;
-    let first_stock = if now.has_materials {
-        0
-    } else {
-        add(payroll, mul(output, now.material_price)?)?
-    };
-    add(add(reserve, inputs)?, first_stock)
 }
 
 #[cfg(test)]
@@ -272,8 +265,7 @@ mod tests {
         priced_outside_cost: 328,
         harvest_bps: 10_000,
         has_materials: true,
-        material_price: 402,
-        can_restart: true,
+        can_make: true,
     };
 
     /// Çekirdek kadro iş açar, mal üretmez ve az satan tesisin malını
@@ -330,9 +322,9 @@ mod tests {
             premium_bps: 0,
             move_carry: 0,
             staff_part: 0,
-            last_takeover: None,
             wanted: None,
             grant: None,
+            founding: None,
         }
     }
 
@@ -352,6 +344,59 @@ mod tests {
     fn decide(company: &Company) -> (u64, Decision) {
         let plan = plan(company, &NOW, &rules()).unwrap();
         (plan.jobs, plan.decision)
+    }
+
+    /// Yeni açılan (işi ve işçisi olmayan) tesis gereken işleri bir kerede, iş
+    /// yeri kadar açar; parası yetmeyen (durmuş) tesis açamaz. Kapalı tesis açmaz.
+    #[test]
+    fn a_newly_opened_facility_opens_its_jobs_at_once() {
+        let opened = Company {
+            jobs: 0,
+            staff: 0,
+            ..short(0)
+        };
+        assert_eq!(decide(&opened), (110, Decision::Hiring));
+        let small = Company {
+            capacity: 44,
+            ..opened.clone()
+        };
+        assert_eq!(decide(&small), (44, Decision::Hiring));
+        let broke = Company {
+            cash: NOW.wage - 1,
+            ..opened.clone()
+        };
+        assert_eq!(decide(&broke), (0, Decision::CashLimit));
+        let shut = Company {
+            capacity: 0,
+            ..opened
+        };
+        assert_eq!(decide(&shut), (0, Decision::Closed));
+    }
+
+    /// Üretemeyen tesis (hasat ya da girdi yok) yalnız çekirdek kadroyu (en az
+    /// bir kişi) tutar; üretim dönünce boşalmış şirket gibi iş açar.
+    #[test]
+    fn a_facility_that_cannot_make_anything_keeps_only_its_core() {
+        let idle_now = Conditions {
+            can_make: false,
+            ..NOW
+        };
+        let idle = |company: &Company, rules: &TypeRules| {
+            let p = plan(company, &idle_now, rules).unwrap();
+            (p.jobs, p.decision)
+        };
+        assert_eq!(idle(&company(), &rules()), (1, Decision::Idle));
+        let core = TypeRules {
+            core_crew: 6,
+            ..rules()
+        };
+        assert_eq!(idle(&company(), &core), (6, Decision::Idle));
+        let tiny = Company {
+            jobs: 3,
+            staff: 3,
+            ..company()
+        };
+        assert_eq!(idle(&tiny, &core), (3, Decision::Idle), "artmaz");
     }
 
     #[test]
@@ -405,6 +450,7 @@ mod tests {
     fn hiring_needs_materials() {
         let now = Conditions {
             has_materials: false,
+            can_make: true,
             ..NOW
         };
         let plan = plan(&short(1), &now, &rules()).unwrap();
@@ -447,49 +493,6 @@ mod tests {
         assert_eq!((busy(&company()), busy(&building)), (1, 0));
     }
 
-    /// Yeni sahip talebe yetecek kadar iş açar; ilk ayın maaşından ve gelecek
-    /// ayın ayrılan maaşından sonra girdi parası da kalır.
-    #[test]
-    fn a_new_owner_can_start_production() {
-        let rules = rules();
-        let company = Company {
-            cash: 0,
-            stock: 0,
-            jobs: 0,
-            staff: 0,
-            ..company()
-        };
-        let (renewed, injection) = take_over(&company, &NOW, &rules, 1).unwrap();
-        let output = renewed.jobs * rules.output_per_worker;
-        assert!(renewed.jobs <= renewed.capacity);
-        assert!(output >= company.expected_demand || renewed.jobs == renewed.capacity);
-        assert_eq!(injection, renewed.cash);
-        assert!(renewed.cash >= 2 * renewed.jobs * NOW.wage + output * NOW.input_cost);
-    }
-
-    /// Ham maddesi olmayan yeni sahip önce alır, sonraki ay üretir, ondan sonraki
-    /// ay satar: bir maaş ve güncel fiyattan bir aylık ham madde daha gerekir.
-    #[test]
-    fn a_new_owner_without_materials_can_wait_for_them() {
-        let rules = rules();
-        let broke = Company {
-            cash: 0,
-            ..company()
-        };
-        let now = Conditions {
-            has_materials: false,
-            material_price: 600,
-            ..NOW
-        };
-        let (renewed, injection) = take_over(&broke, &now, &rules, 1).unwrap();
-        let output = renewed.jobs * rules.output_per_worker;
-        let input = now.outside_cost + 600;
-        assert_eq!(
-            injection,
-            3 * renewed.jobs * now.wage + output * (input + 600)
-        );
-    }
-
     /// Parasızlıktan boşalan şirket, para gelince iş yerlerinin %5'i kadar
     /// hızla iş açar; o anki iş sayısına bağlı olsaydı ayda 1 iş açardı.
     #[test]
@@ -518,6 +521,7 @@ mod tests {
             company.streaks.loss = loss;
             let now = Conditions {
                 has_materials,
+                can_make: true,
                 ..NOW
             };
             let plan = plan(&company, &now, &rules()).unwrap();
@@ -528,37 +532,30 @@ mod tests {
         assert_eq!(decide(3, true), (100, Decision::Steady));
     }
 
-    /// Krizdeki düşük verim beklentisi yeni sahibe kalmaz. O ayın fiyatı
-    /// değişmez; haneler ve alıcılar onu ay başında görmüştür.
+    /// Kapalı tesis (seviyesiz, yapımsız) iş açmaz; kasası olsa da.
     #[test]
-    fn a_new_owner_starts_from_the_current_harvest() {
-        let restarted = |expected_yield_bps, harvest_bps| {
-            let broke = Company {
-                cash: 0,
-                price: 3_000,
-                expected_yield_bps,
-                ..company()
-            };
-            let now = Conditions { harvest_bps, ..NOW };
-            let renewed = take_over(&broke, &now, &rules(), 1).unwrap().0;
-            (renewed.price, renewed.expected_yield_bps)
-        };
-        assert_eq!(restarted(2_000, 10_000), (3_000, 10_000));
-        assert_eq!(restarted(10_000, 5_000), (3_000, 10_000));
-    }
-
-    /// Yeni sahibin parası, çalışamayan bir şirkette maaşlara gidip biterdi.
-    #[test]
-    fn nobody_buys_a_company_that_cannot_work() {
-        let broke = Company {
-            cash: 0,
+    fn a_closed_facility_opens_no_jobs() {
+        let closed = Company {
+            capacity: 0,
+            jobs: 0,
+            staff: 0,
             ..company()
         };
-        let now = Conditions {
-            can_restart: false,
-            ..NOW
+        let planned = plan(&closed, &NOW, &rules()).unwrap();
+        assert_eq!((planned.jobs, planned.decision), (0, Decision::Closed));
+        let streaks = capacity_streaks(&closed, 10, &closed.streaks, &rules()).unwrap();
+        assert_eq!(streaks, closed.streaks, "kapalı tesisin sayaçları durur");
+        let building = Company {
+            project: Some(crate::Project {
+                places: 10,
+                months_left: 2,
+                firm: None,
+            }),
+            ..closed
         };
-        let (same, injection) = take_over(&broke, &now, &rules(), 1).unwrap();
-        assert_eq!((same, injection), (broke, 0));
+        assert_ne!(
+            plan(&building, &NOW, &rules()).unwrap().decision,
+            Decision::Closed
+        );
     }
 }

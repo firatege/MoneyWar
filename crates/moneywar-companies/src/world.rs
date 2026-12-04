@@ -12,14 +12,17 @@ use crate::{
     choose::{self, Decided, Site},
     company::Local,
     firm::{self, Owners, Reports},
-    growth,
+    found, growth,
     holdings::Holdings,
     kinds::Types,
     math::add,
     month::{self, Closing, Midmonth, Office, Opening},
     purchase::{self, Book, Books},
     report::Ties,
-    setup::{Rulebook, Setup, connect, in_kurus, start_local},
+    setup::{
+        Rulebook, Setup, connect, country_prices, export_demands, in_kurus, start_local,
+        start_prices,
+    },
     staff::Workers,
     trade::{self, Freights},
 };
@@ -77,8 +80,9 @@ impl World {
 /// Firma hesabından sonra: bölgeler, firmalar, kayıtları ve tesis sahipleri.
 type Settled = ([Local; Region::COUNT], Vec<Firm>, Vec<FirmReport>, Owners);
 
-/// Firmaların işlerinden sonra: bölgeler, firmalar, kayıtları, sahipler ve işler.
-type Dealt = (Settled, Vec<Purchase>, Vec<Build>, Ties);
+/// Firmaların işlerinden sonra: bölgeler, firmalar, kayıtları, sahipler ve işler
+/// (büyüme kurdurmaları ve kapalı tesis kuruluşları ayrı).
+type Dealt = (Settled, Vec<Purchase>, (Vec<Build>, Vec<Build>), Ties);
 
 /// Ay sonundaki bölgeler, kayıtları ve aralarındaki gönderiler.
 type Closed = ([Local; Region::COUNT], [Closing; Region::COUNT], Vec<Route>);
@@ -127,9 +131,49 @@ impl Simulation {
         // Şirketler pazarlarını tanıyarak başlar: herkesin parası yetseydi diye
         // kurulsalardı ilk yıllarda küçülür, işler kalıcı olarak azalırdı.
         let (_, first) = step(&society, &calm.input(1))?;
+        // Kalibrasyonun ülke dayanağı: her bölgenin başlangıç fiyatları önce.
+        // Bölgede olmayan girdi ülke dayanağıyla fiyatlanır; dayanak da fiyatlardan
+        // çıktığı için turlar dayanak değişmeyene kadar sürer (en çok tür sayısı
+        // kadar: her tur zincirde en az bir katman ilerler).
+        let steps: Vec<Option<u64>> = (types.all())
+            .map(|t| trade.as_ref().and(t.freight))
+            .collect();
+        let exports = export_demands(&types, &first)?;
+        let mut refs = vec![None; types.len()];
+        let mut is_settled = false;
+        for _ in 0..=types.len() {
+            let prices = try_regions(|region| {
+                let i = region.index();
+                let country = (refs.as_slice(), exports[i].as_slice());
+                start_prices(
+                    &scenario,
+                    &society,
+                    region,
+                    &first,
+                    (&rules[i], &types),
+                    country,
+                )
+            })?;
+            let next = country_prices(&prices, &steps)?;
+            is_settled = next == refs;
+            refs = next;
+            if is_settled {
+                break;
+            }
+        }
+        if !is_settled {
+            return Err(CompanyError::Inconsistent("ülke dayanağı oturmadı"));
+        }
         let started = try_regions(|region| {
             let i = region.index();
-            start_local(&scenario, &society, region, &first, (&rules[i], &types))
+            start_local(
+                &scenario,
+                &society,
+                region,
+                &first,
+                (&rules[i], &types),
+                (&refs, &exports[i]),
+            )
         })?;
         let setups = started.each_ref().map(|(setup, ..)| setup.clone());
         let rules = started.each_ref().map(|(.., book)| book.clone());
@@ -238,7 +282,9 @@ impl Simulation {
         let materials = closings.each_ref().map(|c| c.materials.clone());
         // Biten yapımlar ve kaldırılan seviyeler, firma hesabından önce deftere işlenir.
         let resized = firm::resized(&world.owners, (&reports, &locals))?;
-        let (settled, reports) = self.settle((&world.firms, &resized), locals, reports, month)?;
+        let paying = firm::paying_ledgers(&world.owners, &resized, &reports)?;
+        let (settled, reports) =
+            self.settle((&world.firms, &paying, &resized), locals, reports, month)?;
         let kinds = firm::kinds(&settled.0);
         firm::check_ledgers((&world.owners, &settled.3), (&reports, &settled.0), month)?;
         // İş yeri değeri bölgede tektir (gıda ve ham madde tesisinde aynı).
@@ -249,8 +295,20 @@ impl Simulation {
                 .max()
                 .unwrap_or(0),
         });
-        let ((locals, firms, firm_reports, owners), purchases, builds, ties) =
-            self.deal(&settled, &sites, month)?;
+        let areas = std::array::from_fn(|i| found::Area {
+            local: &settled.0[i],
+            reports: &reports[i],
+            rules: &self.rules[i],
+            wage: other_wages[i],
+            place_value: sites[i].place_value,
+            outside_costs: &sites[i].outside_costs,
+        });
+        let seens = found::seens(&areas, &self.types, &self.freights)?;
+        let prospects = found::prospects(&areas, &seens, &self.types)?;
+        let ((locals, firms, firm_reports, owners), purchases, (builds, taken), ties) =
+            self.deal(&settled, (&sites, &prospects), month)?;
+        let (locals, refounds) =
+            self.refound(locals, (&prospects, &seens), (&taken, &settled.1), month)?;
         let locals = firm::refresh(locals, &owners, self.firms.as_ref())?;
         firm::check_owned(&locals, &owners, self.firms.as_ref(), &self.types)?;
         let facilities = firm::join_reports(reports, materials, &kinds)?;
@@ -260,6 +318,7 @@ impl Simulation {
             firms: firm_reports,
             purchases,
             builds,
+            refounds,
             ties,
             regions: closings.map(|c| c.region),
             routes,
@@ -273,20 +332,19 @@ impl Simulation {
         Ok((next, report))
     }
 
-    /// Firmaların ayı: kâr payları, dönen yapım paraları ve kurtarılan tesisler.
-    /// `before`, geçen ayın firmaları ve bu ayın boyuna uymuş defterlerdir;
-    /// `reports`, bütün tesislerin (gıda ve ham madde) kayıtlarıdır.
+    /// Firmaların ayı: kâr payları ve dönen yapım paraları. `paying`, kâr
+    /// paylarının bölündüğü defterler (`firm::paying_ledgers`), `owners` bu ayın
+    /// boyuna uymuş defterlerdir; `reports`, bütün tesislerin kayıtlarıdır.
     fn settle(
         &self,
-        (funds, before): (&[Firm], &Owners),
+        (funds, paying, owners): (&[Firm], &Owners, &Owners),
         locals: [Local; Region::COUNT],
         reports: Reports,
         month: u32,
     ) -> Result<(Settled, Reports), CompanyError> {
         let pays = firm::pays(&reports, &firm::kinds(&locals))?;
-        let owners = firm::after_takeovers(before, &pays)?;
         let (firms, firm_reports, unpaid) = match &self.firms {
-            Some(rules) => firm::settle(funds, &owners, &pays, rules)?,
+            Some(rules) => firm::settle(funds, paying, &pays, rules)?,
             None => (
                 Vec::new(),
                 Vec::new(),
@@ -294,24 +352,41 @@ impl Simulation {
             ),
         };
         let rules = self.firms.as_ref();
-        firm::check(
-            funds,
-            &owners,
-            (&pays, &unpaid),
-            &firm_reports,
-            rules,
-            month,
-        )?;
+        firm::check(funds, paying, (&pays, &unpaid), &firm_reports, rules, month)?;
         let (locals, reports) = firm::retain(locals, reports, &unpaid)?;
-        Ok(((locals, firms, firm_reports, owners), reports))
+        Ok(((locals, firms, firm_reports, owners.clone()), reports))
     }
 
     /// Firmaların bu ayki satın alma ve kurdurma kararları; kural yoksa hiçbir
     /// şey değişmez. Her karar, karar kodundan bağımsız olarak yeniden kurulur.
+    /// Kapalı tesislerin bekleme sayaçları ve yeniden kuruluşları (`found`),
+    /// karar kodundan bağımsız denetimiyle. `firms`, ayın kararlarından önceki
+    /// firma kasalarıdır.
+    fn refound(
+        &self,
+        locals: [Local; Region::COUNT],
+        (prospects, seens): (&found::Prospects, &found::Seens),
+        (taken, firms): (&[Build], &[Firm]),
+        month: u32,
+    ) -> Result<([Local; Region::COUNT], Vec<found::Refound>), CompanyError> {
+        let wait = self.rules[0].common.found_wait_months;
+        let efficiency = self.firms.as_ref().map_or(&[][..], |f| &f.input_bps[..]);
+        let dealt = locals.clone();
+        let (locals, refounds) = found::settle(locals, prospects, taken, (efficiency, wait))?;
+        found::check(
+            (&dealt, &locals),
+            (seens, &self.types, &self.rules),
+            (firms, &refounds),
+            (self.firms.as_ref(), wait),
+            month,
+        )?;
+        Ok((locals, refounds))
+    }
+
     fn deal(
         &self,
         (locals, firms, reports, owners): &Settled,
-        sites: &[Site; Region::COUNT],
+        (sites, prospects): (&[Site; Region::COUNT], &found::Prospects),
         month: u32,
     ) -> Result<Dealt, CompanyError> {
         let food = &self.rules[0].common;
@@ -323,7 +398,12 @@ impl Simulation {
                 reports.clone(),
                 owners.clone(),
             );
-            return Ok((settled, Vec::new(), Vec::new(), Ties::default()));
+            return Ok((
+                settled,
+                Vec::new(),
+                (Vec::new(), Vec::new()),
+                Ties::default(),
+            ));
         };
         let books = self.books(locals)?;
         let kinds = firm::kinds(locals);
@@ -337,6 +417,8 @@ impl Simulation {
         };
         let building = (firm_rules, deals, food.build_months);
         let builds = growth::offers((firms, owners), sites, building)?;
+        let founds = found::offers(firms, (prospects, locals), building)?;
+        let builds = [builds, founds].concat();
         let neighbors = self.trade.as_ref().map_or(&[][..], |t| &t.neighbors);
         let offered = (&purchases[..], &builds[..]);
         let draw = (firm_rules.tie_seed, month);
@@ -350,6 +432,12 @@ impl Simulation {
         } = decided;
         let deals_of = (bought.as_slice(), built.as_slice());
         choose::check((firms, &funds), (reports, &books_after), deals_of, month)?;
+        let is_founding = |b: &Build| {
+            prospects[b.region]
+                .get(b.plant)
+                .is_some_and(Option::is_some)
+        };
+        let (taken, built): (Vec<Build>, Vec<Build>) = built.into_iter().partition(is_founding);
         let after = purchase::apply(owners, &bought)?;
         if let Some(buying) = &firm_rules.purchase {
             let rules = ((firm_rules, deals, buying), step);
@@ -375,7 +463,12 @@ impl Simulation {
             (building, step),
             month,
         )?;
-        Ok(((locals, funds, books_after, after), bought, built, ties))
+        Ok((
+            (locals, funds, books_after, after),
+            bought,
+            (built, taken),
+            ties,
+        ))
     }
 
     /// Defter değerinin birim değerleri, tesis sırasıyla; hesap kontrolüyle aynı

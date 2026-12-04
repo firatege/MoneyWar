@@ -99,6 +99,32 @@ pub(crate) struct Restocked {
     pub input_cost: u64,
 }
 
+impl Restocked {
+    /// Kapanan tesisin kalan girdileri hurdaya çıkar: stok sıfırlanır, son
+    /// maliyet kalır; değer kaybı kâra (zarar olarak) girer.
+    pub(crate) fn scrapped(self) -> Self {
+        let materials = (self.materials.iter())
+            .map(|m| Materials { stock: 0, ..*m })
+            .collect();
+        let reports = (self.reports.iter())
+            .map(|r| MaterialsReport {
+                scrapped: r.closing,
+                closing: 0,
+                ..r.clone()
+            })
+            .collect();
+        let changes = (self.changes.iter())
+            .map(|(opening, _, value)| (*opening, 0, *value))
+            .collect();
+        Self {
+            materials,
+            reports,
+            changes,
+            ..self
+        }
+    }
+}
+
 /// Girdi başına alım stoğa eklenir; birim maliyet o girdiye ödenenden çıkar.
 /// `values` girdi başına sabit birim değer, `outside` tesisin kendi dış girdi
 /// bedelidir. Bütün listeler türün girdi sırasıyladır.
@@ -170,6 +196,7 @@ fn describe(
         freight: deal.freight,
         reason: deal.reason,
         closing: closing.stock,
+        scrapped: 0,
         cost: closing.cost,
         value,
     })

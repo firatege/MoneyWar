@@ -1,5 +1,6 @@
 use super::*;
 use crate::{Holdings, firm::FirmReport};
+use proptest::prelude::*;
 
 fn purchase(firm: usize, region: usize, payback: u32, price: u64) -> Purchase {
     Purchase {
@@ -158,18 +159,19 @@ fn decided(funds: &[u64], purchases: &[Purchase], builds: &[Build]) -> Decided {
 }
 
 /// Her firma bir iş seçer; bir bölgede firmaların seçimlerinden en iyisi yapılır;
-/// para yalnız seçilen firmanın kasasından çıkar.
+/// kaybeden sıradaki teklifine geçer; para yalnız işi yapan firmanın kasasından
+/// çıkar.
 #[test]
 fn one_move_per_firm_and_per_region_paid_from_the_fund() {
     let offers = [purchase(0, 1, 40, 300), purchase(1, 1, 50, 200)];
     let builds = [build(0, 2, 45, 100), build(1, 3, 60, 100)];
     let d = decided(&[1_000, 1_000], &offers, &builds);
     // Firma 0: 40 ay (bölge 1); firma 1: 50 ay (bölge 1) ve 60 ay (bölge 3) → 50.
-    // Bölge 1: firma 0 kazanır; firma 1 o ay hiçbir şey yapmaz.
+    // Bölge 1: firma 0 kazanır; firma 1 ikinci turda bölge 3'ü kurdurur.
     assert_eq!(d.bought, vec![offers[0].clone()]);
-    assert!(d.builds.is_empty());
+    assert_eq!(d.builds, vec![builds[1].clone()]);
     assert_eq!(d.firms[0].fund, 700);
-    assert_eq!((d.firms[1].fund, d.reports[1].bought), (1_000, 0));
+    assert_eq!((d.firms[1].fund, d.reports[1].invested), (900, 100));
     assert_eq!((d.reports[0].bought, d.reports[0].closing), (300, 700));
     assert_eq!(d.ties, Ties::default());
     // Kasası yetmeyenin teklifi sayılmaz.
@@ -342,4 +344,198 @@ fn the_neighbor_rule_looks_at_the_same_kind() {
     owners[2][0] = owners[2][0].transfer(1, 4).unwrap();
     assert!(is_near((1, 1, Kind::FOOD), (&owners, &kinds()), &neighbors));
     assert!(!is_near((1, 1, Kind::RAW), (&owners, &kinds()), &neighbors));
+}
+
+/// Kaybeden sıradaki teklifine geçer (Victoria 3: yatırım yalnız para ve
+/// satılık olanla sınırlı): turlar, işi olmayan firmanın alınmamış bir tesiste
+/// kasasına yeten teklifi kalmayana dek sürer. Firma ayda bir iş, tesis ayda bir
+/// iş görür; bu ay alınan tesis kaybeden için de kapanır.
+#[test]
+fn a_firm_that_loses_moves_on_to_its_next_offer() {
+    let offers = [
+        purchase(0, 1, 40, 100),
+        purchase(0, 4, 90, 100),
+        purchase(1, 1, 50, 100),
+        purchase(1, 2, 60, 100),
+        purchase(1, 3, 70, 100),
+        purchase(1, 5, 65, 2_000),
+        purchase(2, 2, 50, 100),
+    ];
+    let d = decided(&[1_000, 1_000, 1_000], &offers, &[]);
+    // 1. tur: bölge 1 → firma 0, bölge 2 → firma 2. 2. tur: firma 1'in kalan
+    // bölgesi 3 (bölge 5'e kasası yetmez); firma 0'ın bölge 4 teklifi kullanılmaz.
+    let mut got: Vec<(usize, usize)> = d.bought.iter().map(|p| (p.firm, p.region)).collect();
+    got.sort_unstable();
+    assert_eq!(got, [(0, 1), (1, 3), (2, 2)]);
+    assert_eq!(d.ties, Ties::default());
+    // Üç tur: 1. turda bölge 1 → firma 0, bölge 5 → firma 3; 2. turda firma 1
+    // ve 2 bölge 2'de karşılaşır, firma 2 kazanır; 3. turda firma 1 bölge 3'ü alır.
+    let chain = [
+        purchase(0, 1, 40, 100),
+        purchase(1, 1, 50, 100),
+        purchase(1, 2, 60, 100),
+        purchase(1, 3, 70, 100),
+        purchase(2, 5, 41, 100),
+        purchase(2, 2, 45, 100),
+        purchase(3, 5, 40, 100),
+    ];
+    let d = decided(&[1_000; 4], &chain, &[]);
+    let mut got: Vec<(usize, usize)> = d.bought.iter().map(|p| (p.firm, p.region)).collect();
+    got.sort_unstable();
+    assert_eq!(got, [(0, 1), (1, 3), (2, 2), (3, 5)]);
+}
+
+/// Bir tesiste eşit kalan (kurasız) iki firma o tesisi alamaz; tesis bu ay
+/// kapanır ve ikisi de sıradaki teklifine geçer.
+#[test]
+fn a_tied_facility_closes_for_the_month_and_both_firms_move_on() {
+    let offers = [
+        purchase(0, 1, 40, 300),
+        purchase(1, 1, 40, 300),
+        purchase(0, 2, 60, 100),
+        purchase(1, 3, 60, 100),
+    ];
+    let d = decided(&[1_000, 1_000], &offers, &[]);
+    let mut got: Vec<(usize, usize)> = d.bought.iter().map(|p| (p.firm, p.region)).collect();
+    got.sort_unstable();
+    assert_eq!(got, [(0, 2), (1, 3)]);
+    assert_eq!(d.ties.regions, 1);
+}
+
+/// Bir firmanın bütün teklifleri: firma, bölge, sıra (0 gıda, 1 ham madde),
+/// geri ödeme, fiyat; kasası.
+type Case = (Vec<(usize, usize, usize, u32, u64, bool)>, Vec<u64>);
+
+fn case() -> impl Strategy<Value = Case> {
+    let offer = (
+        0..4usize,
+        0..Region::COUNT,
+        0..2usize,
+        40..44u32,
+        1..4u64,
+        any::<bool>(),
+    );
+    (
+        prop::collection::vec(offer, 0..24),
+        prop::collection::vec(0..5u64, 4),
+    )
+}
+
+/// Teklifleri satın alma ya da kurdurma olarak kurar; `relabel` firma numarasını
+/// değiştirir.
+fn moves(case: &Case, relabel: &[usize]) -> (Vec<Purchase>, Vec<Build>, Vec<u64>) {
+    let (offers, funds) = case;
+    let at = |plant: usize| if plant == 0 { Kind::FOOD } else { Kind::RAW };
+    let (mut bought, mut built) = (Vec::new(), Vec::new());
+    // Firmanın bir tesiste tek teklifi olur (oyunda da öyle).
+    let mut seen = Vec::new();
+    for (firm, region, plant, payback, money, is_build) in offers {
+        if seen.contains(&(*firm, *region, *plant)) {
+            continue;
+        }
+        seen.push((*firm, *region, *plant));
+        let firm = relabel[*firm];
+        if *is_build {
+            built.push(Build {
+                plant: *plant,
+                kind: at(*plant),
+                ..build(firm, *region, *payback, *money)
+            });
+        } else {
+            bought.push(Purchase {
+                plant: *plant,
+                kind: at(*plant),
+                ..purchase(firm, *region, *payback, *money)
+            });
+        }
+    }
+    let mut new_funds = vec![0; funds.len()];
+    for (firm, fund) in funds.iter().enumerate() {
+        new_funds[relabel[firm]] = *fund;
+    }
+    (bought, built, new_funds)
+}
+
+fn deals(d: &Decided, back: &[usize]) -> Vec<(usize, usize, usize, bool)> {
+    let mut all: Vec<_> = (d.bought.iter())
+        .map(|p| (back[p.firm], p.region, p.plant, false))
+        .chain(
+            d.builds
+                .iter()
+                .map(|b| (back[b.firm], b.region, b.plant, true)),
+        )
+        .collect();
+    all.sort_unstable();
+    all
+}
+
+fn decide_with(
+    (bought, built, funds): &(Vec<Purchase>, Vec<Build>, Vec<u64>),
+    seed: Option<u64>,
+) -> Decided {
+    let firms: Vec<Firm> = funds.iter().map(|fund| Firm { fund: *fund }).collect();
+    let reports: Vec<FirmReport> = funds.iter().map(|fund| report(*fund)).collect();
+    decide(
+        (&firms, &reports),
+        (&owners(), &kinds()),
+        (bought, built),
+        &[],
+        (seed, 30),
+    )
+    .unwrap()
+}
+
+proptest! {
+    /// Sonuç firma numarasına ve listelerin sırasına bağlı değildir (kurasız;
+    /// kura firma numarasını karıştırdığından kuralı oyunda numara yine sonucu
+    /// değiştirmez ama başka bir kura çeker). Kurayla da liste sırası sonucu
+    /// değiştirmez. Her firma ve her tesis en çok bir iş görür; kurayla, işi
+    /// olmayan firmanın işi olmayan bir tesiste kasasına yeten teklifi kalmaz.
+    #[test]
+    fn rounds_do_not_depend_on_firm_numbers_or_list_order(
+        case in case(),
+        relabel in Just(vec![0usize, 1, 2, 3]).prop_shuffle(),
+    ) {
+        let same: Vec<usize> = (0..4).collect();
+        let plain = moves(&case, &same);
+        let mut back = vec![0; 4];
+        for (old, new) in relabel.iter().enumerate() {
+            back[*new] = old;
+        }
+        let renamed = moves(&case, &relabel);
+        let reversed = (
+            plain.0.iter().rev().cloned().collect(),
+            plain.1.iter().rev().cloned().collect(),
+            plain.2.clone(),
+        );
+        let a = decide_with(&plain, None);
+        prop_assert_eq!(deals(&a, &same), deals(&decide_with(&renamed, None), &back));
+        prop_assert_eq!(deals(&a, &same), deals(&decide_with(&reversed, None), &same));
+        let seeded = decide_with(&plain, Some(47));
+        prop_assert_eq!(
+            deals(&seeded, &same),
+            deals(&decide_with(&reversed, Some(47)), &same)
+        );
+        let firms: Vec<Firm> = plain.2.iter().map(|fund| Firm { fund: *fund }).collect();
+        let settled: Vec<FirmReport> = plain.2.iter().map(|fund| report(*fund)).collect();
+        for d in [&a, &seeded] {
+            let books = check(
+                (&firms, &d.firms),
+                (&settled, &d.reports),
+                (&d.bought, &d.builds),
+                30,
+            );
+            prop_assert!(books.is_ok());
+        }
+        let done = deals(&seeded, &same);
+        let left = (plain.0.iter().map(|p| (p.firm, p.region, p.plant, p.price)))
+            .chain(plain.1.iter().map(|b| (b.firm, b.region, b.plant, b.cost)))
+            .filter(|(firm, region, plant, money)| {
+                !done.iter().any(|d| d.0 == *firm)
+                    && !done.iter().any(|d| (d.1, d.2) == (*region, *plant))
+                    && *money <= plain.2[*firm]
+            })
+            .count();
+        prop_assert_eq!(left, 0, "kurayla işi olmayan firmanın teklifi kalmaz");
+    }
 }

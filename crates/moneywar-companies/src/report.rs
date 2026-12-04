@@ -3,7 +3,9 @@
 use moneywar_society::{Region, StepReport};
 use serde::Serialize;
 
-use crate::{Build, Decision, FirmReport, Kind, PayDecision, Purchase, Route, TradeReason, World};
+use crate::{
+    Build, Decision, FirmReport, Kind, PayDecision, Purchase, Refound, Route, TradeReason, World,
+};
 
 /// Bir tesisin şirket olarak bir ayı. Para kuruştur; her ödemenin alıcısı
 /// bellidir.
@@ -39,8 +41,6 @@ pub struct CompanyReport {
 
     /// Hanelerden ya da malı girdi olarak kullanan tesislerden.
     pub sales: u64,
-    /// Yeni sahipten; dış kaynaktır.
-    pub injection: u64,
     /// İşçilere.
     pub wages: u64,
     /// Tedarikçilere (dış hesap).
@@ -56,6 +56,10 @@ pub struct CompanyReport {
     pub returned: u64,
     /// Bu ay kullanılan ya da geri dönen yapım parasını ödeyen firma.
     pub grant_firm: Option<usize>,
+    /// Kapalı tesisi yeniden kuranların getirip kasaya giren parası (yapım ve
+    /// açılış kasası) ve kuran firma (`None`: bağımsızlar; para dışarıdan gelir).
+    pub founding: u64,
+    pub founding_firm: Option<usize>,
     /// Bu ay biten yapımın iş yerleri ve parasını ödeyen firma (`None`: tesisin
     /// kendi kasası; yeni seviyeler bağımsızdır).
     pub opened_places: u64,
@@ -68,6 +72,8 @@ pub struct CompanyReport {
     pub stock_value: u64,
     pub place_value: u64,
     pub closed_places: u64,
+    /// Tesis kapanırken hurdaya çıkan mal (birim); değeri kâra zarar olarak girer.
+    pub scrapped: u64,
 }
 
 /// Bir tesisin bir girdisinin bir ayı.
@@ -89,6 +95,8 @@ pub struct MaterialsReport {
     pub freight: u64,
     pub reason: TradeReason,
     pub closing: u64,
+    /// Tesis kapanırken hurdaya çıkan girdi; `closing` ondan sonraki stoktur.
+    pub scrapped: u64,
     /// En son alımın, taşıma dahil birim maliyeti.
     pub cost: u64,
     /// Kâr hesabındaki sabit birim değer.
@@ -153,6 +161,9 @@ pub struct MonthReport {
     pub purchases: Vec<Purchase>,
     /// Bu ay firmaların parasını ödediği büyüme adımları; yapım gelecek ay başlar.
     pub builds: Vec<Build>,
+    /// Bu ay yeniden kurulan kapalı tesisler (firma ya da bağımsızlar); ilk adımın
+    /// yapımı gelecek ay başlar.
+    pub refounds: Vec<Refound>,
     /// Çözülemeyen eşitlik yüzünden kimsenin yapmadığı işler.
     pub ties: Ties,
     pub regions: [RegionReport; Region::COUNT],

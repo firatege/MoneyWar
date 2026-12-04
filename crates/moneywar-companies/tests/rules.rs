@@ -4,12 +4,12 @@ mod common;
 use common::Shipped;
 
 use common::{
-    FARM, FOOD, check_books, closed, edit, equal, firm_less, food, plants, play, raw, rules,
-    scenario, shared, with_freight,
+    FARM, FOOD, check_books, check_shrinking, closed, edit, equal, firm_less, food, plants, play,
+    raw, rules, scenario, shared, with_freight,
 };
 use moneywar_companies::{
-    CompanyError, CompanyReport, CompanyRules, Decision, FacilityRules, OrderRules, Simulation,
-    TradeRules, in_kurus,
+    CompanyError, CompanyReport, CompanyRules, Decision, FacilityRules, Kind, OrderRules,
+    Simulation, TradeRules, in_kurus,
 };
 use moneywar_society::{Event, Job, Region, Scenario, Supply, run};
 use proptest::prelude::*;
@@ -86,27 +86,10 @@ fn an_empty_region_does_not_break_the_company() {
     check_books(&h);
     assert_eq!(h.last().food_plant(Region::Marmara).company.jobs, 0);
     assert_eq!(h.last().raw_plant(Region::Marmara).company.jobs, 0);
-    assert!((1..=60).all(|m| food(&h, m, Region::Marmara).injection == 0));
-}
-
-/// Ticaret yokken uzun süre hiç hasat olmazsa şirket, hasat dönünce el
-/// değiştirir; para kaydı yine tutar.
-#[test]
-fn a_company_without_harvest_gets_a_recorded_new_owner() {
-    let mut event = Event::new("hasat yok", Some(Region::Ege), 13, 72);
-    event.supplies_bps[Supply::Food as usize] = 0;
-    let s = Scenario {
-        events: vec![event],
-        ..scenario("baseline")
-    };
-    let h = play(&s, &closed(), 240);
-    check_books(&h);
-    let months: Vec<usize> = (1..=240)
-        .filter(|m| food(&h, *m, Region::Ege).injection > 0)
-        .collect();
-    assert!(!months.is_empty());
-    assert!(months.windows(2).all(|w| w[1] - w[0] >= 12), "{months:?}");
-    assert!((1..=240).all(|m| food(&h, m, Region::Akdeniz).injection == 0));
+    // Eski: kurtarma yoktu. Yeni: insansız bölgenin tesisleri durur, küçülür, kapanır.
+    for kind in [Kind::FOOD, Kind::RAW] {
+        check_shrinking(&h, Region::Marmara, kind);
+    }
 }
 
 /// Bedel baştan ödenir, iş yerleri yapım bitince açılır; biri bitmeden ve
@@ -207,11 +190,7 @@ fn bad_rules_are_rejected() {
         |r| edit(r, FARM, |f| f.outside_cost = u64::MAX),
         |r| edit(r, FOOD, |f| f.orders.as_mut().unwrap().spare_bps = u32::MAX),
         |r| edit(r, FOOD, |f| f.orders.as_mut().unwrap().speed_bps = 0),
-        |r| {
-            *r = r
-                .clone()
-                .with_land("grain", [10_000, 10_000, 10_000, 0, 10_000, 10_000, 10_000]);
-        },
+        |r| *r = r.clone().with_land("grain", [0; 7]),
         |r| edit(r, FOOD, |f| f.output_per_worker = 0),
         |r| r.min_margin_bps = 2_000,
         |r| r.learning_bps = 10_001,
@@ -253,6 +232,20 @@ fn bad_rules_are_rejected() {
         );
     }
     assert!(CompanyRules::from_json("{}").is_err());
+    // Eski kural: bir bölgede verimi 0 olan kaynak geçersizdi. Yeni kural: kaynak
+    // orada yoktur; tarla kapalı başlar, gıda tesisi tahılı dışarıdan alır.
+    // Ticaret kapalıyken tahıl oraya ulaşamaz: başlangıç hatası.
+    let land = [10_000, 10_000, 10_000, 0, 10_000, 10_000, 10_000];
+    let absent = rules().with_land("grain", land);
+    let world = Simulation::new(&scenario("baseline"), &absent)
+        .unwrap()
+        .start();
+    assert_eq!(world.raw_plant(Region::IcAnadolu).company.capacity, 0);
+    let closed_trade = closed().with_land("grain", land);
+    assert!(matches!(
+        Simulation::new(&scenario("baseline"), &closed_trade),
+        Err(CompanyError::InvalidStart { .. })
+    ));
     // Toprakla birlikte işçi başına üretim sıfıra yuvarlanıyor; dosya okunurken
     // reddedilir.
     let json = include_str!("../scenarios/food.json");

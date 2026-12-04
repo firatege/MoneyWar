@@ -74,9 +74,13 @@ const CHAIN: &str = r#"{
 /// Bir tesisin malı ve kasası, ay başından ay sonuna.
 fn check_company(a: &Company, b: &Company, r: &CompanyReport, at: &str) {
     assert_eq!(a.stock, r.opening_stock, "{at}");
-    assert_eq!(a.stock + r.produced, r.sold + b.stock, "{at}: mal");
     assert_eq!(
-        a.cash + r.sales + r.injection + r.grant,
+        a.stock + r.produced,
+        r.sold + r.scrapped + b.stock,
+        "{at}: mal"
+    );
+    assert_eq!(
+        a.cash + r.sales + r.grant + r.founding,
         r.wages + r.inputs + r.purchases + r.construction + r.payout + b.cash,
         "{at}: kasa"
     );

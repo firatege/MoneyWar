@@ -98,33 +98,25 @@ fn transfer_fails_beyond_the_independent_levels() {
     assert!(taken.transfer(1, 1).is_err(), "bağımsız seviye kalmadı");
 }
 
+/// Kapanan tesisin defteri seviyesizdir (eski kural: seviyesiz defter yoktu,
+/// dış parayla kurtarmada firmaların seviyeleri bağımsız sahibe dönerdi; yeni
+/// kural: kurtarma yok, kadrosuz tesis son seviyesine kadar küçülür ve kapanır).
+/// Kapalı defter geçerlidir, kimsenin seviyesi yoktur, bedel kendi bedelidir ve
+/// bölünecek bir şey kalmaz.
 #[test]
-fn release_returns_the_firm_levels_to_independents() {
-    let mixed = Holdings::independent(6)
-        .unwrap()
-        .transfer(2, 2)
-        .unwrap()
-        .transfer(5, 3)
-        .unwrap();
-    let freed = mixed.release(2).unwrap();
-    assert_eq!((freed.total(), freed.independent_levels()), (6, 3));
-    assert_eq!(firm_parts(&freed), vec![(5, 3)]);
-    assert_eq!(freed.levels_of(2), 0);
-    assert!(
-        mixed.release(0).is_err(),
-        "seviyesi olmayan firma bırakamaz"
-    );
-    assert_eq!(mixed.release_all(), Holdings::independent(6).unwrap());
-    let independent = Holdings::independent(3).unwrap();
-    assert_eq!(independent.release_all(), independent);
-    assert_eq!(
-        Holdings::independent(2)
-            .and_then(|h| h.transfer(4, 2))
-            .unwrap()
-            .release(4)
-            .unwrap(),
-        Holdings::independent(2).unwrap()
-    );
+fn a_closed_ledger_has_no_levels_and_no_holder() {
+    let closed = Holdings::closed();
+    assert_eq!((closed.total(), closed.independent_levels()), (0, 0));
+    assert!(closed.is_valid() && closed.is_independent() && !closed.holds(0));
+    assert_eq!(closed.blended_bps(9_000, &[9_100]).unwrap(), 9_000);
+    assert_eq!(closed.share_of(0, 1_000).unwrap(), 0);
+    let split = closed.split(0).unwrap();
+    assert!(split.firms.is_empty());
+    assert_eq!((split.independent, split.unpaid), (0, 0));
+    assert!(closed.transfer(0, 1).is_err(), "satılık seviye yok");
+    assert_eq!(closed.grown(Some(2), 0).unwrap(), closed);
+    let (still, removed) = closed.shrunk(3).unwrap();
+    assert_eq!((still, removed), (Holdings::closed(), 0));
 }
 
 #[test]
@@ -140,9 +132,8 @@ fn every_value_keeps_its_parts_equal_to_the_total() {
             .transfer(1, 1)
             .unwrap()
             .transfer(0, 3)
-            .unwrap()
-            .release(1)
             .unwrap(),
+        Holdings::closed(),
     ];
     for value in &values {
         let firms: u32 = value.holders().map(|(_, levels)| levels).sum();
@@ -164,10 +155,10 @@ fn every_value_keeps_its_parts_equal_to_the_total() {
     assert!(!empty_part.is_valid(), "sıfır seviyeli firma kaydı");
     let nothing = Holdings {
         total: 0,
-        independent: 0,
+        independent: 1,
         firms: BTreeMap::new(),
     };
-    assert!(!nothing.is_valid(), "seviyesiz tesis");
+    assert!(!nothing.is_valid(), "seviyesiz tesiste bağımsız seviye");
 }
 
 /// 40 seviye: 25 bağımsız, 10 firma A (1), 5 firma B (3).
@@ -289,13 +280,28 @@ fn tied_largest_firms_each_lose_a_level_or_none_does() {
         (removed, firm_parts(&left)),
         (2, vec![(0, 2), (2, 1), (5, 2)])
     );
-    // 3, 3, 1 → 2, 2, 1 → 1, 1, 1; yedi seviyenin hepsi giderse tesis seviyesiz kalırdı.
+    // 3, 3, 1 → 2, 2, 1 → 1, 1, 1.
     let (left, removed) = tied.shrunk(4).unwrap();
     assert_eq!(
         (removed, firm_parts(&left)),
         (4, vec![(0, 1), (2, 1), (5, 1)])
     );
-    assert!(tied.shrunk(7).is_err(), "tesis seviyesiz kalırdı");
+    // Eski kural: son seviye kaldırılamazdı (hata). Yeni kural: kadrosuz tesis son
+    // seviyesini de kaybeder ve kapanır; eşitlik kuralı aynıdır.
+    let (left, removed) = tied.shrunk(7).unwrap();
+    assert_eq!((removed, left), (7, Holdings::closed()));
+    let (left, removed) = Holdings::independent(3).unwrap().shrunk(5).unwrap();
+    assert_eq!((removed, left), (3, Holdings::closed()));
+    let one_each = Holdings::independent(2)
+        .and_then(|h| h.transfer(0, 1))
+        .and_then(|h| h.transfer(1, 1))
+        .unwrap();
+    let (left, removed) = one_each.shrunk(1).unwrap();
+    assert_eq!(
+        (removed, left),
+        (0, one_each),
+        "son iki seviye eşit iki firmada"
+    );
     let (_, removed) = Holdings::independent(3).unwrap().shrunk(0).unwrap();
     assert_eq!(removed, 0);
 }

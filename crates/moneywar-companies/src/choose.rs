@@ -4,7 +4,8 @@
 //!
 //! Her firma ayda en çok bir iş yapar, her tesiste ayda en çok bir iş olur (aynı
 //! bölgenin gıda ve ham madde tesisinde aynı ay iki ayrı firmanın işi olabilir).
-//! Seçim kısa geri ödemeyle, sonra komşu bölgede aynı türden tesiste seviyesi
+//! Seçim turlarla yapılır: bir tesisi kaybeden firma aynı ay sıradaki teklifine
+//! geçer (kural A). Seçim kısa geri ödemeyle, sonra komşu bölgede aynı türden tesiste seviyesi
 //! olmakla, sonra daha az parayla yapılır. Eşitlik sürerse ve kurallarda kura
 //! tohumu varsa, `(tohum, ay, firma, bölge, tür)` karmasının en küçüğü seçilir;
 //! tohum yoksa ya da karma da eşitse kimse seçilmez. Liste sırası ve numara sırası
@@ -227,8 +228,13 @@ pub(crate) fn best<'a, T: Bid>(
     }
 }
 
-/// Bu ayın kararları: her firma kendi tekliflerinden (kasasına yetenler) en
-/// iyisini seçer; her tesiste firmaların seçimlerinden en iyisi yapılır.
+/// Bu ayın kararları, turlarla (kural A: kaybeden sıradaki teklifine geçer).
+/// Her turda bu ay işi olmayan her firma, bu ay alınmamış ve kapanmamış
+/// tesislerdeki teklifleri arasından (kasasına yetenler) en iyisini seçer; her
+/// tesiste firmaların seçimlerinden en iyisi yapılır, kaybedenler o tesis
+/// olmadan sonraki tura geçer. Eşit kalan tesis o ay kimseye verilmez ve
+/// kapanır. Hiçbir firma seçim yapamayınca turlar biter. Her tur en az bir
+/// tesisi alır ya da kapatır; turlar biter.
 pub(crate) fn decide(
     (firms, reports): (&[Firm], &[FirmReport]),
     (owners, kinds): (&Owners, &Kinds),
@@ -242,42 +248,20 @@ pub(crate) fn decide(
     let offers: Vec<Move> = (purchases.iter().cloned().map(Move::Buy))
         .chain(builds.iter().cloned().map(Move::Build))
         .collect();
-    let mut ties = Ties::default();
-    let mut choices = Vec::new();
-    for (firm, state) in firms.iter().enumerate() {
-        let mine: Vec<&Move> = (offers.iter())
-            .filter(|offer| offer.firm() == firm && offer.money() <= state.fund)
-            .collect();
-        match best(&mine, near, lot) {
-            Pick::One(choice) => choices.extend(choice.cloned()),
-            Pick::Drawn(choice) => {
-                ties.drawn += 1;
-                choices.push(choice.clone());
-            }
-            Pick::Tied => ties.firms += 1,
+    let mut month = Month::default();
+    loop {
+        let next = round(firms, &offers, &month, (&near, &lot));
+        let last = next.named == 0;
+        month = month.with(next);
+        if last {
+            break;
         }
     }
     let (mut bought, mut built) = (Vec::new(), Vec::new());
-    let facilities = (0..Region::COUNT).flat_map(|r| (0..owners[r].len()).map(move |p| (r, p)));
-    for facility in facilities {
-        let rivals: Vec<&Move> = (choices.iter())
-            .filter(|m| (m.region(), m.plant()) == facility)
-            .collect();
-        let chosen = match best(&rivals, near, lot) {
-            Pick::One(choice) => choice,
-            Pick::Drawn(choice) => {
-                ties.drawn += 1;
-                Some(choice)
-            }
-            Pick::Tied => {
-                ties.regions += 1;
-                None
-            }
-        };
-        match chosen {
-            Some(Move::Buy(purchase)) => bought.push(purchase.clone()),
-            Some(Move::Build(build)) => built.push(build.clone()),
-            None => {}
+    for deal in month.deals {
+        match deal {
+            Move::Buy(purchase) => bought.push(purchase),
+            Move::Build(build) => built.push(build),
         }
     }
     let (firms, reports) = pay(firms, reports, &bought, &built)?;
@@ -286,8 +270,103 @@ pub(crate) fn decide(
         reports,
         bought,
         builds: built,
-        ties,
+        ties: month.ties,
     })
+}
+
+/// Ayın şimdiye kadarki turları: yapılan işler, kimseye verilemeyen (eşit
+/// kalan) tesisler ve eşitlikler.
+#[derive(Default)]
+struct Month {
+    deals: Vec<Move>,
+    closed: Vec<(usize, usize)>,
+    ties: Ties,
+}
+
+/// Bir turun sonucu; `named`, seçim yapan firma sayısı.
+struct Round {
+    named: usize,
+    deals: Vec<Move>,
+    closed: Vec<(usize, usize)>,
+    ties: Ties,
+}
+
+impl Month {
+    fn has_deal(&self, firm: usize) -> bool {
+        self.deals.iter().any(|deal| deal.firm() == firm)
+    }
+
+    /// Bu ay alınmış ya da kapanmış tesis mi?
+    fn is_taken(&self, facility: (usize, usize)) -> bool {
+        self.closed.contains(&facility)
+            || (self.deals.iter()).any(|deal| (deal.region(), deal.plant()) == facility)
+    }
+
+    fn with(self, round: Round) -> Self {
+        Self {
+            deals: self.deals.into_iter().chain(round.deals).collect(),
+            closed: self.closed.into_iter().chain(round.closed).collect(),
+            ties: Ties {
+                firms: self.ties.firms + round.ties.firms,
+                regions: self.ties.regions + round.ties.regions,
+                drawn: self.ties.drawn + round.ties.drawn,
+            },
+        }
+    }
+}
+
+/// Seçimin sıralaması: komşu kuralı ve kura.
+type Rank<'a> = (&'a dyn Fn(&Move) -> bool, &'a dyn Fn(&Move) -> Option<u64>);
+
+/// Bir tur: işi olmayan firmaların seçimleri ve her seçilen tesiste en iyisi.
+/// Sonuç firma numarasına ya da listelerin sırasına bakmaz.
+fn round(firms: &[Firm], offers: &[Move], month: &Month, (near, lot): Rank<'_>) -> Round {
+    let mut ties = Ties::default();
+    let mut choices: Vec<&Move> = Vec::new();
+    for (firm, state) in firms.iter().enumerate() {
+        if month.has_deal(firm) {
+            continue;
+        }
+        let mine: Vec<&Move> = (offers.iter())
+            .filter(|offer| offer.firm() == firm && offer.money() <= state.fund)
+            .filter(|offer| !month.is_taken((offer.region(), offer.plant())))
+            .collect();
+        match best(&mine, near, lot) {
+            Pick::One(choice) => choices.extend(choice),
+            Pick::Drawn(choice) => {
+                ties.drawn += 1;
+                choices.push(choice);
+            }
+            Pick::Tied => ties.firms += 1,
+        }
+    }
+    let mut facilities: Vec<(usize, usize)> =
+        choices.iter().map(|m| (m.region(), m.plant())).collect();
+    facilities.sort_unstable();
+    facilities.dedup();
+    let (mut deals, mut closed) = (Vec::new(), Vec::new());
+    for facility in facilities {
+        let rivals: Vec<&Move> = (choices.iter().copied())
+            .filter(|m| (m.region(), m.plant()) == facility)
+            .collect();
+        match best(&rivals, near, lot) {
+            Pick::One(choice) => deals.extend(choice.cloned()),
+            Pick::Drawn(choice) => {
+                ties.drawn += 1;
+                deals.push(choice.clone());
+            }
+            Pick::Tied => {
+                ties.regions += 1;
+                closed.push(facility);
+            }
+        }
+    }
+    Round {
+        named: choices.len(),
+        deals,
+        closed,
+        ties,
+    }
 }
 
 /// Satın almanın ve kurdurmanın parası firma kasasından çıkar.

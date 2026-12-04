@@ -9,7 +9,7 @@ use crate::{
     Company, CompanyError, CompanyReport, Kind, Materials, MaterialsReport, Plant, RegionReport,
     Route, RouteKind,
     company::Local,
-    kinds::{FacilityType, Input, Types},
+    kinds::{FacilityType, Feed, Households, Input, Types},
     math::BPS,
     month::Closing,
     rules::MAX_VALUE,
@@ -209,7 +209,8 @@ fn product(a: u64, b: u64) -> u128 {
 fn are_goods_balanced(old: &Company, new: &Company, r: &CompanyReport) -> bool {
     r.opening_stock == old.stock
         && r.sold <= r.demand.min(old.stock)
-        && sum(&[old.stock, r.produced]) == sum(&[r.sold, new.stock])
+        && sum(&[old.stock, r.produced]) == sum(&[r.sold, r.scrapped, new.stock])
+        && (r.scrapped == 0 || new.is_closed())
         && r.price == old.price
         && u128::from(r.sales) == product(r.sold, r.price)
 }
@@ -284,7 +285,7 @@ fn is_material_kept(
         && Some(m.cost) == cost
         && input.scale(produced).ok() == Some(m.used)
         && m.used <= m.opening
-        && sum(&[m.opening, m.bought]) == sum(&[m.used, m.closing])
+        && sum(&[m.opening, m.bought]) == sum(&[m.used, m.scrapped, m.closing])
         && m.bought <= m.ordered
         && m.imported <= m.bought
         && m.cheap <= m.imported
@@ -413,9 +414,11 @@ fn is_route_right(
 
 /// Hanelere satış, tüketim malı başına: satış ihtiyacı ve ona yeten parayı
 /// aşmamalı; stok yettikçe bütün talep karşılanmalı. Arz besleyen malın
-/// ihtiyacı ve arzı toplumun kendi raporundakidir; arz beslemeyen malın hane
-/// alıcısı yoktur. Başka bölgeden gelenler oradaki geçim masrafını her zaman
-/// öder; bu, toplum kodunun kuralıdır.
+/// ihtiyacı ve arzı toplumun kendi raporundakidir ve parası temel ihtiyaç
+/// parasıdır; sepet malının ihtiyacı buradaki kişilerdir (gıda ihtiyacı) ve
+/// parası temel ihtiyaçtan sonra sepete kalan paradır; diğer tüketim malının
+/// hane alıcısı yoktur. Başka bölgeden gelenler oradaki geçim masrafını her
+/// zaman öder; bu, toplum kodunun kuralıdır.
 fn is_sale_real(
     roles: &Roles,
     closing: &Closing,
@@ -423,35 +426,43 @@ fn is_sale_real(
     types: &Types,
 ) -> bool {
     let i = region.index();
-    let essentials = closing.region.essentials;
-    let money: u128 = (society.income[i].groups.iter())
+    let (essentials, basket) = (closing.region.essentials, closing.region.basket);
+    let rest = basket.saturating_sub(essentials);
+    let groups = &society.income[i].groups;
+    let money: u128 = (groups.iter())
         .map(|g| u128::from(g.income).min(product(g.people, essentials)))
+        .sum();
+    let covered: u128 = (groups.iter())
+        .map(|g| u128::from(g.income).min(product(g.people, basket)))
         .sum();
     let incoming: u64 = society.away[i].incoming.iter().sum();
     let budget = money + product(incoming, essentials);
+    let left = covered.saturating_sub(money) + product(incoming, rest);
+    let needs = &society.wellbeing[i].needs;
     let (consumers, markets) = (roles.consumers(types), &closing.region.markets);
     consumers.len() == markets.len()
         && (consumers.iter().zip(markets)).all(|(f, market)| {
             let available = u128::from(f.old.company.stock);
-            let is_needed = match f.kind.feeds {
-                Some(feed) => {
-                    let need = &society.wellbeing[i].needs[feed.need() as usize];
+            let is_needed = match f.kind.households() {
+                Households::Need(feed) => {
+                    let need = &needs[feed.need() as usize];
                     market.needed == need.needed
                         && need.supplied == market.available.min(MAX_REGION_POPULATION)
+                        && product(market.paid, essentials) <= budget * u128::from(market.price)
                 }
-                None => market.needed == 0,
+                Households::Basket => {
+                    market.needed == needs[Feed::Food.need() as usize].needed
+                        && product(market.paid, rest) <= left * u128::from(market.price)
+                }
+                Households::Nobody => market.needed == 0,
             };
             is_needed
                 && u128::from(market.available) == available
                 && market.demand <= market.needed
                 && u128::from(market.sold) == available.min(market.demand.into())
-                && product(market.paid, essentials) <= budget * u128::from(market.price)
         })
 }
 
-/// Her tüketim malının bütün yerel satışı onu üreten tek tesistendir: pazar o
-/// malındır; tesisin ihtiyacı, talebi ve satışı pazarınkidir; haneler tesisin
-/// fiyatını öder.
 fn is_market_right(roles: &Roles, closing: &Closing, types: &Types) -> bool {
     let (consumers, markets) = (roles.consumers(types), &closing.region.markets);
     consumers.len() == markets.len()
@@ -465,12 +476,21 @@ fn is_market_right(roles: &Roles, closing: &Closing, types: &Types) -> bool {
 }
 
 fn is_cash_balanced(old: &Company, new: &Company, r: &CompanyReport) -> bool {
-    let income = sum(&[old.cash, r.sales, r.injection, r.grant]);
+    let income = sum(&[old.cash, r.sales, r.grant, r.founding]);
     let paid = [r.wages, r.inputs, r.purchases, r.construction, r.payout];
-    // Geçen ay verilen pay ya kullanılır ya geri döner.
-    let offered = old.grant.map_or(0, |g| u128::from(g.money));
-    offered == sum(&[r.grant, r.returned])
+    // Geçen ay verilen pay ya kullanılır ya geri döner. Kuranların parası ya
+    // bütünüyle girer ya hiç girmez; firmanınki girmezse ona döner.
+    let founding = old.founding.map_or(0, |f| f.money);
+    let founder = old.founding.and_then(|f| f.firm);
+    let firm_founding = if founder.is_some() { founding } else { 0 };
+    let firm_used = if founder.is_some() { r.founding } else { 0 };
+    let offered = old.grant.map_or(0, |g| u128::from(g.money)) + u128::from(firm_founding);
+    let founded = r.founding == 0 || (r.founding == founding && r.founding_firm == founder);
+    offered == sum(&[r.grant, r.returned, firm_used])
+        && founded
+        && (r.founding > 0 || r.founding_firm.is_none())
         && new.grant.is_none()
+        && new.founding.is_none()
         && u128::from(r.wages) == product(new.staff, r.wage)
         && r.closing_cash == new.cash
         && income == sum(&paid) + u128::from(new.cash)
@@ -528,8 +548,8 @@ fn change((old, new, value): (u64, u64, u64)) -> i128 {
     (i128::from(new) - i128::from(old)) * i128::from(value)
 }
 
-/// Kâr yeniden hesaplanır; net değer kâr, kâr payı, yeni sahibin parası ve
-/// kapanan iş yerleri kadar değişir.
+/// Kâr yeniden hesaplanır (hurdaya çıkan mal ve girdi stok değişiminde zarar
+/// olarak); net değer kâr, kâr payı ve kapanan iş yerleri kadar değişir.
 /// `materials`, girdi stoklarının değerindeki değişimdir.
 fn is_worth_balanced(old: &Company, new: &Company, r: &CompanyReport, materials: i128) -> bool {
     let places = |c: &Company| i128::from(c.capacity) + c.project.map_or(0, |p| p.places.into());
@@ -540,17 +560,22 @@ fn is_worth_balanced(old: &Company, new: &Company, r: &CompanyReport, materials:
         i128::from(r.sales) - i128::from(r.wages) - i128::from(r.inputs) - i128::from(r.purchases)
             + goods;
     let expected =
-        profit + i128::from(r.injection) + i128::from(r.grant) - i128::from(r.payout) - closed;
+        profit + i128::from(r.grant) + i128::from(r.founding) - i128::from(r.payout) - closed;
     i128::from(r.profit) == profit && change((old.cash, new.cash, 1)) + goods + built == expected
 }
 
-/// Seviye boyu değişmez; kapasite ve süren yapım tam seviyedir.
-fn are_levels_whole(old: &Company, new: &Company, _: &CompanyReport) -> bool {
+/// Seviye boyu değişmez; kapasite ve süren yapım tam seviyedir. Seviyesiz
+/// (kapalı) tesis yalnız durmuşken kapanır; kapanınca bütün kasası sahiplerine
+/// gider (firmalara bölünmeyen kalan dahil): kapalı tesiste para kalmaz.
+fn are_levels_whole(old: &Company, new: &Company, r: &CompanyReport) -> bool {
     let places = new.level_places;
     let project = new.project.map_or(0, |p| p.places);
+    let is_open = new.capacity >= places || new.project.is_some();
+    let is_shut =
+        new.is_closed() && new.cash == 0 && (old.is_closed() || (r.staff == 0 && r.jobs == 0));
     places > 0
         && places == old.level_places
-        && new.capacity >= places
+        && (is_open || is_shut)
         && new.capacity.checked_rem(places) == Some(0)
         && project.checked_rem(places) == Some(0)
 }

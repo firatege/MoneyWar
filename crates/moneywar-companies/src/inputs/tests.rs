@@ -160,6 +160,31 @@ fn each_input_keeps_its_own_stock_and_cost() {
     assert!(restock((&inputs, &materials), (&bins, &[&grain]), &[11, 13], 300).is_err());
 }
 
+/// Kapanan tesisin kalan girdileri hurdaya çıkar: stok sıfır, hurda kalan
+/// stoktur, son maliyet ve ödeme aynı kalır; değer değişimi sıfıra iner.
+#[test]
+fn a_closing_facility_scraps_its_materials() {
+    let inputs = two();
+    let materials = [stock(100, 200), stock(30, 90)];
+    let bins = super::bins((&inputs, &materials), (60, 0), (0, 0, &[1, 1]), &rules()).unwrap();
+    let (grain, salt) = (bought(7, 210), bought(3, 101));
+    let done = restock(
+        (&inputs, &materials),
+        (&bins, &[&grain, &salt]),
+        &[11, 13],
+        300,
+    )
+    .unwrap()
+    .scrapped();
+    assert_eq!(done.materials, [stock(0, 210), stock(0, 101)]);
+    assert_eq!(done.paid, 7 * 210 + 3 * 101);
+    assert_eq!(done.changes, [(100, 0, 11), (30, 0, 13)]);
+    let scrapped: Vec<(u64, u64)> = (done.reports.iter())
+        .map(|r| (r.scrapped, r.closing))
+        .collect();
+    assert_eq!(scrapped, [(47, 0), (3, 0)]);
+}
+
 /// Tek birimlik tek girdide bugünkü (1.3'ten önceki) hesap: kullanım üretim,
 /// kalan stok − üretim, bütün para siparişe, kıtlık sınırı fiyat − dış girdi,
 /// maliyet ödenen / alınan, fiyat dayanağı dış girdi + maliyet.

@@ -173,13 +173,54 @@ pub(crate) struct FacilityType {
     /// Bir birimin başlangıç fiyatı, temel ihtiyaç bedelinin payı olarak; yalnız
     /// arz besleyen malda. Yoksa fiyat maliyetten çıkar.
     pub essentials_bps: Option<u32>,
-    /// Verimi (hasadı) bu arzın olaylı/olaysız oranından alır; yalnız ham tesisi.
+    /// Sepet malının payı: bir birimin başlangıç fiyatı, temel ihtiyaç dışındaki
+    /// sepetin payı olarak. Varsa mal sepet malıdır (arz beslemez; haneler
+    /// temel ihtiyaçtan sonra kalan parayla kişi başı bir birim alır).
+    pub basket_bps: Option<u32>,
+    /// Verimi (hasadı) bu arzın olaylı/olaysız oranından alır; yalnız girdisiz
+    /// ya da kaynağa bağlı tür.
     pub yield_from: Option<Feed>,
     pub job: JobKind,
     pub start: Start,
 }
 
+/// Hanelerin bir tüketim malını nasıl aldığı.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Households {
+    /// Hane alıcısı yok (girdi malı ya da arz beslemeyen, sepette olmayan mal).
+    Nobody,
+    /// Arzın ihtiyacı kadar, temel ihtiyaç parasıyla (`essentials_bps`).
+    Need(Feed),
+    /// Kişi başı bir birim, temel ihtiyaçtan sonra kalan parayla (`remaining_bps`).
+    Basket,
+}
+
+/// Başlangıç fiyatını veren pay ve neyin payı olduğu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StartShare {
+    /// Temel ihtiyaç bedelinin payı.
+    Essentials(u32),
+    /// Temel ihtiyaç dışındaki sepetin (`sepet − temel ihtiyaç`) payı.
+    Basket(u32),
+}
+
 impl FacilityType {
+    /// Hanelerin bu türün malını nasıl aldığı (tablo doğrulanmışsa arz besleyen
+    /// mal sepet malı değildir).
+    pub(crate) const fn households(&self) -> Households {
+        match (self.feeds, self.basket_bps) {
+            (Some(feed), _) => Households::Need(feed),
+            (None, Some(_)) => Households::Basket,
+            (None, None) => Households::Nobody,
+        }
+    }
+
+    /// Başlangıç fiyatını veren pay; yoksa fiyat maliyetten çıkar.
+    pub(crate) fn start_share(&self) -> Option<StartShare> {
+        (self.essentials_bps.map(StartShare::Essentials))
+            .or_else(|| self.basket_bps.map(StartShare::Basket))
+    }
+
     /// Girdisi olmayan tür ham tesisidir (bugün tarla).
     pub(crate) fn is_raw(&self) -> bool {
         self.inputs.is_empty()
@@ -190,8 +231,15 @@ impl FacilityType {
         self.inputs.iter().position(|input| input.good == good)
     }
 
+    /// Tür bu bölgede var mı: kaynağa bağlı türde kaynağın bölgedeki verimi
+    /// sıfırdan büyükse; kaynaksız tür her bölgededir.
+    pub(crate) fn is_present(&self, region: Region) -> bool {
+        self.land_bps.is_none_or(|land| land[region.index()] > 0)
+    }
+
     /// Bu türün bölgedeki kuralları: ortak kurallar, türün verimi (kaynağa bağlıysa
     /// bölgenin veriminde), dış girdisi, çekirdek kadrosu ve sipariş kuralı.
+    /// Bölgede olmayan türde verim sıfırdır (tesisi hiç açılmaz).
     pub(crate) fn rules(
         &self,
         common: &CompanyRules,
@@ -201,7 +249,7 @@ impl FacilityType {
             Some(land) => share(self.output_per_worker, land[region.index()])?,
             None => self.output_per_worker,
         };
-        if output == 0 {
+        if output == 0 && self.is_present(region) {
             return Err(CompanyError::InvalidRules(
                 "kaynak, işçi başına en az bir birim vermeli",
             ));
@@ -305,8 +353,10 @@ impl Types {
     /// girdisi değil) ve her arzı en çok bir mal besler; gıda ve ısınma
     /// beslenir, konut henüz beslenmez (stok modeli 3. aşamada). Temel
     /// ihtiyaçtaki pay yalnız arz besleyen malda, 1–10.000 bps; payların toplamı
-    /// 10.000'i aşamaz (tam soğukta bile temel ihtiyaçtan büyük olmasın).
-    /// Hasat bağı yalnız ham tesisindedir. İş türü yalnız genel; başlangıç boyu
+    /// 10.000'i aşamaz (tam soğukta bile temel ihtiyaçtan büyük olmasın). Sepet
+    /// malı arz beslemez ve girdi değildir; payı 1–10.000 bps, sepet payları
+    /// toplamı 10.000'i aşamaz (temel ihtiyaç dışı sepetten büyük olmasın).
+    /// Hasat bağı yalnız girdisiz ya da kaynağa bağlı türdedir. İş türü yalnız genel; başlangıç boyu
     /// 0'dan büyük ve en çok %100, kendi dış girdi bedeli en çok %200.
     fn check_links(&self) -> Result<(), CompanyError> {
         let bad = |reason| Err(CompanyError::InvalidRules(reason));
@@ -319,13 +369,21 @@ impl Types {
                     "tesisin boyu 0'dan büyük ve en çok %100, dış girdi bedeli en çok %200 olmalı",
                 );
             }
-            if t.yield_from.is_some() && !t.is_raw() {
-                return bad("hasat bağı (yield_from) yalnız girdisiz tesiste olur");
+            if t.yield_from.is_some() && !t.is_raw() && t.land_bps.is_none() {
+                return bad("hasat bağı (yield_from) yalnız girdisiz ya da kaynaklı tesiste olur");
             }
             if t.essentials_bps
                 .is_some_and(|share| !(1..=BPS).contains(&share))
             {
                 return bad("temel ihtiyaçtaki pay 1–10.000 bps olmalı");
+            }
+            if let Some(share) = t.basket_bps {
+                if !(1..=BPS).contains(&share) {
+                    return bad("sepetteki pay 1–10.000 bps olmalı");
+                }
+                if t.feeds.is_some() || self.is_input(t.kind) {
+                    return bad("sepet malı arz beslemez ve hiçbir türün girdisi değildir");
+                }
             }
             let Some(feed) = t.feeds else {
                 if t.essentials_bps.is_some() {
@@ -346,6 +404,10 @@ impl Types {
         let shares: u32 = self.all().filter_map(|t| t.essentials_bps).sum();
         if shares > BPS {
             return bad("arz besleyen malların temel ihtiyaçtaki payları toplamı en çok %100");
+        }
+        let basket: u32 = self.all().filter_map(|t| t.basket_bps).sum();
+        if basket > BPS {
+            return bad("sepet mallarının payları toplamı en çok %100 (temel ihtiyaç dışı sepet)");
         }
         Ok(())
     }
@@ -483,6 +545,7 @@ pub(crate) mod tests {
             freight: None,
             feeds: None,
             essentials_bps: None,
+            basket_bps: None,
             yield_from: None,
             job: JobKind::General,
             start: Start::FULL,
@@ -594,6 +657,21 @@ pub(crate) mod tests {
         }
     }
 
+    /// Kaynağa bağlı, girdili tür (gübre kullanan tarla) hasat bağı taşıyabilir;
+    /// kaynaksız girdili tür taşıyamaz.
+    #[test]
+    fn a_resource_type_with_inputs_may_follow_a_harvest() {
+        let table = |land: bool| {
+            let mut farm = plain(1, &[(2, 2_000)]);
+            farm.land_bps = land.then_some([10_000; Region::COUNT]);
+            farm.yield_from = Some(Feed::Food);
+            Types::from_list(vec![plain(0, &[(1, 10_000)]), farm, plain(2, &[])])
+        };
+        let types = table(true).unwrap();
+        assert_eq!(types.layers().unwrap(), [0, 1, 2]);
+        assert!(table(false).is_err());
+    }
+
     /// Isınma da beslenebilir: gıda ve ısınma aynı tabloda, iki ayrı tüketim
     /// malı. Malın temel ihtiyaçtaki payı (`essentials_bps`) yalnız arz besleyen
     /// malda olur, 1–10.000 bps'tir ve bütün payların toplamı 10.000'i aşamaz.
@@ -632,6 +710,54 @@ pub(crate) mod tests {
         for (i, change) in rejected.into_iter().enumerate() {
             assert!(table(change).is_err(), "#{i}");
         }
+    }
+
+    /// Sepet malı: hanelere satan, arz beslemeyen tüketim malı; payı 1–10.000
+    /// bps ve sepet mallarının payları toplamı en çok 10.000 (temel ihtiyaç
+    /// dışındaki sepeti aşmasın). Girdi olan malda, arz besleyen malda ve sınır
+    /// dışı payda reddedilir. Payları temel ihtiyaç paylarından ayrı sayılır.
+    #[test]
+    fn basket_goods_are_checked() {
+        let table = |change: fn(&mut Vec<FacilityType>)| {
+            let mut list = vec![
+                plain(0, &[(1, 10_000)]),
+                plain(1, &[]),
+                plain(2, &[(1, 5_000)]),
+                plain(3, &[(1, 2_000)]),
+            ];
+            list[0].feeds = Some(Feed::Food);
+            list[0].essentials_bps = Some(9_000);
+            list[2].basket_bps = Some(4_000);
+            change(&mut list);
+            Types::from_list(list)
+        };
+        assert!(table(|_| {}).is_ok());
+        assert!(
+            table(|l| l[3].basket_bps = Some(6_000)).is_ok(),
+            "toplam tam %100"
+        );
+        let rejected: [fn(&mut Vec<FacilityType>); 6] = [
+            |l| l[3].basket_bps = Some(6_001),
+            |l| l[2].basket_bps = Some(0),
+            |l| l[2].basket_bps = Some(10_001),
+            |l| l[1].basket_bps = Some(1_000),
+            |l| l[0].basket_bps = Some(1_000),
+            |l| l[2].essentials_bps = Some(1_000),
+        ];
+        for (i, change) in rejected.into_iter().enumerate() {
+            assert!(table(change).is_err(), "#{i}");
+        }
+        let types = table(|_| {}).unwrap();
+        let buyers: Vec<Households> = types.all().map(FacilityType::households).collect();
+        assert_eq!(
+            buyers,
+            [
+                Households::Need(Feed::Food),
+                Households::Nobody,
+                Households::Basket,
+                Households::Nobody
+            ]
+        );
     }
 
     /// Miktar bps'tir: çıktı başına girdi yukarı, girdinin yettiği çıktı aşağı
@@ -697,5 +823,26 @@ pub(crate) mod tests {
                 .is_err(),
             "işçi başına sıfır birim"
         );
+    }
+
+    /// Kaynağı bölgede olmayan (verim 0) tür orada yoktur: kuralı işçi başına
+    /// sıfır birimle kurulur ve tesisi hiç açılmaz. Kaynağı olan bölgede sıfıra
+    /// yuvarlanan verim yine hatadır; kaynaksız tür her bölgede vardır.
+    #[test]
+    fn an_absent_resource_gives_an_absent_type() {
+        let mut land = [10_000; Region::COUNT];
+        land[Region::Ege.index()] = 0;
+        land[Region::Akdeniz.index()] = 1;
+        let rules = shipped().with_land("grain", land);
+        let types = Types::new(&rules).unwrap();
+        let raw = types.get(Kind::RAW).unwrap();
+        assert!(
+            raw.rules(&rules, Region::Akdeniz).is_err(),
+            "Akdeniz: işçi başına sıfır birim"
+        );
+        assert!(!raw.is_present(Region::Ege) && raw.is_present(Region::Marmara));
+        assert_eq!(raw.rules(&rules, Region::Ege).unwrap().output_per_worker, 0);
+        let food = types.get(Kind::FOOD).unwrap();
+        assert!(Region::ALL.into_iter().all(|r| food.is_present(r)));
     }
 }

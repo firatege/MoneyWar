@@ -19,16 +19,39 @@ const TYPES: usize = 4;
 /// Gönderilen kurallar; `goods`/`facilities`/`regions` gıda + ısınma zinciriyle.
 /// `share`, yakıtın bir biriminin temel ihtiyaçtaki payı (bps, tam soğukta).
 fn rules(share: u32) -> CompanyRules {
+    rules_with(share, None)
+}
+
+/// `rules` gibi; `coal` verilirse bölge sırasıyla kömür verimi (bps) onunla
+/// değişir, tahıl verimi aynı kalır.
+fn rules_with(share: u32, coal: Option<[u32; Region::COUNT]>) -> CompanyRules {
     let shipped: serde_json::Value =
         serde_json::from_str(include_str!("../scenarios/food.json")).unwrap();
     let chain = CHAIN.replace("SHARE", &share.to_string());
-    let chain: serde_json::Value = serde_json::from_str(&chain).unwrap();
+    let mut chain: serde_json::Value = serde_json::from_str(&chain).unwrap();
+    if let Some(coal) = coal {
+        let regions = chain["regions"].as_object_mut().unwrap();
+        for (key, bps) in REGION_KEYS.iter().zip(coal) {
+            regions[*key]["coal"]["yield_bps"] = bps.into();
+        }
+    }
     let mut json = shipped.as_object().unwrap().clone();
     for key in ["goods", "facilities", "regions"] {
         json.insert(key.to_owned(), chain[key].clone());
     }
     CompanyRules::from_json(&serde_json::Value::Object(json).to_string()).unwrap()
 }
+
+/// Verideki bölge anahtarları, bölge sırasıyla.
+const REGION_KEYS: [&str; Region::COUNT] = [
+    "marmara",
+    "ege",
+    "akdeniz",
+    "ic_anadolu",
+    "karadeniz",
+    "dogu_anadolu",
+    "guneydogu_anadolu",
+];
 
 const CHAIN: &str = r#"{
   "goods": [
@@ -76,9 +99,13 @@ const SHARE: u32 = 2_500;
 /// Bir tesisin malı ve kasası, ay başından ay sonuna.
 fn check_company(a: &Company, b: &Company, r: &CompanyReport, at: &str) {
     assert_eq!(a.stock, r.opening_stock, "{at}");
-    assert_eq!(a.stock + r.produced, r.sold + b.stock, "{at}: mal");
     assert_eq!(
-        a.cash + r.sales + r.injection + r.grant,
+        a.stock + r.produced,
+        r.sold + r.scrapped + b.stock,
+        "{at}: mal"
+    );
+    assert_eq!(
+        a.cash + r.sales + r.grant,
         r.wages + r.inputs + r.purchases + r.construction + r.payout + b.cash,
         "{at}: kasa"
     );
@@ -218,4 +245,37 @@ fn food_is_not_broken_by_heating() {
         assert!(a.abs_diff(b) * 50 <= b, "{name}: gıda fiyatı");
         assert!(low_a >= 9_500, "{name}: gıda stoğu");
     }
+}
+
+/// Kömürü düzensiz dağılmış ülke (toplam 70.000 bps): Marmara 1.500 (en
+/// yoksul), Karadeniz 25.000 (en zengin). Baseline'da bütün bölgelerin temel
+/// ihtiyacı ve soğukluğu aynıdır; fark yalnız kömürdür.
+const UNEVEN_COAL: [u32; Region::COUNT] = [1_500, 15_000, 5_000, 10_000, 25_000, 5_000, 8_500];
+
+/// Kalibrasyon girdiyi ülkedeki en ucuz başlangıç fiyatı + taşıma ile fiyatlar:
+/// kömürü kıt bölgede (verim 1.500) oyun başlar; 120 ayda en yoksul bölgede
+/// yakıtın ortalama fiyatı en zengininkinden düşük değildir; hesaplar her ay
+/// tutar.
+#[test]
+fn a_coal_poor_region_starts_and_pays_no_less_for_fuel() {
+    let s = scenario("baseline");
+    let history = play(&s, &rules_with(SHARE, Some(UNEVEN_COAL)), MONTHS);
+    let cold = colds(&s);
+    for m in 0..history.reports().len() {
+        for region in Region::ALL {
+            check_month(&history, m, region, cold[region.index()]);
+        }
+    }
+    let fuel_price = |region: Region| {
+        let prices: Vec<u64> = (history.reports().iter())
+            .map(|r| r.regions[region.index()].markets[1].price)
+            .collect();
+        prices.iter().sum::<u64>() / prices.len() as u64
+    };
+    let (poor, rich) = (fuel_price(Region::Marmara), fuel_price(Region::Karadeniz));
+    println!("ortalama yakıt fiyatı: en yoksul {poor}, en zengin {rich}");
+    assert!(
+        poor >= rich,
+        "kömürü kıt bölgede yakıt daha ucuz: {poor} < {rich}"
+    );
 }

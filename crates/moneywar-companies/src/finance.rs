@@ -30,7 +30,8 @@ pub(crate) fn wanted_places(
     let has_history = usize::try_from(month).is_ok_and(|m| m >= company.profits.len());
     let is_needed = company.streaks.busy >= rules.busy_months;
     let is_free = company.project.is_none() && company.grant.is_none();
-    if !is_free || !is_needed || !has_history || year <= 0 {
+    let is_open = company.capacity > 0;
+    if !is_free || !is_needed || !has_history || year <= 0 || !is_open {
         return Ok(None);
     }
     let step = level_step(company.levels()?, rules.capacity_step_bps)?;
@@ -61,18 +62,28 @@ pub(crate) fn expansion(
     Ok(Some((project, cost)))
 }
 
-/// Uzun süre boş kalan iş yerlerinden kapanacak olanlar: en çok bir adımlık tam
-/// seviye. Kullanılan iş yeri ve son kalan seviye kapanmaz.
+/// Kaldırılacak iş yerleri, en çok bir adımlık tam seviye; yapımı süren tesiste
+/// hiç. Uzun süre boş kalan iş yerlerinden kullanılmayanlar kalkar; kullanılan iş
+/// yeri ve son kalan seviye kalmaz. Durmuş tesis (bu ay işçisi ve işi yok)
+/// boşluk süresini beklemez ve son seviyesini de kaybeder: son seviye gidince
+/// tesis kapanır. Dış parayla kurtarma yoktur.
 pub(crate) fn closing_places(
     company: &Company,
     jobs: u64,
     rules: &CompanyRules,
 ) -> Result<u64, CompanyError> {
-    if company.streaks.idle < rules.idle_months || company.project.is_some() {
+    let is_stopped = company.staff == 0 && jobs == 0;
+    let is_idle = company.streaks.idle >= rules.idle_months;
+    if company.project.is_some() || !(is_idle || is_stopped) {
         return Ok(0);
     }
-    let unused = company.capacity.saturating_sub(jobs.max(1)) / company.level_places;
-    let step = level_step(company.levels()?, rules.capacity_step_bps)?;
+    let levels = company.levels()?;
+    let unused = if is_stopped {
+        levels
+    } else {
+        company.capacity.saturating_sub(jobs.max(1)) / company.level_places
+    };
+    let step = level_step(levels, rules.capacity_step_bps)?;
     mul(step.min(unused), company.level_places)
 }
 
@@ -143,9 +154,9 @@ pub(crate) mod tests {
             premium_bps: 0,
             move_carry: 0,
             staff_part: 0,
-            last_takeover: None,
             wanted: None,
             grant: None,
+            founding: None,
         }
     }
 
@@ -239,5 +250,46 @@ pub(crate) mod tests {
             ..levelled()
         };
         assert_eq!(closing_places(&one, 0, &rules()).unwrap(), 0, "son seviye");
+    }
+
+    /// Kadrosuz ve işsiz (durmuş) tesis, boşluk süresini beklemeden her ay bir
+    /// adımlık tam seviye kaybeder; son seviye de gider (tesis kapanır). Eski
+    /// kural: son seviye hiç kapanmazdı ve durmuş tesisi dış para kurtarırdı.
+    /// Kadrosu ya da işi olan tesis, yapımı süren tesis ve kapalı tesis bu yoldan
+    /// küçülmez.
+    #[test]
+    fn a_stopped_facility_loses_a_step_each_month_down_to_nothing() {
+        let stopped = |capacity, staff| Company {
+            capacity,
+            staff,
+            streaks: Streaks::default(),
+            ..levelled()
+        };
+        let close = |company: &Company, jobs| closing_places(company, jobs, &rules()).unwrap();
+        assert_eq!(close(&stopped(440, 0), 0), 22, "40 seviyede adım 2 seviye");
+        assert_eq!(close(&stopped(33, 0), 0), 11, "3 seviyede adım 1 seviye");
+        assert_eq!(close(&stopped(11, 0), 0), 11, "son seviye de gider");
+        assert_eq!(close(&stopped(440, 1), 0), 0, "bir işçisi var");
+        assert_eq!(close(&stopped(440, 0), 1), 0, "işçi arıyor");
+        assert_eq!(close(&stopped(0, 0), 0), 0, "zaten kapalı");
+        let building = Company {
+            project: Some(Project {
+                places: 11,
+                months_left: 2,
+                firm: None,
+            }),
+            ..stopped(440, 0)
+        };
+        assert_eq!(close(&building, 0), 0, "yapımı sürüyor");
+    }
+
+    /// Kapalı tesis (seviyesiz) büyümek istemez.
+    #[test]
+    fn a_closed_facility_does_not_want_to_grow() {
+        let closed = Company {
+            capacity: 0,
+            ..levelled()
+        };
+        assert_eq!(wanted_places(&closed, 24, &rules()).unwrap(), None);
     }
 }

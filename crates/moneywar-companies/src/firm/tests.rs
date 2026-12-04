@@ -49,9 +49,9 @@ fn pay(payout: u64, costs: u64) -> PlantPay {
         kind: Kind::FOOD,
         payout,
         costs,
-        taken_over: false,
         returned: 0,
         returned_to: None,
+        closes: false,
     }
 }
 
@@ -197,18 +197,35 @@ fn an_unused_grant_returns_wholly_to_its_payer() {
     );
 }
 
-/// Dış parayla kurtarılan tesiste firmalar seviyelerini kaybeder.
+/// Eski kural: dış parayla kurtarılan tesiste firmalar seviyelerini kaybederdi.
+/// Yeni kural: kurtarma yok; durmuş tesis küçülür, son seviyesi de gidince kapanır.
+/// Kapanan tesisin son kâr payı (bütün kasası) ay başındaki defterle bölünür:
+/// firmalar son seviyelerinin payını alır. Diğer tesisler ay sonu defterini kullanır.
 #[test]
-fn a_rescue_releases_every_firm_level() {
-    let (owners, mut pays) = mixed_month(forty(), 0, 0);
-    pays[0][0].taken_over = true;
-    let after = after_takeovers(&owners, &pays).unwrap();
-    assert_eq!(after[0][0], Holdings::independent(40).unwrap());
-    assert!((1..Region::COUNT).all(|r| after[r] == owners[r]));
+fn a_closing_payout_is_split_by_the_month_start_ledger() {
+    let last = Holdings::independent(3)
+        .and_then(|h| h.transfer(1, 2))
+        .unwrap();
+    let mut start = free();
+    start[0][FOOD] = last.clone();
+    let mut now = locals();
+    now[0].facilities[FOOD].company.capacity = 0;
+    let mut plants = calm();
+    plants[0][FOOD] = report((0, None), 3, 0);
+    let after = resized(&start, (&plants, &now)).unwrap();
+    assert_eq!(after[0][FOOD], Holdings::closed());
+    assert!(check_ledgers((&start, &after), (&plants, &now), 1).is_ok());
+    let paying = paying_ledgers(&start, &after, &plants).unwrap();
+    assert_eq!(paying[0][FOOD], last);
+    assert_eq!(paying[0][RAW], after[0][RAW]);
+    assert!((1..Region::COUNT).all(|r| paying[r] == after[r]));
+    // Aynı ay biten yapım olan tesis kapanamaz (adım hep seviyeden küçük).
+    plants[0][FOOD] = report((1, None), 4, 0);
+    assert!(paying_ledgers(&start, &after, &plants).is_err());
 }
 
 /// Bir tesisin ay kaydı: biten yapım ve kaldırılan iş yerleri.
-fn report(opened: (u64, Option<usize>), closed: u64, injection: u64) -> CompanyReport {
+fn report(opened: (u64, Option<usize>), closed: u64, scrapped: u64) -> CompanyReport {
     let world = crate::Simulation::new(
         &moneywar_society::Scenario::from_json(include_str!(
             "../../../moneywar-society/scenarios/baseline.json"
@@ -222,7 +239,7 @@ fn report(opened: (u64, Option<usize>), closed: u64, injection: u64) -> CompanyR
         opened_places: opened.0,
         opened_for: opened.1,
         closed_places: closed,
-        injection,
+        scrapped,
         ..month.facilities[0][0].company.clone()
     }
 }
@@ -299,12 +316,13 @@ fn the_ledger_check_finds_a_wrong_owner_or_order() {
         .transfer(3, 5)
         .unwrap();
     assert!(!ok(&early, &plants));
-    // Kurtarılan tesiste firma seviyesi kaldı.
-    plants[0][0] = report((0, None), 0, 500);
+    // Eski: kurtarılan tesiste firma seviyesi kalmamalıydı. Yeni: kapanan
+    // tesiste (40 seviyenin hepsi kaldırıldı) hiçbir seviye kalmaz.
+    plants[0][0] = report((0, None), 40, 0);
     assert!(!ok(&owners, &plants));
-    let mut freed = owners.clone();
-    freed[0][0] = Holdings::independent(40).unwrap();
-    assert!(ok(&freed, &plants));
+    let mut shut = owners.clone();
+    shut[0][0] = Holdings::closed();
+    assert!(ok(&shut, &plants));
 }
 
 /// Ödenen dış girdi bedeli defterden kurulur; kontrol yanlış bedeli bulur.
@@ -358,6 +376,30 @@ fn without_independents_the_remainder_stays_in_the_plant() {
     assert!(checks(&start, &owners, &pays, &unpaid, &reports));
     let zero: Unpaid = pays.each_ref().map(|r| vec![0; r.len()]);
     assert!(!checks(&start, &owners, &pays, &zero, &reports));
+}
+
+/// Kapanan tesis kasa tutamaz: bölünemeyen kalan (1 kuruş) bağımsız payı gibi
+/// dışarıdaki sahiplere gider; firmaların payı değişmez.
+#[test]
+fn a_closing_plant_keeps_no_remainder() {
+    let all_firms = Holdings::independent(40)
+        .unwrap()
+        .transfer(1, 25)
+        .unwrap()
+        .transfer(3, 15)
+        .unwrap();
+    let (owners, mut pays) = mixed_month(all_firms, 1_001, 0);
+    pays[0][FOOD] = PlantPay {
+        closes: true,
+        ..pays[0][FOOD]
+    };
+    let start = funds([0; 7]);
+    let (_, reports, unpaid) = settle(&start, &owners, &pays, &rules()).unwrap();
+    assert_eq!((reports[1].payouts, reports[3].payouts), (625, 375));
+    assert!(unpaid.iter().flatten().all(|u| *u == 0));
+    assert!(checks(&start, &owners, &pays, &unpaid, &reports));
+    let kept: Unpaid = std::array::from_fn(|r| vec![u64::from(r == 0), 0]);
+    assert!(!checks(&start, &owners, &pays, &kept, &reports));
 }
 
 /// Kalan, tesisin kasasına ve kaydına geri yazılır; kalan yoksa hiçbir şey değişmez.
@@ -475,19 +517,6 @@ fn the_raw_ledger_follows_builds_and_removals() {
         first.levels_of(3),
     );
     assert_eq!(kept, (23, 10, 5));
-}
-
-/// Kurtarılan ham madde tesisinde firmalar seviyelerini kaybeder; aynı bölgenin
-/// gıda tesisinde kalır.
-#[test]
-fn a_raw_rescue_releases_only_the_raw_levels() {
-    let (mut owners, mut pays) = quiet();
-    owners[0][FOOD] = forty();
-    owners[0][RAW] = forty();
-    pays[0][RAW].taken_over = true;
-    let after = after_takeovers(&owners, &pays).unwrap();
-    assert_eq!(after[0][RAW], Holdings::independent(40).unwrap());
-    assert_eq!(after[0][FOOD], forty());
 }
 
 /// Ham madde tesisinin ödediği dış girdi de defterinden kurulur; kontrol sızan

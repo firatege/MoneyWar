@@ -105,8 +105,7 @@ fn desk(spec: &Spec, types: &Types, at: usize) -> PlantDesk {
         priced_outside_cost: 1,
         harvest_bps: 10_000,
         has_materials: true,
-        material_price: 0,
-        can_restart: true,
+        can_make: true,
     };
     let plan = Plan {
         jobs: 10,
@@ -119,12 +118,12 @@ fn desk(spec: &Spec, types: &Types, at: usize) -> PlantDesk {
         kind: kind.kind,
         to_households: !types.is_input(kind.kind),
         feeds: kind.feeds,
+        basket: kind.basket_bps.is_some(),
         job: kind.job,
         desk: Desk {
             company,
             plan,
             jobs_before: 10,
-            injection: 0,
             now,
             pay_decision: PayDecision::Steady,
         },
@@ -573,6 +572,41 @@ fn only_a_good_that_feeds_a_supply_has_household_buyers() {
     assert_eq!((sold.needed, sold.sale.demand), (needed, demand));
     assert_eq!(sold.sale.sold, spec.stock, "stok yettiği kadar");
     assert_eq!(sold.sale.money, spec.stock * spec.price);
+}
+
+/// Sepet malının hane talebi, buradaki kişilerin (gıda ihtiyacı) bir birimi ×
+/// temel ihtiyaçtan sonra kalan paranın sepetin kalanına yetme oranıdır
+/// (`remaining_bps`); toplumun girdisine arz olarak yazılmaz.
+#[test]
+fn a_basket_good_is_bought_with_the_remaining_income() {
+    use moneywar_society::Need;
+    let (input, report) = first_month();
+    let mut list: Vec<FacilityType> = types().all().cloned().collect();
+    list[BAKERY].basket_bps = Some(1_000);
+    let basket = Types::from_list(list).unwrap();
+    let spec = Spec {
+        stock: 1_000_000,
+        ..specs()[BAKERY].clone()
+    };
+    let sold =
+        super::super::household_sale(&desk(&spec, &basket, BAKERY), &report, Region::Ege).unwrap();
+    let i = Region::Ege.index();
+    let people = report.wellbeing[i].needs[Need::Food as usize].needed;
+    let (essential, rest) = (
+        report.income[i].essentials_bps,
+        report.income[i].remaining_bps,
+    );
+    assert!(rest > 0 && rest != essential, "{rest} / {essential}");
+    let demand = crate::market::demand(people, rest).unwrap();
+    assert_eq!(
+        (sold.needed, sold.sale.demand, sold.sale.sold),
+        (people, demand, demand)
+    );
+    let openings: [Opening; N] = std::array::from_fn(|_| opening(&specs(), &basket));
+    let connected = crate::setup::connect(&input, &openings).unwrap();
+    for (before, after) in input.regions.iter().zip(&connected.regions) {
+        assert_eq!(after.living.supplies, before.living.supplies);
+    }
 }
 
 /// Toplumun girdisinde yalnız beslenen arz şirketlerden gelir (tesisin ay başı

@@ -2,7 +2,7 @@
 
 use crate::{
     Company, CompanyError, CompanyRules, Materials,
-    company::{core_cost, fill_rate, normal_price, unit_cost},
+    company::{core_cost, fill_rate, unit_cost},
     kinds::Input,
     kinds::TypeRules,
     math::{BPS, add, approach, mul, portions, ratio, share, step_size},
@@ -211,16 +211,6 @@ pub(crate) fn next_price(
     Ok(target.clamp(price.saturating_sub(step), price.saturating_add(step)))
 }
 
-/// Yeni sahibin gelecek aydaki fiyatı. Krizde yükselmiş fiyat ona kalmaz; yoksa
-/// malı kimse alamaz ve şirket yeniden batar. Bu kural fiyatı artırmaz.
-pub(crate) fn restart_price(
-    price: u64,
-    outlook: &Outlook,
-    rules: &CompanyRules,
-) -> Result<u64, CompanyError> {
-    Ok(price.min(normal_price(outlook.unit_cost, rules)?))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,8 +229,7 @@ mod tests {
             priced_outside_cost: 328,
             harvest_bps: 10_000,
             has_materials: true,
-            material_price: 402,
-            can_restart: true,
+            can_make: true,
         };
         let company = Company {
             cash: 0,
@@ -259,9 +248,9 @@ mod tests {
             premium_bps: 0,
             move_carry: 0,
             staff_part: 0,
-            last_takeover: None,
             wanted: None,
             grant: None,
+            founding: None,
         };
         let made = |cash| {
             let output = produce(&company, &now, 100, 0, cash, 5_000, &rules()).unwrap();
@@ -270,19 +259,6 @@ mod tests {
         assert_eq!(made(2_800 * 328), (2_800, 0));
         assert_eq!(made(1_000 * 328), (1_000, 0));
         assert_eq!(made(1_000 * 328 - 1), (999, 0));
-    }
-
-    #[test]
-    fn a_new_owner_drops_the_crisis_price_but_never_raises_it() {
-        let outlook = Outlook {
-            demand: 1_000,
-            yield_bps: 10_000,
-            fill_bps: 10_000,
-            unit_cost: 1_000,
-        };
-        let price = |now| restart_price(now, &outlook, &rules()).unwrap();
-        let normal = normal_price(1_000, &rules()).unwrap();
-        assert_eq!((price(3_000), price(900)), (normal, 900));
     }
 
     /// Bu testlerin sayıları çekirdek kadrosuz tesise göredir.

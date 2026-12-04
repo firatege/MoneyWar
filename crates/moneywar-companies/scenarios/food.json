@@ -137,7 +137,6 @@
   "capacity_step_bps": 500,
   "level_bps": 250,
   "build_months": 6,
-  "place_cost_wages": 6,
-  "min_crew_bps": 1000,
-  "takeover_months": 12
+  "found_wait_months": 6,
+  "place_cost_wages": 6
 }

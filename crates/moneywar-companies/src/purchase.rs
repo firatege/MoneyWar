@@ -99,11 +99,13 @@ pub(crate) fn price(
     }
 }
 
-/// Satılabilir mi? Bağımsız seviyesi var; yapımı ya da ödenmiş yapım parası yok.
+/// Satılabilir mi? Bağımsız seviyesi var; yapımı ya da ödenmiş yapım parası yok;
+/// durmuş değil (durmuş tesis küçülüp kapanıyor).
 fn is_for_sale(plant: &Plant, held: &Holdings) -> bool {
     held.independent_levels() > 0
         && plant.company.project.is_none()
         && plant.company.grant.is_none()
+        && !plant.company.is_stopped()
 }
 
 /// Firmanın bu tesis için teklifi; sınırları geçemezse yoktur.
@@ -360,6 +362,7 @@ fn is_fair(
     deal.kind == plant.kind
         && c.project.is_none()
         && c.grant.is_none()
+        && !(c.capacity > 0 && c.staff == 0 && c.jobs == 0)
         && levels > 0
         && levels == deal.levels
         && total == deal.total

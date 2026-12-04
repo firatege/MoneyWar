@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::{
     Company, CompanyError,
-    company::{Streaks, unit_cost},
+    company::{Cut, Streaks, unit_cost},
     kinds::TypeRules,
     math::{BPS, add, mul, ratio, share},
     plan::count,
@@ -30,6 +30,8 @@ pub enum PayDecision {
     /// İşler uzun süredir dolu.
     Lowered,
     LoweredForLosses,
+    /// Boş iş varken kadro indirimdekinin altına düştü; indirim geri alındı.
+    Restored,
     /// Artış gerekiyor ama son yıl kâr edilmedi.
     NotProfitable,
     ShortOfCash,
@@ -46,6 +48,7 @@ impl PayDecision {
             Self::Raised => "işçi bulmak için artırdı",
             Self::Lowered => "işler dolu, düşürdü",
             Self::LoweredForLosses => "zarar yüzünden düşürdü",
+            Self::Restored => "kadro düştü, indirimi geri aldı",
             Self::NotProfitable => "artıramıyor: son yıl kâr yok",
             Self::ShortOfCash => "artıramıyor: kasada az para var",
             Self::PriceTooLow => "artıramıyor: fiyat maliyete yetmiyor",
@@ -91,29 +94,70 @@ pub(crate) fn review(
         (true, true) => company.streaks.filled,
         (is_full, _) => count(is_full, company.streaks.filled),
     };
+    // Geri alınmış indirimin yasağı, kadro indirimdeki sayıya dönünce kalkar.
+    let cut = company
+        .streaks
+        .cut
+        .filter(|cut| !(cut.undone && company.staff >= cut.staff));
     let streaks = Streaks {
         unfilled: count(is_below(rules.pay_low_fill_bps), company.streaks.unfilled),
         filled,
+        cut,
         ..company.streaks
     };
     let (premium_bps, decision) = choose(company, now, &streaks, rules, month)?;
-    let streaks = match decision {
-        PayDecision::Raised => Streaks {
-            unfilled: 0,
-            ..streaks
-        },
-        PayDecision::Lowered => Streaks {
-            filled: rules.pay_fall_wait - rules.pay_fall_months,
-            ..streaks
-        },
-        _ => streaks,
-    };
+    let streaks = remember(company, streaks, decision, rules);
     let reviewed = Company {
         premium_bps,
         streaks,
         ..company.clone()
     };
     Ok((reviewed, decision))
+}
+
+/// Karardan sonra sayaçlar ve hatırlanan indirim. Yalnız "işler dolu"
+/// indirimi hatırlanır; zarar indirimi hafızayı, artış bekleyen indirimi
+/// siler. Geri alınınca bekleme baştan başlar.
+fn remember(
+    company: &Company,
+    streaks: Streaks,
+    decision: PayDecision,
+    rules: &TypeRules,
+) -> Streaks {
+    match decision {
+        PayDecision::Raised => Streaks {
+            unfilled: 0,
+            cut: streaks.cut.filter(|cut| cut.undone),
+            ..streaks
+        },
+        PayDecision::Lowered => Streaks {
+            filled: rules.pay_fall_wait - rules.pay_fall_months,
+            cut: Some(Cut {
+                staff: company.staff,
+                from_bps: company.premium_bps,
+                undone: false,
+            }),
+            ..streaks
+        },
+        PayDecision::Restored => Streaks {
+            filled: 0,
+            cut: streaks.cut.map(|cut| Cut {
+                undone: true,
+                ..cut
+            }),
+            ..streaks
+        },
+        PayDecision::LoweredForLosses => Streaks {
+            cut: None,
+            ..streaks
+        },
+        PayDecision::Steady
+        | PayDecision::Waiting
+        | PayDecision::NotProfitable
+        | PayDecision::ShortOfCash
+        | PayDecision::PriceTooLow
+        | PayDecision::AtLimit => streaks,
+    }
 }
 
 fn choose(
@@ -134,7 +178,16 @@ fn choose(
             (premium, PayDecision::Waiting)
         });
     }
-    if premium > 0 && streaks.filled >= rules.pay_fall_wait {
+    // Boş iş varken kadro indirimdekinin altına düştüyse indirim hemen geri
+    // alınır; kâr, kasa ve fiyat şartı aranmaz (eski maaşa dönüştür, artış değil).
+    if let Some(cut) = streaks.cut {
+        let is_losing = company.staff < cut.staff && company.staff < company.jobs;
+        if !cut.undone && is_losing && cut.from_bps > premium {
+            return Ok((cut.from_bps, PayDecision::Restored));
+        }
+    }
+    let is_blocked = streaks.cut.is_some_and(|cut| cut.undone);
+    if premium > 0 && streaks.filled >= rules.pay_fall_wait && !is_blocked {
         return Ok((lower, PayDecision::Lowered));
     }
     let decision = match streaks.unfilled {
@@ -266,8 +319,7 @@ mod tests {
             priced_outside_cost: 328,
             harvest_bps: 10_000,
             has_materials: true,
-            material_price: 402,
-            can_restart: true,
+            can_make: true,
         }
     }
 
@@ -387,6 +439,165 @@ mod tests {
         assert_eq!(reviewed(&poor), (200, PayDecision::LoweredForLosses));
         let (next, decision) = review(&poor, &conditions(), &rules(), 4).unwrap();
         assert_eq!((next.premium_bps, decision), (400, PayDecision::Waiting));
+    }
+
+    /// Kurallar geçen her ay; `staff` her ayın kadrosu, işler 100.
+    fn months(start: &Company, staff: &[u64]) -> (Company, Vec<(u32, PayDecision)>) {
+        staff.iter().zip(1..).fold(
+            (start.clone(), Vec::new()),
+            |(now, decisions), (staff, month)| {
+                let (next, decision) = review(
+                    &Company {
+                        staff: *staff,
+                        ..now
+                    },
+                    &conditions(),
+                    &rules(),
+                    month,
+                )
+                .unwrap();
+                let decisions = [decisions, vec![(next.premium_bps, decision)]].concat();
+                (next, decisions)
+            },
+        )
+    }
+
+    const fn cut(staff: u64, from_bps: u32, undone: bool) -> Cut {
+        Cut {
+            staff,
+            from_bps,
+            undone,
+        }
+    }
+
+    /// "İşler dolu" indiriminde kadro ve önceki prim hatırlanır.
+    #[test]
+    fn a_full_jobs_cut_remembers_the_staff_and_the_old_pay() {
+        let (next, decision) = review(
+            &company(95, 600, Streaks::default_with(11)),
+            &conditions(),
+            &rules(),
+            3,
+        )
+        .unwrap();
+        assert_eq!((next.premium_bps, decision), (400, PayDecision::Lowered));
+        assert_eq!(next.streaks.cut, Some(cut(95, 600, false)));
+    }
+
+    /// İş boşken kadro indirimdekinin altına düşerse indirim hemen geri
+    /// alınır; kâr, kasa ve fiyat şartına bakılmaz, bekleme baştan başlar.
+    #[test]
+    fn losing_staff_after_a_cut_takes_the_cut_back_at_once() {
+        let after_cut = Streaks {
+            cut: Some(cut(95, 600, false)),
+            filled: 6,
+            ..Streaks::default()
+        };
+        let poor = Company {
+            cash: 0,
+            price: 0,
+            profits: [0; 12],
+            ..company(94, 400, after_cut)
+        };
+        let (next, decision) = review(&poor, &conditions(), &rules(), 4).unwrap();
+        assert_eq!((next.premium_bps, decision), (600, PayDecision::Restored));
+        assert_eq!(next.streaks.cut, Some(cut(95, 600, true)));
+        assert_eq!(next.streaks.filled, 0);
+        // Kadro indirimdeki sayıda kaldıkça indirim yerinde kalır.
+        assert_eq!(
+            reviewed(&company(95, 400, after_cut)),
+            (400, PayDecision::Steady)
+        );
+    }
+
+    /// Kadro azaldı ama boş iş yok: kaybedilen işçi değil, kapanan iştir.
+    #[test]
+    fn without_open_jobs_a_smaller_staff_does_not_take_the_cut_back() {
+        let after_cut = Streaks {
+            cut: Some(cut(95, 600, false)),
+            ..Streaks::default()
+        };
+        let closed = Company {
+            jobs: 94,
+            ..company(94, 400, after_cut)
+        };
+        assert_eq!(reviewed(&closed), (400, PayDecision::Steady));
+    }
+
+    /// Geri alınan indirim, kadro o sayıya dönene dek tekrarlanmaz; döndükten
+    /// sonra da geri alındığı aydan başlayan bekleme dolmalıdır.
+    #[test]
+    fn a_taken_back_cut_waits_for_the_staff_and_the_full_wait() {
+        let undone = company(
+            94,
+            600,
+            Streaks {
+                cut: Some(cut(95, 600, true)),
+                ..Streaks::default()
+            },
+        );
+        let (blocked, decisions) = months(&undone, &[94; 24]);
+        assert!(
+            decisions.iter().all(|d| *d == (600, PayDecision::Steady)),
+            "{decisions:?}"
+        );
+        assert_eq!(blocked.streaks.cut, Some(cut(95, 600, true)));
+        // Kadro döndü: yasak kalkar, bekleme geri alındığı aydan sayılır.
+        let restored = company(
+            94,
+            600,
+            Streaks {
+                cut: Some(cut(95, 600, true)),
+                ..Streaks::default()
+            },
+        );
+        let (_, decisions) = months(&restored, &[95; 12]);
+        let falls: Vec<usize> = (decisions.iter().enumerate())
+            .filter(|(_, d)| d.1 == PayDecision::Lowered)
+            .map(|(i, _)| i + 1)
+            .collect();
+        assert_eq!(falls, [12]);
+    }
+
+    /// Zarar indirimi hafızayı siler; yeni bir artış bekleyen indirimi siler.
+    #[test]
+    fn a_loss_cut_or_a_raise_forgets_the_cut() {
+        let losing = Company {
+            cash: 0,
+            ..company(
+                50,
+                400,
+                Streaks {
+                    loss: 3,
+                    cut: Some(cut(95, 600, true)),
+                    ..Streaks::default()
+                },
+            )
+        };
+        let (next, decision) = review(&losing, &conditions(), &rules(), 3).unwrap();
+        assert_eq!(decision, PayDecision::LoweredForLosses);
+        assert_eq!(next.streaks.cut, None);
+        // İşler arttı, kadro yetmiyor: normal artış; sonra kadro düşse de
+        // eski indirim geri alınmaz.
+        let grown = Company {
+            jobs: 120,
+            ..company(
+                96,
+                400,
+                Streaks {
+                    unfilled: 2,
+                    cut: Some(cut(95, 600, false)),
+                    ..Streaks::default()
+                },
+            )
+        };
+        let (next, decision) = review(&grown, &conditions(), &rules(), 3).unwrap();
+        assert_eq!((next.premium_bps, decision), (600, PayDecision::Raised));
+        assert_eq!(next.streaks.cut, None);
+        let fewer = Company { staff: 90, ..next };
+        let (next, decision) = review(&fewer, &conditions(), &rules(), 4).unwrap();
+        assert_ne!(decision, PayDecision::Restored);
+        assert_eq!(next.premium_bps, 600);
     }
 
     #[test]
