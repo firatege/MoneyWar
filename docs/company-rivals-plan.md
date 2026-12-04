@@ -560,7 +560,8 @@ D'nin 11 kuralı tek seferde yazılmaz; iş miktarı en büyük risktir.
 **Dondurulan dünyalar:** `crates/moneywar-companies/worlds/make.py`. Dünya = senaryo
 + bölge başına çocuk/yaşlı kaydırması (44'teki gibi, 44–46 tohumlarındakiler hariç)
 + firma–bölge kayması (1–3). 40 geliştirme dünyası `dev.json`'dadır (tohum 47, SHA-256
-`1fee7f53…079a5b`). 40 test dünyası (tohum 48) yalnız son ölçümde üretilir; özeti
+`1fee7f53…079a5b`; 2026-12-04'te `shift` alanı silindi, yeni özet `0018fa09…2a4b60`, bkz. 7.
+madde aşağıda). 40 test dünyası (tohum 48) yalnız son ölçümde üretilir; özeti
 `ed6cada3…046f72`. Test dünyalarına D bitene kadar bakılmaz.
 
 **Kontroller:** A0 = D'den önceki kural (`53bf94e`): %5'lik kendiliğinden büyüme,
@@ -1578,6 +1579,12 @@ Her adım kendi ölçütlerini geçmeden sonrakine geçilmez.
    (`sale`), müşteri payı seçimi (`points`, `choose_bps`, `short_bps`,
    `price_power`), eski `shift` başlangıcı. (Yapıldı; aşağıda "6. adım".)
 7. **Dondurulmuş dünyalardaki `shift` alanı** (`worlds/dev.json`): ayrı kullanıcı onayı ister.
+   (Yapıldı, 2026-12-04, sahibin onayıyla: alan `make.py`'den ve `dev.json`'dan silindi.
+   Oyun okumuyordu: `trace::DevWorld` yalnız `scenario` ve `children` alır, başka okuyan
+   yok. `make.py` sayıyı yine çeker ki dizideki sonraki dünyalar değişmesin; üreticinin
+   işlevleri `dev.json`'ı bayt bayt aynı üretiyor (yeni SHA-256 `0018fa09…2a4b60`). Test
+   dünyalarının özeti `ed6cada3…046f72` alanlı biçime aittir; alansız özet hesaplanmadı,
+   test dünyaları üretilmedi. İz 100/100 ve ülke izi 20/20 yeniden kayıt olmadan aynı.)
 
 **Kaybolan:** bölge içindeki müşteri yarışı. Bölgeler arası gıda ticareti olmadığı
 için şimdilik onun yerini tutan bir şey yoktur; fiyat yalnız maliyete göre değişir.

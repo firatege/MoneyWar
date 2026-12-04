@@ -9,8 +9,7 @@
    1,
    2,
    0
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "aging",
@@ -22,8 +21,7 @@
    -2,
    1,
    -2
-  ],
-  "shift": 1
+  ]
  },
  {
   "scenario": "aging",
@@ -35,8 +33,7 @@
    -2,
    0,
    2
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "aging",
@@ -48,8 +45,7 @@
    0,
    1,
    -1
-  ],
-  "shift": 1
+  ]
  },
  {
   "scenario": "away",
@@ -61,8 +57,7 @@
    0,
    2,
    2
-  ],
-  "shift": 1
+  ]
  },
  {
   "scenario": "away",
@@ -74,8 +69,7 @@
    -2,
    0,
    2
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "away",
@@ -87,8 +81,7 @@
    -1,
    0,
    -1
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "away",
@@ -100,8 +93,7 @@
    0,
    -1,
    2
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "baseline",
@@ -113,8 +105,7 @@
    1,
    0,
    2
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "baseline",
@@ -126,8 +117,7 @@
    -2,
    -1,
    1
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "baseline",
@@ -139,8 +129,7 @@
    1,
    -2,
    -1
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "baseline",
@@ -152,8 +141,7 @@
    2,
    2,
    1
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "craft",
@@ -165,8 +153,7 @@
    2,
    2,
    1
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "craft",
@@ -178,8 +165,7 @@
    -1,
    0,
    1
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "craft",
@@ -191,8 +177,7 @@
    -1,
    -2,
    -1
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "craft",
@@ -204,8 +189,7 @@
    -2,
    0,
    1
-  ],
-  "shift": 1
+  ]
  },
  {
   "scenario": "crisis",
@@ -217,8 +201,7 @@
    -2,
    0,
    -2
-  ],
-  "shift": 1
+  ]
  },
  {
   "scenario": "crisis",
@@ -230,8 +213,7 @@
    1,
    2,
    1
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "crisis",
@@ -243,8 +225,7 @@
    -1,
    2,
    0
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "crisis",
@@ -256,8 +237,7 @@
    1,
    -2,
    -2
-  ],
-  "shift": 1
+  ]
  },
  {
   "scenario": "growing",
@@ -269,8 +249,7 @@
    -1,
    2,
    2
-  ],
-  "shift": 1
+  ]
  },
  {
   "scenario": "growing",
@@ -282,8 +261,7 @@
    2,
    -2,
    2
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "growing",
@@ -295,8 +273,7 @@
    1,
    1,
    0
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "growing",
@@ -308,8 +285,7 @@
    -2,
    2,
    -2
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "migration",
@@ -321,8 +297,7 @@
    2,
    -2,
    0
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "migration",
@@ -334,8 +309,7 @@
    0,
    0,
    -1
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "migration",
@@ -347,8 +321,7 @@
    1,
    0,
    2
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "migration",
@@ -360,8 +333,7 @@
    -2,
    0,
    2
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "mixed",
@@ -373,8 +345,7 @@
    2,
    2,
    1
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "mixed",
@@ -386,8 +357,7 @@
    -1,
    -2,
    -2
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "mixed",
@@ -399,8 +369,7 @@
    0,
    -2,
    -2
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "mixed",
@@ -412,8 +381,7 @@
    2,
    -2,
    1
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "price_crisis",
@@ -425,8 +393,7 @@
    -1,
    1,
    0
-  ],
-  "shift": 2
+  ]
  },
  {
   "scenario": "price_crisis",
@@ -438,8 +405,7 @@
    2,
    1,
    -2
-  ],
-  "shift": 1
+  ]
  },
  {
   "scenario": "price_crisis",
@@ -451,8 +417,7 @@
    2,
    0,
    0
-  ],
-  "shift": 1
+  ]
  },
  {
   "scenario": "price_crisis",
@@ -464,8 +429,7 @@
    0,
    1,
    1
-  ],
-  "shift": 1
+  ]
  },
  {
   "scenario": "together",
@@ -477,8 +441,7 @@
    0,
    2,
    -2
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "together",
@@ -490,8 +453,7 @@
    2,
    1,
    2
-  ],
-  "shift": 3
+  ]
  },
  {
   "scenario": "together",
@@ -503,8 +465,7 @@
    2,
    -1,
    2
-  ],
-  "shift": 1
+  ]
  },
  {
   "scenario": "together",
@@ -516,7 +477,6 @@
    1,
    -1,
    2
-  ],
-  "shift": 2
+  ]
  }
 ]

@@ -1,8 +1,8 @@
 """D ve E için dondurulmuş dünyalar.
 
-Dünya = senaryo + bölge başına çocuk/yaşlı kaydırması + firma–bölge kayması.
-Firma i, i. bölgedeki ilk tesisin ve (i + kayma) mod 7. bölgedeki ikinci tesisin
-sahibidir. 44–46 tohumlarının 600 kaydırması kullanılmaz.
+Dünya = senaryo + bölge başına çocuk/yaşlı kaydırması. 44–46 tohumlarının 600
+kaydırması kullanılmaz. Eski firma–bölge kayması (`shift`, 1–3) 2026-12-04'te
+silindi: oyun onu okumuyordu. Rastgele dizi bozulmasın diye sayı hâlâ çekilir.
 
     python3 -I make.py dev    -> dev.json yazar (40 dünya)
     python3 -I make.py test   -> yalnız SHA-256 basar; dosya son ölçümde üretilir
@@ -45,8 +45,10 @@ def worlds(seed, seen):
                 if any(delta) and delta not in seen:
                     break
             seen.add(delta)
-            out.append({"scenario": name, "children": list(delta),
-                        "shift": rng.randint(1, 3)})
+            # Eski firma–bölge kayması: alan silindi (kullanılmıyordu), ama sayı
+            # yine çekilir ki sonraki dünyaların kaydırmaları değişmesin.
+            rng.randint(1, 3)
+            out.append({"scenario": name, "children": list(delta)})
     return out
 
 

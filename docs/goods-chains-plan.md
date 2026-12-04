@@ -685,7 +685,7 @@ miktarını 10.001 yapmak, katman sırasını çevirmek → iz ya da bir test ya
   `tests/trace.rs`. Tam denetim:
   `nice -n 19 cargo run --release -j 6 -p moneywar-companies --bin company-trace -- check`
   (100 geçmiş ≈ 3,2 s). Geliştirme dünyaları: `children` bölgeye eklenir, yaşlıdan düşülür;
-  `shift` kullanılmaz. Sadakat: iki çalıştırma aynı; üç bilerek bozma (ortalama maaş
+  `shift` kullanılmaz (2026-12-04'te alan silindi). Sadakat: iki çalıştırma aynı; üç bilerek bozma (ortalama maaş
   yuvarlaması 40/100, seviye alıcısı 50/100 hata, ticaret pay yuvarlaması 10/100) iz değişti.
   **Sapmalar:** dosya adı `fingerprint.rs` değil `company_trace.rs`/`trace.rs`; hızlı küme 3
   değil **10 senaryo** × 120 ay, firmalı (debug ≈ 3 s, ucuz).
