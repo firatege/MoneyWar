@@ -89,3 +89,59 @@ fn the_payback_rounds_up_and_counts_the_wait() {
     assert_eq!(payback(1_000, 300, 6, 9), None);
     assert_eq!(payback(1_000, 0, 0, 100), None);
 }
+
+/// Karşılanmayan talep yokken kurdurmanın kazancı bugünküyle aynıdır (s13).
+#[test]
+fn without_unmet_demand_a_build_gains_as_before() {
+    let then = mixed().grown(Some(1), 2).unwrap();
+    let none = Shortfall::default();
+    let built = build_gain(&plant(), (&mixed(), &then), 1, (&EFFICIENCY, OUTSIDE), none);
+    assert_eq!(built.unwrap(), gain_of(&then, 1));
+    let idle = Shortfall {
+        units: 0,
+        output: 1_000,
+    };
+    let built = build_gain(&plant(), (&mixed(), &then), 1, (&EFFICIENCY, OUTSIDE), idle);
+    assert_eq!(built.unwrap(), gain_of(&then, 1));
+}
+
+/// Victoria 3: talebi karşılanmayan binanın yeni seviyesi eskiler kadar kazanır.
+/// 10 seviye 1.000 birim yapıyor (seviye başı 100), ayda 120.000 kâr (seviye
+/// başı 12.000). Firma 1, 2 seviye kurduruyor: karşılanmayan talep 500 birim ≥
+/// 200 → kâr 118.000 + 2 × 12.000 = 142.000; ⌊142.000 × 2 / 12⌋ = 23.666.
+/// Karşılanmayan talep 100 birim (bir seviyelik) → 118.000 + 12.000; 21.666.
+#[test]
+fn a_build_with_unmet_demand_counts_the_new_levels_sales() {
+    let then = mixed().grown(Some(1), 2).unwrap();
+    let built = |units| {
+        let short = Shortfall {
+            units,
+            output: 1_000,
+        };
+        build_gain(
+            &plant(),
+            (&mixed(), &then),
+            1,
+            (&EFFICIENCY, OUTSIDE),
+            short,
+        )
+        .unwrap()
+    };
+    assert_eq!(built(500), Some(23_666));
+    assert_eq!(built(200), Some(23_666));
+    assert_eq!(built(100), Some(21_666));
+    // Zarardaki tesisin yeni seviyesi kazanç getirmez.
+    let losing = Plant {
+        company: Company {
+            profits: [-120_000; PROFIT_MONTHS],
+            ..plant().company
+        },
+        ..plant()
+    };
+    let short = Shortfall {
+        units: 500,
+        output: 1_000,
+    };
+    let lost = build_gain(&losing, (&mixed(), &then), 1, (&EFFICIENCY, OUTSIDE), short);
+    assert_eq!(lost.unwrap(), None);
+}

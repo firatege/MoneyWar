@@ -1,4 +1,5 @@
 use super::*;
+use crate::stake::Shortfall;
 use crate::{
     Company, Materials, Project,
     company::{Local, PROFIT_MONTHS},
@@ -61,6 +62,7 @@ fn site(local: &Local) -> Site<'_> {
         local,
         outside_costs: vec![400, 200],
         place_value: 100,
+        shortfalls: vec![Shortfall::default(); 2],
     }
 }
 
@@ -96,6 +98,33 @@ fn a_build_costs_the_places_and_pays_back_after_the_build() {
         offer_for(1, plant(63), &free()).map(|d| d.payback),
         Some(73)
     );
+}
+
+/// Talebi karşılanmayan küçük tesis (2 seviye, ayda 4 kâr): yeni 2 seviye
+/// karşılanmayan talebi satacağı için eskiler kadar kazanır (Victoria 3). Kazanç
+/// ⌊(4 + 4) × 2 / 4⌋ = 4, geri ödeme 50 + 6 = 56 ≤ 96. Karşılanmayan talep
+/// yokken bugünkü gibi ⌊4 × 2 / 4⌋ = 2: 100 + 6 > 96, teklif yok (s13; s12'de
+/// yeniden kurulan kuyu böyle hiç büyümüyordu).
+#[test]
+fn unmet_demand_makes_a_small_plant_worth_growing() {
+    let held = Holdings::independent(2).unwrap();
+    let with = |shortfall| {
+        let (rules, deals) = (firm_rules(), deal_rules());
+        let local = local(plant(4));
+        let site = Site {
+            shortfalls: vec![shortfall, Shortfall::default()],
+            ..site(&local)
+        };
+        let pair = (&local.facilities[0], &held);
+        offer((1, 1, 0, Kind::FOOD), pair, &site, (&rules, &deals, 6)).unwrap()
+    };
+    assert_eq!(with(Shortfall::default()), None);
+    let short = Shortfall {
+        units: 1_000,
+        output: 10,
+    };
+    let deal = with(short).unwrap();
+    assert_eq!((deal.gain, deal.payback), (4, 56));
 }
 
 /// Tesis büyümek istemiyorsa ya da yapımı sürüyorsa teklif yok.
@@ -177,6 +206,41 @@ fn checked_in(
     let sites: [Site; Region::COUNT] = std::array::from_fn(|r| site(&locals[r]));
     let all = ((&rules, &deals, 6), 500);
     check(&owners, (&sites, given), (&firms, builds), all, 30).is_ok()
+}
+
+/// Denetim karşılanmayan talebi de kendisi hesaplar: talepli kurdurma talepli
+/// sitede geçer, talepsiz sitede kazanç tutmaz (6.000 ≠ 5.714).
+#[test]
+fn the_check_counts_unmet_demand_too() {
+    let short = Shortfall {
+        units: 1_000_000,
+        output: 1_000,
+    };
+    let (locals, owners) = market();
+    let (rules, deals) = (firm_rules(), deal_rules());
+    let shorted = |r: usize| Site {
+        shortfalls: vec![short, Shortfall::default()],
+        ..site(&locals[r])
+    };
+    let held = free();
+    let pair = (&locals[4].facilities[0], &held);
+    let build = offer(
+        (1, 4, 0, Kind::FOOD),
+        pair,
+        &shorted(4),
+        (&rules, &deals, 6),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(build.gain, 6_000);
+    let given = grants(&owners, std::slice::from_ref(&build));
+    let firms = [Firm { fund: 0 }, Firm { fund: 1_000 }];
+    let all = ((&rules, &deals, 6), 500);
+    let with: [Site; Region::COUNT] = std::array::from_fn(shorted);
+    let builds = std::slice::from_ref(&build);
+    assert!(check(&owners, (&with, &given), (&firms, builds), all, 30).is_ok());
+    let without: [Site; Region::COUNT] = std::array::from_fn(|r| site(&locals[r]));
+    assert!(check(&owners, (&without, &given), (&firms, builds), all, 30).is_err());
 }
 
 #[test]

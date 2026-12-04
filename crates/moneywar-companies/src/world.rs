@@ -7,9 +7,9 @@ use moneywar_society::{
 use serde::Serialize;
 
 use crate::{
-    Build, CompanyError, CompanyRules, Direction, Firm, FirmReport, FirmRules, ForeignReport,
-    ForeignRoute, GateReport, History, Kind, MonthReport, Plant, Purchase, QuoteReport,
-    ResourceRules, Route, TradeRules, books,
+    Build, CompanyError, CompanyReport, CompanyRules, Direction, Firm, FirmReport, FirmRules,
+    ForeignReport, ForeignRoute, GateReport, History, Kind, MonthReport, Plant, Purchase,
+    QuoteReport, ResourceRules, Route, TradeRules, books,
     choose::{self, Decided, Site},
     company::Local,
     firm::{self, Owners, Reports},
@@ -20,13 +20,14 @@ use crate::{
     math::add,
     month::{self, Closing, Midmonth, Office, Opening},
     purchase::{self, Book, Books},
-    report::Ties,
+    report::{RegionReport, Ties},
     rules::REGION_KEYS,
     setup::{
         Rulebook, Setup, connect, country_prices, export_demands, in_kurus, start_demands,
         start_local, start_prices,
     },
     staff::Workers,
+    stake::Shortfall,
     trade::{self, Freights},
 };
 
@@ -318,14 +319,8 @@ impl Simulation {
             self.settle((&world.firms, &paying, &resized), locals, reports, month)?;
         let kinds = firm::kinds(&settled.0);
         firm::check_ledgers((&world.owners, &settled.3), (&reports, &settled.0), month)?;
-        // İş yeri değeri bölgede tektir (gıda ve ham madde tesisinde aynı).
-        let sites = std::array::from_fn(|i| Site {
-            local: &settled.0[i],
-            outside_costs: outside[i].clone(),
-            place_value: (reports[i].iter().map(|c| c.place_value))
-                .max()
-                .unwrap_or(0),
-        });
+        let sites =
+            std::array::from_fn(|i| site(&settled.0[i], &outside[i], &reports[i], &closings[i]));
         let areas = std::array::from_fn(|i| found::Area {
             local: &settled.0[i],
             reports: &reports[i],
@@ -815,6 +810,40 @@ pub(crate) fn try_regions<T>(
         .map(&mut make)
         .collect::<Result<Vec<T>, _>>()?;
     (items.try_into()).map_err(|_| CompanyError::Inconsistent("bölge sayısı yanlış"))
+}
+
+/// Bölgenin firma kararlarının baktığı ay sonu durumu. İş yeri değeri bölgede
+/// tektir (bütün tesislerde aynı).
+fn site<'a>(
+    local: &'a Local,
+    outside: &[u64],
+    reports: &[CompanyReport],
+    closing: &Closing,
+) -> Site<'a> {
+    Site {
+        local,
+        outside_costs: outside.to_vec(),
+        place_value: (reports.iter().map(|c| c.place_value)).max().unwrap_or(0),
+        shortfalls: shortfalls(local, reports, &closing.region),
+    }
+}
+
+/// Tesis sırasıyla, bu ay karşılanamayan yerel talep ve üretim: talep − satış,
+/// yurt dışı pazarların karşılanmayan isteği düşülerek (yalnız yurt içi
+/// alıcıların kıtlığı; ucuz alım talep sayılmaz, `month::trade_sale`).
+fn shortfalls(local: &Local, reports: &[CompanyReport], region: &RegionReport) -> Vec<Shortfall> {
+    (local.facilities().zip(reports))
+        .map(|(plant, r)| {
+            let k = plant.kind.index();
+            let wanted = region.abroad_wanted.get(k).copied().unwrap_or(0);
+            let sent = region.exported_abroad.get(k).copied().unwrap_or(0);
+            let abroad = wanted.saturating_sub(sent);
+            Shortfall {
+                units: r.demand.saturating_sub(r.sold).saturating_sub(abroad),
+                output: r.produced,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

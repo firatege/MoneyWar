@@ -214,13 +214,15 @@ pub(crate) fn apply(owners: &Owners, bought: &[Purchase]) -> Result<Owners, Comp
 pub(crate) type Ledger<'a> = (&'a [(usize, u32)], u32);
 
 /// İşlemden önce ve sonra firmaların kazancı, `stake` kullanılmadan:
-/// `⌊P' × k' / L'⌋ − ⌊P × k / L⌋`, `P = ort. kâr − T(önce) + T(sonra)`, `T`
-/// tasarruf.
+/// `⌊(P' + E) × k' / L'⌋ − ⌊P × k / L⌋`, `P = ort. kâr − T(önce) + T(sonra)`, `T`
+/// tasarruf; `E` kurdurmada yeni seviyelerin karşılanmayan talepten kârı
+/// (satın almada 0).
 pub(crate) fn rebuilt_gain(
     plant: &Plant,
     ((before, independent_before), (after, independent_after)): (Ledger, Ledger),
     firm: usize,
     (efficiency, outside_cost): (&[u32], u64),
+    extra: i128,
 ) -> Option<i128> {
     let full = i128::from(BPS);
     let saving = |firms: &[(usize, u32)], independent: u32| -> Option<i128> {
@@ -253,7 +255,7 @@ pub(crate) fn rebuilt_gain(
             .map_or(0, |(_, k)| i128::from(*k));
         (profit * k).div_euclid(total)
     };
-    let gain = part(average - now + then, after, independent_after)
+    let gain = part(average - now + then + extra, after, independent_after)
         - part(average, before, independent_before);
     Some(gain)
 }
@@ -353,6 +355,7 @@ fn is_fair(
         ),
         deal.firm,
         (&firm_rules.input_bps, outside),
+        0,
     );
     let Some(gain) = gain.filter(|g| *g > 0) else {
         return false;

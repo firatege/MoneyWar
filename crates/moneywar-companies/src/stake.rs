@@ -63,6 +63,60 @@ pub(crate) fn gain(
     Ok(u64::try_from(after - before).ok().filter(|gain| *gain > 0))
 }
 
+/// Tesisin karşılayamadığı yerel talep (birim/ay) ve bu ayki üretimi. Yerel
+/// talep: tesisten istenip yerelde alınamayan (kıtlık alımıyla dışarıdan gelen
+/// ya da hiç gelmeyen); yurt dışı istekleri ve ucuz alımlar sayılmaz.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Shortfall {
+    pub units: u64,
+    pub output: u64,
+}
+
+/// Talebi karşılanmayan tesiste yeni seviyelerin aylık kârı (Victoria 3: yatırım
+/// yeni seviyeyi o seviyenin satacağıyla tartar). Her seviye bugünkü seviyeler
+/// kadar üretir ve kazanır (`P / L`); yeni seviyelerin satabileceği karşılanmayan
+/// taleple sınırlıdır: `P × min(k × üretim, talep × L) / (L × üretim)`. Talep,
+/// üretim ya da kâr yoksa 0: kâr bugünkü gibi yalnız sulanır.
+pub(crate) fn new_levels_profit(
+    plant: &Plant,
+    (now, then): (&Holdings, &Holdings),
+    shortfall: Shortfall,
+) -> i128 {
+    let year: i128 = plant.company.profits.iter().map(|p| i128::from(*p)).sum();
+    let levels = i128::from(now.total());
+    let added = i128::from(then.total()) - levels;
+    let (units, output) = (i128::from(shortfall.units), i128::from(shortfall.output));
+    let months = i128::from(u32::try_from(PROFIT_MONTHS).unwrap_or(u32::MAX));
+    if year <= 0 || added <= 0 || units == 0 || output == 0 || levels == 0 {
+        return 0;
+    }
+    year / months * (added * output).min(units * levels) / (levels * output)
+}
+
+/// Kurdurmanın kazancı: `gain` gibi, ama sonraki kâra yeni seviyelerin
+/// karşılanmayan talepten kârı eklenir (`new_levels_profit`). Karşılanmayan talep
+/// yoksa `gain` ile aynıdır.
+pub(crate) fn build_gain(
+    plant: &Plant,
+    (now, then): (&Holdings, &Holdings),
+    firm: usize,
+    (efficiency, outside_cost): (&[u32], u64),
+    shortfall: Shortfall,
+) -> Result<Option<u64>, CompanyError> {
+    let before = part(
+        profit(plant, (now, now), efficiency, outside_cost)?,
+        now,
+        firm,
+    );
+    let extra = new_levels_profit(plant, (now, then), shortfall);
+    let after = part(
+        profit(plant, (now, then), efficiency, outside_cost)? + extra,
+        then,
+        firm,
+    );
+    Ok(u64::try_from(after - before).ok().filter(|gain| *gain > 0))
+}
+
 /// Paranın kaç aylık kazançla döndüğü (yukarı) artı bekleme ayları; sınırı
 /// aşıyorsa yoktur.
 pub(crate) fn payback(money: u64, gain: u64, wait: u32, limit: u32) -> Option<u32> {

@@ -66,6 +66,7 @@ fn site(local: &Local) -> Site<'_> {
         local,
         outside_costs: vec![400, 200],
         place_value: 100,
+        shortfalls: Vec::new(),
     }
 }
 

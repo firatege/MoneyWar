@@ -17,7 +17,7 @@ use crate::{
     holdings::Holdings,
     math::{BPS, mul, share},
     purchase::rebuilt_gain,
-    stake,
+    stake::{self, Shortfall},
 };
 
 /// Bir kurdurma: karar ve kaydı. Para kuruştur.
@@ -65,7 +65,8 @@ fn offer(
     let cost = mul(places, site.place_value)?;
     let after = held.grown(Some(firm), levels)?;
     let efficiency = (firms.input_bps.as_slice(), site.outside_cost(kind)?);
-    let Some(gain) = stake::gain(plant, (held, &after), firm, efficiency)? else {
+    let shortfall = site.shortfall(at);
+    let Some(gain) = stake::build_gain(plant, (held, &after), firm, efficiency, shortfall)? else {
         return Ok(None);
     };
     let bad = share(gain, deals.bad_demand_bps)?;
@@ -170,11 +171,13 @@ pub(crate) fn check(
             None => firms_after.push((deal.firm, levels)),
         }
         let independent = held.independent_levels();
+        let extra = unmet_profit(c, total, step, site.shortfall(deal.plant));
         let gain = rebuilt_gain(
             plant,
             ((&firms_before, independent), (&firms_after, independent)),
             deal.firm,
             (&firm_rules.input_bps, outside),
+            extra,
         );
         let Some(gain) = gain.filter(|g| *g > 0) else {
             return false;
@@ -222,6 +225,22 @@ pub(crate) fn check(
             book: "seviye kurdurma",
         })
     }
+}
+
+/// Denetimin kendi hesabı: `L` seviyeli tesise `k` seviye eklenince yeni
+/// seviyelerin karşılanmayan talepten aylık kârı, ort. kâr × min(k × üretim,
+/// talep × L) ÷ (L × üretim); kâr, talep ya da üretim yoksa 0.
+fn unmet_profit(company: &crate::Company, levels: u64, added: u64, short: Shortfall) -> i128 {
+    let year: i128 = company.profits.iter().map(|p| i128::from(*p)).sum();
+    let average = year / 12;
+    let (l, k) = (u128::from(levels), u128::from(added));
+    let (units, output) = (u128::from(short.units), u128::from(short.output));
+    if average <= 0 || l == 0 || units == 0 || output == 0 {
+        return 0;
+    }
+    let sold = (k * output).min(units * l);
+    let scaled = average.unsigned_abs() * sold / (l * output);
+    i128::try_from(scaled).unwrap_or(i128::MAX)
 }
 
 #[cfg(test)]

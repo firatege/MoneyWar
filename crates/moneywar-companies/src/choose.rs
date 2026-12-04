@@ -21,6 +21,7 @@ use crate::{
     holdings::holds_kind,
     math::add,
     report::Ties,
+    stake::Shortfall,
 };
 
 /// İşlemlerin geri ödeme sınırları.
@@ -41,9 +42,17 @@ pub(crate) struct Site<'a> {
     pub outside_costs: Vec<u64>,
     /// Bu ayın iş yeri değeri.
     pub place_value: u64,
+    /// Tesis sırasıyla karşılanmayan yerel talep ve üretim (kurdurmanın
+    /// kazancı; yoksa sıfır sayılır).
+    pub shortfalls: Vec<Shortfall>,
 }
 
 impl Site<'_> {
+    /// `at` sıradaki tesisin karşılanmayan talebi; kayıt yoksa sıfır.
+    pub(crate) fn shortfall(&self, at: usize) -> Shortfall {
+        self.shortfalls.get(at).copied().unwrap_or_default()
+    }
+
     /// `kind` türünden tesisin dış girdisinin normal birim bedeli.
     pub(crate) fn outside_cost(&self, kind: Kind) -> Result<u64, CompanyError> {
         (self.outside_costs.get(kind.index()).copied())
