@@ -1,25 +1,28 @@
-# Sezon arşivi için kalıcı disk.
+# Kalıcı disk: sezon arşivi ve şirket oyununun kayıt veritabanı.
 #
-# Uygulama kapanan her sezonun denge denetimini /app/debug/seasons altına
-# JSON + MD olarak yazar (~10 KB/sezon). Sezon 17.5 dakika olduğuna göre
-# günde ~1 MB, yılda ~365 MB — 1Gi fazlasıyla yeter.
+# Canlıda kullanılan talep bu (`moneywar-archive-pvc-local`, local-path, RWO,
+# tek düğüm hw-0); Deployment onu /app/archive'a bağlar (k8s.yaml). Kümede
+# eski, kullanılmayan bir `moneywar-archive-pvc` da var (elle bağlanmış PV);
+# dokunulmadı.
 #
-# Bu disk olmadan arşiv `emptyDir`'de kalır ve pod her yeniden başladığında
-# (yani her deploy'da) silinir. Sezonlar arası karşılaştırma — "ne zaman
-# bozuldu, hangi sezondan sonra kötüleşti" — ancak kalıcı diskle mümkün.
+# İçerik:
+# - /app/archive/seasons: kapanan her sezonun denge denetimi, JSON + MD
+#   (~10 KB/sezon; 2026-12-04'te 1944 dosya, 16 MB).
+# - /app/archive/companies/games.db: şirket oyununun olay kaydı (SQLite, WAL).
+#   Sürüm başına 3 oyun × 500 ay ≈ 90 MB; bu sürüm + en yeni iki eski sürüm
+#   saklanır, gerisi silinir (≈ 270 MB üst sınır). Kayıt kaybı veri kaybı
+#   değildir: oyunlar deterministik, sunucu eksikleri yeniden kaydeder.
 #
-# Ham tick log'u (economy.log) bilinçli olarak kalıcı değil: sezonda ~48 MB,
-# günde ~4 GB tutuyor ve "bir sorun var mı" sorusunu cevaplamıyor. O log
-# bellekteki halka tamponda yaşar, `GET /api/log` ile son birkaç dakika okunur.
+# local-path boyutu zorlamaz; 1Gi bir sözleşme, sınır değil.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: moneywar-archive-pvc
+  name: moneywar-archive-pvc-local
   namespace: feb
 spec:
   accessModes:
     - ReadWriteOnce
-  storageClassName: best-storage
+  storageClassName: local-path
   resources:
     requests:
       storage: 1Gi

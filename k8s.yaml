@@ -34,6 +34,12 @@ metadata:
   namespace: feb
 spec:
   replicas: 1
+  # RollingUpdate RWO diskle burada çalışıyor: tek düğüm (hw-0) ve local-path
+  # disk düğüme bağlı, iki pod aynı düğümde aynı diski bağlayabiliyor. İki
+  # pod'un aynı anda kayıt yazmasını uygulamanın kayıt kilidi önler
+  # (moneywar-companies-log, live.rs). Düğüm eklenirse Recreate'e geçilmeli.
+  strategy:
+    type: RollingUpdate
   selector:
     matchLabels:
       app: moneywar
@@ -56,12 +62,26 @@ spec:
             limits:
               memory: "512Mi"
               cpu: "500m"
+          env:
+            # Sezon denetimleri kalıcı diskte.
+            - name: MONEYWAR_ARCHIVE
+              value: /app/archive/seasons
+            # Şirket oyununun kaydı (SQLite). Verilmezse /app/archive takılıysa
+            # varsayılan zaten bu yol; "off" kaydı kapatır.
+            # - name: COMPANY_LOG_DB
+            #   value: /app/archive/companies/games.db
           volumeMounts:
             - name: debug-logs
               mountPath: /app/debug
+            - name: archive
+              mountPath: /app/archive
       volumes:
         - name: debug-logs
           emptyDir: {}
+        # Kalıcı disk: sezon arşivi + oyun kaydı veritabanı (k8s/archive-pvc.yaml).
+        - name: archive
+          persistentVolumeClaim:
+            claimName: moneywar-archive-pvc-local
 ---
 apiVersion: v1
 kind: Service

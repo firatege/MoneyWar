@@ -48,13 +48,16 @@ derleme olmadan öğrenilemez.
 - **Doğrulandı.** Her şey bellekte: oyun durumu `SimDriver`'da, işlem defteri halka tampon
   (`crates/moneywar-web/src/ledger.rs:20-25`, 8.000 eşleşme + 4.000 üretim), tick log'u
   halka tampon + `/app/debug/economy.log` (`main.rs:103-113`).
-- **Doğrulandı.** Sezon arşivi `/app/debug/seasons` altına sezon başına ~10 KB JSON + MD
-  yazar (`main.rs:117-125`, `src/archive.rs`).
-- **Doğrulandı.** `k8s.yaml:60-64` `/app/debug`'ı **`emptyDir`** ile bağlıyor. Kalıcı disk
-  tanımı `k8s/archive-pvc.yaml` (1Gi, `best-storage`, RWO) ayrı bir commit'te eklendi
-  (856fcaf) ama `k8s.yaml` onu bağlamıyor. **Bilinmiyor:** kümede PVC'nin oluşturulup
-  oluşturulmadığı ve canlı Deployment'ın elle değiştirilip değiştirilmediği. Repoya göre
-  her deploy'da arşiv ve sezon geçmişi siliniyor.
+- **Doğrulandı.** Sezon arşivi `MONEYWAR_ARCHIVE` (yoksa `/app/debug/seasons`) altına sezon
+  başına ~10 KB JSON + MD yazar (`main.rs`, `src/archive.rs`).
+- **Düzeltme (2026-12-04, `kubectl` ile doğrulandı).** Bu bölümün ilk hali yanlıştı: canlı
+  Deployment repodaki `k8s.yaml`'dan sapmıştı. Canlıda `MONEYWAR_ARCHIVE=/app/archive/seasons`
+  ve `/app/archive`'a bağlı **kalıcı disk** var: PVC `moneywar-archive-pvc-local`
+  (`local-path`, RWO, 1Gi, düğüm `hw-0`). `/app/debug` hâlâ `emptyDir`. Arşivde 1944 dosya
+  (16 MB, sezon 972'ye kadar): **deploy arşivi silmiyor**, yalnız bellekteki canlı sezonu.
+  Kümede ayrıca kullanılmayan `moneywar-archive-pvc` (elle PV) var. Tek kopya, strateji
+  `RollingUpdate`, sınırlar 500m CPU / 512Mi. `k8s.yaml` ve `k8s/archive-pvc.yaml` canlıya
+  göre güncellendi (8. bölüm).
 
 ### 1.3 Paketleme ve deploy
 
@@ -448,13 +451,10 @@ ardından `/api/snapshot` ve `/sirketler/` canlıda kontrol edilmiş olmalı.
 
 ## 6. Küme erişimi olmadan bilinemeyenler
 
-- Canlıdaki imaj sürümü (`v0.17.4` olduğu varsayılıyor).
-- `moneywar-archive-pvc`'nin kümede var olup olmadığı, Deployment'ın elle bağlayıp bağlamadığı.
-- `best-storage` sınıfının RWO/RWX desteği ve düğüm bağlılığı.
-- Kümede kullanılabilir bir Postgres (ya da Supabase) bulunup bulunmadığı.
-- Pod'un gerçek CPU/bellek kullanımı (sınıra ne kadar yakın olduğu).
-- `feb-gw` Gateway'inin yeni yol için ayar isteyip istemediği (`/` öneki her şeyi
-  `moneywar-service`'e verdiği için büyük olasılıkla istemez).
+2026-12-04'te `kubectl` ile cevaplandı (1.2'deki düzeltme ve 8.1): imaj `0.18.0`; arşiv
+PVC'si var ve bağlı (`local-path`, `best-storage` değil); tek düğüm `hw-0`; pod boşta ~6m
+CPU, ~22Mi bellek. Depolama sınıflarını listeleme yetkisi yok (`feb-sa`). Postgres sorusu
+açık ama artık gerekli değil (SQLite PVC'de).
 
 ---
 
@@ -639,3 +639,104 @@ Deploy edilirse ne olur (çalıştırılmadı):
    ile baştan başlar. Kalıcı disk yok, veritabanı yok.
 3. Kalanlar: kod davranışı aynı (web kodu değişmedi); eklenen yalnız `/sirketler/`.
 4. Geri alma 3.6'daki gibi.
+
+---
+
+## 8. Oyun kaydı canlıda (2026-12-04, sahibin onayıyla)
+
+İstek: oyun kaydı veritabanı canlı sitede kalıcı olsun; her hamle izlenebilsin.
+
+### 8.1 Küme gerçekleri (`kubectl`, salt okunur)
+
+- Deployment `feb/moneywar`: imaj `hub.umceko.com/byfeb/moneywar:0.18.0`, `replicas: 1`,
+  strateji `RollingUpdate` (25%/25%), sınırlar 500m CPU / 512Mi, istek 50m / 128Mi.
+- Birimler: `/app/debug` `emptyDir`; `/app/archive` → PVC `moneywar-archive-pvc-local`
+  (`local-path`, RWO, 1Gi, düğüm `hw-0`), `MONEYWAR_ARCHIVE=/app/archive/seasons`.
+  Repodaki `k8s.yaml` bunları içermiyordu (elle değiştirilmiş); düzeltildi.
+- Tek düğüm (`hw-0`, bütün pod'lar orada). `local-path` RWO disk düğüme bağlı; iki pod
+  aynı düğümde aynı diski bağlayabildiği için `RollingUpdate` bugüne dek çalıştı (155
+  sürüm). Boşta pod ~6m CPU, ~22Mi.
+- Kümede eski bir `moneywar-archive-pvc` ve `ContainerStatusUnknown` durumda eski bir pod
+  (`moneywar-658ccf4bc8-prg69`) var; dokunulmadı.
+
+### 8.2 Karar: yeni disk yok, var olan kalıcı disk
+
+Veritabanı `/app/archive/companies/games.db` (aynı PVC). Küme nesnesi eklenmedi ve
+değiştirilmedi; `Recreate`'e geçilmedi (gerekmiyor, bkz. 8.1). İki pod'un aynı anda kayıt
+yazmasını uygulama önler: kayıt yan dosyada (`games.db.recorder-lock`) `BEGIN EXCLUSIVE`
+kilidi tutar; kilidi işletim sistemi tutar, süreç ölünce bırakılır. Kilit alındığında
+`running` kalmış oyun ölü bir sürecindir, silinir. **Düğüm eklenirse** `local-path` disk
+pod'u `hw-0`'a bağlar; o zaman da çalışır ama `Recreate` daha doğru olur.
+
+### 8.3 Ne yapıldı
+
+- `moneywar-companies-log`:
+  - `live.rs`: `RecorderLock`, `LivePlan` (varsayılan ülke, 3 oyun × 500 ay, bu sürüm +
+    en yeni 2 eski sürüm), `record_missing` (bakım + eksik oyunlar; zaten kayıtlı olanı
+    yeniden kaydetmez).
+  - `keep.rs`: saf `removals` kararı: bitmemiş (`running`/`failed`), bu sürümde istenmeyen
+    (başka kural karması, ay sayısı, dünya) ya da yinelenen oyun ve saklanan sürümler
+    dışındakiler silinir. `Log::remove_game` (tek işlem), `Log::checkpoint` (WAL kısaltılır).
+  - `params.rs`: süzgeç değerlerinin sınırlı ayrıştırılması (bölge, yapan, olay türü
+    yalnız `EventKind::ALL`'dan, ay 0–100.000, sayılar, metin ≤64 bayt); CLI ve web aynı.
+  - `read.rs`: `open_read_only` (salt okunur bayrak + `query_only` + şema denetimi; dosya
+    kurmaz), `offset`, tesis geçmişinde ay aralığı SQL'de, `game`, `kinds`, `markets`,
+    `firms`.
+  - `record_game_with`: her aydan sonra çağrılan kanca (işlemci payı için).
+- `moneywar-web` (`src/companies/`):
+  - Ortam değişkeni `COMPANY_LOG_DB`: yol ya da `off`. Yoksa `/app/archive` varsa
+    `/app/archive/companies/games.db`, yoksa kapalı.
+  - Kaydedici kendi iş parçacığında (actix/tokio dışında), açılışı bekletmez. Her aydan
+    sonra ayın iş süresinin 3 katı uyur: bir çekirdeğin en çok %25'i. Yol yazılamazsa tek
+    `ERROR` satırı, durum `failed`, site çalışır.
+  - Uç noktalar (`/api/companies/` kapsamı, bozuk sorgu metni de JSON hata):
+    - `GET games` → `{"recorder":{"state":"disabled|waiting|recording|ready|failed"},"games":[…]}`
+    - `GET summary?game=` → oyun, bölgeler, türler, pazarlar, firmalar, tür başına sayı
+    - `GET events?game=&kind=&region=&actor=&type=&from=&to=&limit=&offset=` →
+      `{"total","limit","offset","events":[…]}`; `limit` varsayılan 100, en çok 500;
+      `offset` en çok 1.000.000
+    - `GET facility?game=&region=&type=&from=&to=` → ay ay satırlar
+    - Hatalar `{"error": "..."}`: 400 (değer), 404 (oyun yok), 503 (kapalı, henüz yok,
+      meşgul), 500 (ayrıntı yalnız sunucu log'unda). SQLite işi `web::block` içinde, aynı
+      anda en çok 4 sorgu (5 s bekleme, sonra 503).
+- Görüntüleyici `web/public/sirketler/kayit.html` + `kayit.js` (Vite `public/` → `dist`):
+  oyun seçimi, süzgeçler, 100'lük sayfalar, tesis geçmişi; süzgeçler adres çubuğunda.
+  Betik ayrı dosya (CSP `script-src 'self'`), DOM'a yalnız `textContent`/`option.text`.
+  İki rapor sayfasının üst bağlantılarına "Oyun kaydı" eklendi (`company_report.rs`).
+
+### 8.4 Güvenlik denetimi (yeni uç noktalar)
+
+- Enjeksiyon: bütün değerler bağlanır; SQL'e eklenen metinler yalnız sabit parçalar
+  (`EventFilter::clause` terimleri, `remove_game` tablo adları). Testte `1 OR 1=1`,
+  `x' OR '1'='1` → 400.
+- Sınırsız sorgu: `limit`/`offset`/ay sınırlı, her sorgu bir oyunla sınırlı (`game`
+  zorunlu); oyun sayısı budamayla ≤ ~9; tesis geçmişi ≤ oyunun ayı. Yerelde en ağır
+  süzgeç (tür + sayım) ~13–18 ms.
+- Yol: veritabanı yolu yalnız ortam değişkeninden; istekten yol alınmaz. Okuma dosya
+  kurmaz (testte doğrulandı).
+- Hata sızıntısı: yanıtlarda yol ve SQL yok (test her gövdede `SELECT` ve `/tmp` arar).
+- Yazma: salt okunur bağlantıda `DELETE` hata verir (test).
+- XSS: JSON yanıt + `nosniff`; sayfada `innerHTML` yok.
+- **Boşluk:** IP başına hız sınırı yok; uygulamada hazır kalıp yok. Yalnız eşzamanlı
+  sorgu sınırı (4) var. Gerekirse gateway'de ya da `actix-governor` ile eklenmeli.
+
+### 8.5 Yerel doğrulama (podman, `--cpus 0.5 --memory 512m`, `/app/archive` = yerel dizin)
+
+İmaj 4 dk 9 s, 102 MB. Kayıt 3 oyun × 500 ay: **29 s** (yarıda öldürülüp yeniden
+başlatılınca 34 s), 508.530 olay (7.4 ile aynı), dosya 88 MB, WAL sonda 0. Kayıt
+sırasında CPU sabit ~%25 (tek çekirdek), bellek 64→103 MB; bu yerel dizin `tmpfs`
+olduğundan dosyanın kendisi kapsayıcı belleğine sayılıyor; yeniden başlatmadan sonra
+boşta 6 MB, ~%1 CPU. Yeniden başlatma: `kept=3 recorded=0`, dosya karması aynı. Yarıda
+öldürme: `removed=1 recorded=3`. Yazılamayan yol: tek `ERROR`, site 200, `games` → `failed`.
+Tarayıcıda (375 px): oyunlar, süzgeçler, sayfalama (`101–200`), tesis geçmişi (500 ay)
+çalışıyor, sayfa yatay taşmıyor, konsolda CSP ihlali yok (yalnız favicon 404'ü vardı,
+bağlantı eklendi).
+
+### 8.6 Geri alma
+
+- İmaj: `kubectl -n feb set image deployment/moneywar moneywar=hub.umceko.com/byfeb/moneywar:0.18.0`
+  + `rollout status` (`latest` de itildiyse 3.6'daki gibi geri etiketle).
+- Veritabanı: eski imaj dosyaya dokunmaz. Silmek için
+  `kubectl -n feb exec deploy/moneywar -- rm -rf /app/archive/companies`.
+- Kaydı kapatmak (imajı değiştirmeden): `kubectl -n feb set env deployment/moneywar COMPANY_LOG_DB=off`.
+- PVC değişmedi; geri alınacak küme nesnesi yok.
