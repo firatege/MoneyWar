@@ -1,0 +1,98 @@
+{
+  "games": [
+    {
+      "firm_less": "69abb3b186c5f32a",
+      "firms": "52cb60088ddc5011",
+      "name": "aging"
+    },
+    {
+      "firm_less": "95a744b40a326e46",
+      "firms": "71ca15ef0c7e2775",
+      "name": "away"
+    },
+    {
+      "firm_less": "43f9358780dfde39",
+      "firms": "38645fc0ff6d6488",
+      "name": "baseline"
+    },
+    {
+      "firm_less": "2ed8cd6cb5dfedd0",
+      "firms": "b015f235d6904b6f",
+      "name": "craft"
+    },
+    {
+      "firm_less": "1ab3923c247aaf2f",
+      "firms": "9818045633da31a2",
+      "name": "crisis"
+    },
+    {
+      "firm_less": "f55040d0e2e0f3a7",
+      "firms": "bf19de4f27d0fc6b",
+      "name": "growing"
+    },
+    {
+      "firm_less": "982b35380825b8e2",
+      "firms": "213cfa288adc1434",
+      "name": "migration"
+    },
+    {
+      "firm_less": "c1aefa1277e6575c",
+      "firms": "58007bd334c188b6",
+      "name": "mixed"
+    },
+    {
+      "firm_less": "fc6d961ec3adaa92",
+      "firms": "f5e963d6ca356aa2",
+      "name": "price_crisis"
+    },
+    {
+      "firm_less": "ed6bb6806173ee8c",
+      "firms": "adbe99334120526b",
+      "name": "together"
+    }
+  ],
+  "months": 500,
+  "quick": [
+    {
+      "firms": "69b81c575dfacb37",
+      "name": "aging"
+    },
+    {
+      "firms": "e691e7ae9818f6a6",
+      "name": "away"
+    },
+    {
+      "firms": "1eedb47a72eade5d",
+      "name": "baseline"
+    },
+    {
+      "firms": "462cca0587f652e8",
+      "name": "craft"
+    },
+    {
+      "firms": "e1b5fd7e20581a94",
+      "name": "crisis"
+    },
+    {
+      "firms": "2f5cf50f9ce3e4db",
+      "name": "growing"
+    },
+    {
+      "firms": "84b251ff3e92a36d",
+      "name": "migration"
+    },
+    {
+      "firms": "97eb524cedbd5e82",
+      "name": "mixed"
+    },
+    {
+      "firms": "a4a96a5b6ad57b0b",
+      "name": "price_crisis"
+    },
+    {
+      "firms": "6f62c4d17be0277b",
+      "name": "together"
+    }
+  ],
+  "quick_months": 120
+}

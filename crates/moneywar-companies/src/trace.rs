@@ -571,6 +571,9 @@ fn kind_number(kind: crate::Kind) -> i128 {
 
 /// Gönderilen kurallar (`scenarios/food.json`).
 const SHIPPED_RULES: &str = include_str!("../scenarios/food.json");
+/// Ülke senaryosu: tam mal ağacı, bölge kaynakları, dış pazarlar
+/// (`scenarios/country.json`).
+const COUNTRY_RULES: &str = include_str!("../scenarios/country.json");
 /// Geliştirme dünyaları (`worlds/dev.json`, tohum 47).
 const DEV_WORLDS: &str = include_str!("../worlds/dev.json");
 /// Hazır senaryoların JSON'u, `SCENARIOS` sırasıyla.
@@ -606,6 +609,21 @@ pub fn rule_sets() -> Result<[CompanyRules; 2], CompanyError> {
         ..shipped.clone()
     };
     Ok([shipped, firm_less])
+}
+
+/// Ülke senaryosunun `RULE_SETS` sırasıyla kuralları (firmalı, firmasız).
+pub fn country_rule_sets() -> Result<[CompanyRules; 2], CompanyError> {
+    let country = CompanyRules::from_json(COUNTRY_RULES)?;
+    let firm_less = CompanyRules {
+        firms: None,
+        ..country.clone()
+    };
+    Ok([country, firm_less])
+}
+
+/// Ülke izinin oyunları: yalnız 10 hazır senaryo (`SCENARIOS` sırasıyla).
+pub fn country_games() -> Result<Vec<Game>, CompanyError> {
+    Ok(games()?.into_iter().take(SCENARIOS.len()).collect())
 }
 
 /// 10 hazır senaryo, sonra 40 geliştirme dünyası.

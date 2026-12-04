@@ -1,25 +1,38 @@
 //! Şirket raporu: hazır senaryoları oynatır ve tek bir HTML dosyası yazar.
 //!
 //! ```text
-//! cargo run --release -p moneywar-companies --bin company-report
+//! cargo run --release -p moneywar-companies --bin company-report            # gıda (varsayılan)
+//! cargo run --release -p moneywar-companies --bin company-report -- country # ülke
 //! ```
+//!
+//! - `food` (varsayılan): gönderilen oyun (`scenarios/food.json`), `report.html`.
+//! - `country`: tam mal ağacı, bölge kaynakları ve beş dış pazar
+//!   (`scenarios/country.json`), `country.html`.
 
 use std::{error::Error, fs, path::Path, process::ExitCode};
 
-use moneywar_companies::{CompanyRules, Section, Simulation, render_html};
+use moneywar_companies::{CompanyRules, Section, Shock, Simulation, render_html};
 use moneywar_society::{Event, Job, Region, Scenario, Supply};
 
 const BASELINE: &str = include_str!("../../../moneywar-society/scenarios/baseline.json");
 const TOGETHER: &str = include_str!("../../../moneywar-society/scenarios/together.json");
 const AGING: &str = include_str!("../../../moneywar-society/scenarios/aging.json");
 const RULES: &str = include_str!("../../scenarios/food.json");
+const COUNTRY: &str = include_str!("../../scenarios/country.json");
 const OUTPUT_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/companies");
 
 const SEASON: u32 = 500;
 const CENTURY: u32 = 1_200;
 
 fn main() -> ExitCode {
-    match generate(Path::new(OUTPUT_DIR)) {
+    let which: Vec<String> = std::env::args().skip(1).collect();
+    let dir = Path::new(OUTPUT_DIR);
+    let result = match which.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] | ["food"] => generate(dir),
+        ["country"] => generate_country(dir),
+        _ => Err("kullanım: company-report [food | country]".into()),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Hata: {error}");
@@ -43,6 +56,51 @@ fn generate(dir: &Path) -> Result<(), Box<dyn Error>> {
     fs::write(&path, render_html(&sections))?;
     println!("Rapor: {}", path.canonicalize()?.display());
     Ok(())
+}
+
+/// Ülke senaryosunun sayfası (`country.html`).
+fn generate_country(dir: &Path) -> Result<(), Box<dyn Error>> {
+    let sections = [country()?, dear_oil()?];
+    fs::create_dir_all(dir)?;
+    let path = dir.join("country.html");
+    fs::write(&path, render_html(&sections))?;
+    println!("Rapor: {}", path.canonicalize()?.display());
+    Ok(())
+}
+
+fn country_rules() -> Result<CompanyRules, Box<dyn Error>> {
+    Ok(CompanyRules::from_json(COUNTRY)?)
+}
+
+fn country() -> Result<Section, Box<dyn Error>> {
+    section(
+        "Ülke: mal ağacı, bölge kaynakları ve dış ticaret",
+        "Yirmi mal; her kaynak her bölgede yok (kömür Karadeniz'de, demir Doğu ve İç Anadolu'da, petrol Güneydoğu'da ve biraz Doğu'da, …). Beş dış pazar; ticareti devletin ofisi yapar, gümrük hazineye gider.",
+        &Region::ALL,
+        (&Scenario::from_json(TOGETHER)?, &country_rules()?),
+        SEASON,
+    )
+}
+
+/// Ham petrol satan pazarlarda 121. aydan sonra fiyat dört katı.
+fn dear_oil() -> Result<Section, Box<dyn Error>> {
+    let mut rules = country_rules()?;
+    for market in rules.foreign.iter_mut().flat_map(|f| f.markets.iter_mut()) {
+        if market.sells.contains_key("crude_oil") {
+            market.moves.shocks = vec![Shock {
+                from: 121,
+                to: SEASON,
+                bps: 40_000,
+            }];
+        }
+    }
+    section(
+        "Ülke: 121. aydan sonra dış petrol dört kat pahalı",
+        "Asya, Afrika ve Rusya'nın bütün fiyatları 121. aydan sonra dört katına çıkıyor (ham petrol, demir, tomruk, çelik). İthalata yenilen tesis, ithalat pahalanınca kârlıysa yeniden kurulur.",
+        &[Region::DoguAnadolu, Region::GuneydoguAnadolu],
+        (&Scenario::from_json(BASELINE)?, &rules),
+        SEASON,
+    )
 }
 
 fn section(
@@ -173,6 +231,17 @@ mod tests {
             html.matches("<svg").count(),
             6 * (7 + 2 + 2 + 2 + 1 + 2 + 1)
         );
+        assert_eq!(html.matches("<svg").count(), html.matches("</svg>").count());
+    }
+
+    #[test]
+    fn writes_the_country_report() {
+        let dir = std::env::temp_dir().join(format!("country-report-{}", std::process::id()));
+        generate_country(&dir).unwrap();
+        let html = fs::read_to_string(dir.join("country.html")).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(Region::ALL.iter().all(|r| html.contains(r.name())));
+        assert!(html.contains("Dış ticaret") && html.contains("ham petrol"));
         assert_eq!(html.matches("<svg").count(), html.matches("</svg>").count());
     }
 }

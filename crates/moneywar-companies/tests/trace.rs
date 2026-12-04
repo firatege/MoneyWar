@@ -2,23 +2,38 @@
 //! Tam denetim (100 geçmiş × 500 ay) ağır iştir:
 //! `nice -n 19 cargo run --release -j 6 -p moneywar-companies --bin company-trace -- check`.
 
-use moneywar_companies::trace::{SCENARIOS, games, rule_sets, trace_game};
+use moneywar_companies::{
+    CompanyRules,
+    trace::{Game, SCENARIOS, country_games, country_rule_sets, games, rule_sets, trace_game},
+};
 use serde_json::Value;
 
 const RECORD: &str = include_str!("../worlds/trace.json");
+const COUNTRY_RECORD: &str = include_str!("../worlds/trace-country.json");
 
 #[test]
 fn the_quick_trace_matches_the_record() {
-    let record: Value = serde_json::from_str(RECORD).unwrap();
+    let [shipped, _] = rule_sets().unwrap();
+    check_quick(RECORD, &games().unwrap(), &shipped);
+}
+
+/// Ülke senaryosunun hızlı alt kümesi (`worlds/trace-country.json`): 10 senaryo,
+/// firmalı, 120 ay.
+#[test]
+fn the_quick_country_trace_matches_the_record() {
+    let [country, _] = country_rule_sets().unwrap();
+    check_quick(COUNTRY_RECORD, &country_games().unwrap(), &country);
+}
+
+fn check_quick(record: &str, games: &[Game], shipped: &CompanyRules) {
+    let record: Value = serde_json::from_str(record).unwrap();
     let months = u32::try_from(record["quick_months"].as_u64().unwrap()).unwrap();
     let quick = record["quick"].as_array().unwrap();
-    let games = games().unwrap();
-    let [shipped, _] = rule_sets().unwrap();
     assert_eq!(quick.len(), SCENARIOS.len());
     let differ: Vec<String> = (games.iter().zip(quick))
         .filter_map(|(game, expected)| {
             assert_eq!(expected["name"], game.name.as_str());
-            let hash = trace_game(&game.scenario, &shipped, months, false)
+            let hash = trace_game(&game.scenario, shipped, months, false)
                 .unwrap()
                 .hash();
             let found = format!("{hash:016x}");
