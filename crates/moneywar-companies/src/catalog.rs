@@ -210,6 +210,7 @@ pub(crate) fn facility_types(rules: &CompanyRules) -> Result<Vec<FacilityType>, 
     }
     let regions = regions(rules)?;
     let producers = producers(goods, facilities)?;
+    let abroad = crate::foreign::sold_abroad(rules);
     let kind_of = |good: &str| {
         let at = goods.iter().position(|g| g.id == good);
         at.map(|at| producers[at])
@@ -237,7 +238,8 @@ pub(crate) fn facility_types(rules: &CompanyRules) -> Result<Vec<FacilityType>, 
                     })
                 })
                 .collect::<Result<_, CompanyError>>()?;
-            facility_type(f, (at, good), inputs, &regions)
+            let sold = abroad.get(at).copied().unwrap_or(false);
+            facility_type(f, (at, good), inputs, (&regions, sold))
         })
         .collect()
 }
@@ -284,12 +286,13 @@ fn regions(rules: &CompanyRules) -> Result<Resources<'_>, CompanyError> {
 }
 
 /// Bir türün tanımı: sayıların sınırları, sipariş kuralı ve kaynağın bölge
-/// verimleri. `(at, good)`, türün yeri ve ürettiği mal.
+/// verimleri. `(at, good)`, türün yeri ve ürettiği mal; `sold`, malı bir dış
+/// pazarın satıp satmadığı.
 fn facility_type(
     f: &FacilityRules,
     (at, good): (usize, &GoodRules),
     inputs: Vec<Input>,
-    regions: &Resources<'_>,
+    (regions, sold): (&Resources<'_>, bool),
 ) -> Result<FacilityType, CompanyError> {
     if !(1..=MAX_VALUE).contains(&f.output_per_worker) || f.outside_cost > MAX_VALUE {
         return bad("verim 1–1.000.000, dış girdi en çok 1.000.000 olmalı");
@@ -316,7 +319,7 @@ fn facility_type(
     };
     let land_bps = match &f.resource {
         None => None,
-        Some(name) => Some(yields(name, regions)?),
+        Some(name) => Some(yields(name, regions, sold)?),
     };
     Ok(FacilityType {
         kind: Kind::new(at)?,
@@ -341,7 +344,14 @@ fn facility_type(
 
 /// Kaynağın bölge sırasıyla verimleri. Bölgede yazılmayan kaynağın verimi 0'dır:
 /// orada yoktur ve o türden tesis kurulmaz. Kaynak en az bir bölgede olmalı.
-fn yields(name: &str, regions: &Resources<'_>) -> Result<[u32; Region::COUNT], CompanyError> {
+/// Kaynağın bölge verimleri. Kaynak en az bir bölgede olmalı; malı bir dış pazar
+/// satıyorsa (`sold`) hiçbir bölgede olmayabilir: tesis her yerde kapalıdır, mal
+/// yurt dışından gelir.
+fn yields(
+    name: &str,
+    regions: &Resources<'_>,
+    sold: bool,
+) -> Result<[u32; Region::COUNT], CompanyError> {
     let land = try_regions(|region| {
         let found = regions[region.index()].get(name).map_or(0, |r| r.yield_bps);
         match found {
@@ -349,8 +359,8 @@ fn yields(name: &str, regions: &Resources<'_>) -> Result<[u32; Region::COUNT], C
             _ => bad("kaynağın verimi en çok 100.000 bps olmalı"),
         }
     })?;
-    if land.iter().all(|bps| *bps == 0) {
-        return bad("tesisin kaynağı en az bir bölgede olmalı");
+    if !sold && land.iter().all(|bps| *bps == 0) {
+        return bad("tesisin kaynağı en az bir bölgede olmalı (ya da malı bir dış pazar satmalı)");
     }
     Ok(land)
 }
@@ -552,6 +562,32 @@ mod tests {
             }
         };
         assert!(rejects(nowhere), "kaynak en az bir bölgede olmalı");
+        // Malı bir dış pazar satıyorsa kaynak hiçbir bölgede olmayabilir; yalnız
+        // alıyorsa olmaz.
+        let mut abroad = shipped();
+        nowhere(&mut abroad);
+        let market = |side: &str| -> crate::ForeignRules {
+            serde_json::from_value(serde_json::json!({
+                "gateways": ["marmara"],
+                "office": { "import_margin_bps": 500, "export_margin_bps": 500,
+                            "gap_use_bps": 20000, "max_export_bps": 5000 },
+                "tariffs": { "default": { "import_bps": 1000, "export_bps": 0 } },
+                "markets": [ { "id": "europe", "name": "Avrupa", "steps": { "marmara": 2 },
+                    side: { "grain": { "price_bps": 9000, "depth_bps": 2000 } } } ]
+            }))
+            .unwrap()
+        };
+        abroad.foreign = Some(market("sells"));
+        assert!(abroad.validate().is_ok());
+        assert_eq!(
+            facility_types(&abroad).unwrap()[1].land_bps,
+            Some([0; Region::COUNT])
+        );
+        abroad.foreign = Some(market("buys"));
+        assert!(matches!(
+            abroad.validate(),
+            Err(CompanyError::InvalidRules(_))
+        ));
     }
 
     /// Kaynağa bağlı tür girdi de alabilir (gübre kullanan tarla): verimi yine

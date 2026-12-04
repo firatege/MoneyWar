@@ -20,7 +20,7 @@ pub use rules::{
 
 use crate::{
     CompanyError, CompanyRules, GoodTrade, Kind,
-    math::{BPS, mul, ratio, share},
+    math::{BPS, add, mul, ratio, share},
     rules::REGION_KEYS,
     trace::fnv1a,
 };
@@ -110,6 +110,20 @@ fn region_of(key: &str) -> Option<usize> {
 
 fn bad<T>(reason: &'static str) -> Result<T, CompanyError> {
     Err(CompanyError::InvalidRules(reason))
+}
+
+/// Pazarların sattığı mallar (ülkede kaynağı hiç olmayan malın tesisi buna
+/// bakar), tür numarasıyla; kural yoksa hepsi `false`.
+pub(crate) fn sold_abroad(rules: &CompanyRules) -> Vec<bool> {
+    let mut sold = vec![false; rules.facilities.len()];
+    for market in rules.foreign.iter().flat_map(|f| &f.markets) {
+        for kind in market.sells.keys().filter_map(|id| kind_of(rules, id)) {
+            if let Some(slot) = sold.get_mut(kind.index()) {
+                *slot = true;
+            }
+        }
+    }
+    sold
 }
 
 /// §5.2 doğrulamaları; kural yoksa geçer.
@@ -306,6 +320,28 @@ impl Foreign {
             }
         }
         Ok(quotes)
+    }
+
+    /// Ülkede hiç üretilmeyen girdinin başlangıç fiyatı: pazarların en ucuz
+    /// başlangıç varışı (kapıda, gümrük dahil; endeks 1) + bir adım taşıma, yurt
+    /// içi ülke dayanağı gibi. Malı satan pazar yoksa `None`.
+    pub(crate) fn start_landed(&self, good: Kind) -> Result<Option<u64>, CompanyError> {
+        let index = [(1, 1); N];
+        let tariff = self.tariff(good);
+        let mut best: Option<u64> = None;
+        for quote in self
+            .quotes(good, 1, &index)?
+            .iter()
+            .filter(|q| q.side == Side::Sells)
+        {
+            for gate in &quote.gates {
+                let border = add(gate.price, gate.sea)?;
+                let landed = add(border, share(border, tariff.import_bps)?)?;
+                best = Some(best.map_or(landed, |b| b.min(landed)));
+            }
+        }
+        let freight = self.freights.get(good.index()).copied().flatten();
+        best.zip(freight).map(|(b, f)| add(b, f)).transpose()
     }
 
     fn movement(&self, market: &Market, good: Kind, month: u32) -> i64 {

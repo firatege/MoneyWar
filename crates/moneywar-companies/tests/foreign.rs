@@ -2,14 +2,17 @@
 //! (`common/foreign.json`). Kodun aylık defter denetimi her ay çalışır; burada
 //! testin kendi hesabı: hazine yalnız gümrükle büyür, ödenen girdi bedeli
 //! gönderilerin toplamıdır, derinlik aşılmaz, kasa tutar; pazar listesi boşsa
-//! oyun dış ticaretsiz oyunla aynıdır; pazarların sırası sonucu değiştirmez.
+//! oyun dış ticaretsiz oyunla aynıdır; pazarların sırası sonucu değiştirmez;
+//! ülkede hiç olmayan mal yurt dışından gelir.
 
 mod common;
 
 use std::collections::BTreeMap;
 
 use common::{play, scenario};
-use moneywar_companies::{CompanyRules, Direction, ForeignRules, History, trace::trace_game};
+use moneywar_companies::{
+    CompanyRules, Direction, ForeignRules, History, Simulation, trace::trace_game,
+};
 use moneywar_society::Region;
 
 const MONTHS: u32 = 60;
@@ -201,4 +204,38 @@ fn the_market_order_does_not_change_the_game() {
     let a = run(forward);
     assert!(a.1.iter().any(|m| !m.is_empty()));
     assert!(a == run(reversed));
+}
+
+/// Ham petrol hiçbir bölgede yok: dış pazarı olmadan oyun kurulmaz; varken
+/// petrol kuyuları kapalıdır, kimya tesisi petrolünü yurt dışından alır ve
+/// kimyasal üretilir.
+#[test]
+fn a_good_missing_in_the_whole_country_is_imported() {
+    const OIL: usize = 6;
+    const CHEMICAL: usize = 7;
+    let mut rules = tree();
+    for key in common::REGION_KEYS {
+        rules.regions.get_mut(key).unwrap().remove("oil");
+    }
+    assert!(Simulation::new(&scenario("baseline"), &rules).is_err());
+    let history = play(
+        &scenario("baseline"),
+        &with_foreign(rules, markets()),
+        MONTHS,
+    );
+    let mut made = 0;
+    for m in 0..history.reports().len() {
+        check_month(&history, m);
+        let report = &history.reports()[m];
+        for region in Region::ALL {
+            let world = &history.worlds()[m + 1];
+            assert_eq!(world.facilities(region)[OIL].company.capacity, 0);
+            let plant = &report.facilities[region.index()][CHEMICAL];
+            let oil = &plant.materials[0];
+            assert_eq!(oil.abroad, oil.bought, "ay {} {}", m + 1, region.name());
+            made += plant.company.produced;
+        }
+    }
+    println!("kimyasal {made}");
+    assert!(made > 0);
 }

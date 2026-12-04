@@ -165,13 +165,22 @@ impl Simulation {
         // olmayan bölgenin talebi ticaretin alacağı (varışı en ucuz) üreticiye
         // yazılır ve fiyatlar yeniden kurulur. Bütün türler her yerdeyse ikisi de
         // sıfırdır, ikinci tur yapılmaz.
+        // Ülkede hiç olmayan malın dayanağı dış pazardaki en ucuz varıştır.
+        let foreign = foreign_setup(source, (&scenario, &society, &first), &types, &steps)?;
+        let landed = (types.all())
+            .map(|t| {
+                foreign
+                    .as_ref()
+                    .map_or(Ok(None), |f| f.start_landed(t.kind))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let start = |exports: &[Vec<u64>; Region::COUNT]| {
             settle_refs(
                 &scenario,
                 &society,
                 &first,
                 (&rules, &types),
-                (exports, &steps),
+                (exports, &steps, &landed),
             )
         };
         let first_exports = export_demands(&types, &first, None)?;
@@ -193,8 +202,6 @@ impl Simulation {
                 (&refs, &exports[i]),
             )
         })?;
-        let starting = (&scenario, &society, &first);
-        let foreign = foreign_setup(source, starting, (&types, &exports), &steps)?;
         let setups = started.each_ref().map(|(setup, ..)| setup.clone());
         let rules = started.each_ref().map(|(.., book)| book.clone());
         let locals = started.map(|(_, local, _)| local);
@@ -654,18 +661,23 @@ fn general_workers(society: &State, region: Region) -> (u64, u64) {
     (society.labor(region).employed_in(Job::General), guests)
 }
 
+/// Tür numarasıyla fiyatlar (olmayanı `None`).
+type Prices = [Option<u64>];
+
 /// Bölgelerin başlangıç fiyatları (bölge sırasıyla, tür numarasıyla).
 type StartPrices = [Vec<Option<u64>>; Region::COUNT];
 
 /// Ülke dayanağının turları: her bölgenin başlangıç fiyatları, onlardan ülke
 /// dayanağı; dayanak değişmeyene kadar (en çok tür sayısı kadar tur: her tur
-/// zincirde en az bir katman ilerler). Dönen: dayanak ve son turun fiyatları.
+/// zincirde en az bir katman ilerler). Ülkede hiç fiyatı olmayan malın dayanağı
+/// `landed`'dir (dış pazardaki en ucuz başlangıç varışı; yoksa `None`). Dönen:
+/// dayanak ve son turun fiyatları.
 fn settle_refs(
     scenario: &Scenario,
     society: &State,
     first: &StepReport,
     (rules, types): (&[Rulebook; Region::COUNT], &Types),
-    (exports, steps): (&[Vec<u64>; Region::COUNT], &[Option<u64>]),
+    (exports, steps, landed): (&[Vec<u64>; Region::COUNT], &[Option<u64>], &Prices),
 ) -> Result<(Vec<Option<u64>>, StartPrices), CompanyError> {
     let mut refs = vec![None; types.len()];
     for _ in 0..=types.len() {
@@ -681,7 +693,9 @@ fn settle_refs(
                 country,
             )
         })?;
-        let next = country_prices(&prices, steps)?;
+        let next: Vec<Option<u64>> = (country_prices(&prices, steps)?.into_iter().enumerate())
+            .map(|(k, price)| price.or_else(|| landed.get(k).copied().flatten()))
+            .collect();
         if next == refs {
             return Ok((refs, prices));
         }
@@ -715,15 +729,18 @@ fn quote_reports(quotes: &[Vec<Quote>]) -> Vec<QuoteReport> {
         .collect()
 }
 
-/// Dış ticaret: kurallar, malların dayanağı ve ülkedeki başlangıç kullanımı.
-/// Dayanak, her kaynağın her bölgede normal verimle (10.000) olduğu ağacın
-/// başlangıç fiyatlarının bölgeler arasındaki en ucuzudur (`foreign-trade-plan.md`
-/// §2.2): kaynağı kıt ülke ithal malı yanlışlıkla ucuz görmez, ülkede olmayan
-/// malın da dayanağı olur. Kullanım, bölgelerin başlangıç talebinin toplamıdır.
+/// Dış ticaret: kurallar, malların dayanağı ve ülkedeki başlangıç kullanımı,
+/// ikisi de her kaynağın her bölgede normal verimle (10.000) olduğu ağaçtan
+/// (`foreign-trade-plan.md` §2.2). Dayanak, başlangıç fiyatlarının bölgeler
+/// arasındaki en ucuzudur: kaynağı kıt ülke ithal malı yanlışlıkla ucuz görmez,
+/// ülkede olmayan malın da dayanağı olur. Kullanım, bölgelerin başlangıç
+/// talebinin toplamıdır (bu ağaçta her tür her yerdedir, bölgeler arası
+/// başlangıç talebi yoktur): derinlik kurallardan çıkar, gerçek ülkenin
+/// fiyatlarına bağlı değildir (o fiyatlar da dış varışa bağlıdır).
 fn foreign_setup(
     rules: &CompanyRules,
     (scenario, society, first): (&Scenario, &State, &StepReport),
-    (types, exports): (&Types, &[Vec<u64>; Region::COUNT]),
+    types: &Types,
     steps: &[Option<u64>],
 ) -> Result<Option<Foreign>, CompanyError> {
     if rules.foreign.as_ref().is_none_or(|f| f.markets.is_empty()) {
@@ -734,7 +751,7 @@ fn foreign_setup(
     let books = try_regions(|region| Rulebook::new(&normal, &normal_types, region))?;
     let none = export_demands(&normal_types, first, None)?;
     let pair = (&books, &normal_types);
-    let (_, prices) = settle_refs(scenario, society, first, pair, (&none, steps))?;
+    let (_, prices) = settle_refs(scenario, society, first, pair, (&none, steps, &[]))?;
     let refs = (0..types.len())
         .map(|k| {
             prices
@@ -745,7 +762,7 @@ fn foreign_setup(
         .collect();
     let mut usage = vec![0; types.len()];
     for region in Region::ALL {
-        let demands = start_demands(types, first, region, &exports[region.index()])?;
+        let demands = start_demands(&normal_types, first, region, &none[region.index()])?;
         for (total, demand) in usage.iter_mut().zip(demands) {
             *total = add(*total, demand)?;
         }

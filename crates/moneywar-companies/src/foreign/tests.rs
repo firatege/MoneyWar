@@ -262,6 +262,15 @@ fn a_quote_prices_each_gate_by_its_own_index() {
     assert!(foreign.quotes(Kind::FOOD, 7, &index).unwrap().is_empty());
 }
 
+/// Başlangıç varışı: en ucuz kapı, gümrük dahil, + bir adım taşıma.
+#[test]
+fn the_start_landing_is_the_cheapest_gate_with_tariff_and_a_step() {
+    let foreign = compiled(&with(|_| {}), 1_000, 5_000);
+    // 900 + 30 = 930; %10 gümrük 93; + 15.
+    assert_eq!(foreign.start_landed(Kind::RAW).unwrap(), Some(1_038));
+    assert_eq!(foreign.start_landed(Kind::FOOD).unwrap(), None);
+}
+
 #[test]
 fn an_empty_market_list_has_no_foreign_trade() {
     let rules = with(|j| j["markets"] = serde_json::json!([]));
