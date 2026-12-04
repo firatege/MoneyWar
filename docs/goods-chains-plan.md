@@ -2476,6 +2476,105 @@ ticaret sınırından değil. Bu doğrulanmadı; sıradaki iş o.
 **Kıtlık b (dokunulmadı).** Karadeniz üç sepet malı, yalnız `price_crisis` oyunlarında 80.
 ay: 5 bölge-ay (1. parçada 6: 80.–81. ay), en düşük %89,8 (önce %89,7).
 
+### 4.7 Ülke senaryosu: ağacın oynanır hâli (s12; uygulandı; commit edildi)
+
+Gönderilen oyun artık iki senaryodur: `scenarios/food.json` (gıda + tahıl; 100 izli oyunu
+dokunulmadı, 100/100 aynı) ve **`scenarios/country.json`** (20 türlük ağaç, bölgeye göre
+kaynaklar, beş dış pazar). Kullanıcı uyurken verilen kararlar aşağıda; hepsi veridir,
+değiştirilebilir.
+
+**Kaynak tablosu** (verim bps; boş = kaynak yok, tesis kapalı başlar). s7–s11'in "eksik"
+ağacından başlandı, coğrafyanın açık olduğu yerde düzeltildi:
+
+| Bölge | tahıl | meyve | kömür | demir | petrol | pamuk | orman |
+|---|---|---|---|---|---|---|---|
+| Marmara | 11.000 | — | — | — | — | — | 4.000 |
+| Ege | 9.000 | 14.000 | — | — | — | 15.000 | 4.000 |
+| Akdeniz | 9.000 | 13.000 | — | — | — | 15.000 | 18.000 |
+| İç Anadolu | 13.000 | — | — | 20.000 | — | — | — |
+| Karadeniz | 8.000 | 10.000 | 25.000 | — | — | — | 18.000 |
+| Doğu Anadolu | 8.000 | — | — | 20.000 | 3.000 | — | — |
+| Güneydoğu | 12.000 | — | — | — | 20.000 | 15.000 | — |
+
+"Eksik" ağaçtan farklar: kömür yalnız Karadeniz (Ege ve İç Anadolu'dan kalktı); petrol
+Marmara'dan kalktı, Doğu'ya az (%30) eklendi; meyve yalnız Akdeniz, Ege, Karadeniz; orman
+İç Anadolu'dan kalktı; tahılda Marmara 9.000 → 11.000, Ege 11.000 → 9.000, Akdeniz
+10.000 → 9.000, Doğu 9.000 → 8.000. Sayılar ağacın var olan değerlerinden seçildi; ölçüme
+göre ayarlanmadı. Mallar, tesisler, ortak kurallar ve firmalar `food.json` ile ağacın
+(`tests/common/tree.json`) aynısı; dış ticaret `tests/common/foreign.json` (planın
+varsayılan gümrüğü: ham %10, işlenmiş %25, çelik ve alet %30, ihracat 0).
+
+**Sayfa.** `nice -n 19 cargo run --release -j 6 -p moneywar-companies --bin company-report -- country`
+→ `target/companies/country.html` (iki bölüm: `together` 500 ay; `baseline` 500 ay, petrol
+satan pazarlarda 121. aydan sonra fiyat ×4). Argümansız ya da `food` ile eski sayfa
+(`report.html`) aynen yazılır; varsayılan gıda.
+
+**İz.** İkinci kayıtlı takım `worlds/trace-country.json`: 10 hazır senaryo × firmalı/firmasız
+× 500 ay (20 oyun) ve hızlı alt küme (10 senaryo, firmalı, 120 ay; `tests/trace.rs`).
+Geliştirme dünyaları eklenmedi (oyun sayısı az kalsın; 20 oyun 4,5 s). `company-trace check`
+iki takımı da denetler ("İz: 100/100", "Ülke izi: 20/20"); `record` yalnız gıdayı,
+`record-country` yalnız ülkeyi yazar; `dump` `country-firms` / `country-firm_less` kabul eder.
+
+**Güvenceler** (`tests/country.rs`, `baseline` ve `together`, 500 ay; sınırlar aynen):
+
+| Güvence | Sonuç |
+|---|---|
+| Gıda stoğu ≥ ihtiyacın %95'i (24. aydan sonra; `check_stock`'un sınırı) | tutar |
+| Fiyat maliyetin %102,5–115'i, ayda ≤ %2 (`check_prices`) | tutar |
+| Kadro dönüşü ≤ 20, dalgalar büyümez (`check_calm`) | tutar |
+| Kaynak tablosu: kaynağı olmayan bölgede tür kapalı başlar | tutar |
+| Durmuş tesis küçülmez (`check_never_stopped`) | **tutmuyor**: Doğu petrol kuyusu 50/50 oyunda 13.–16. ayda durur, 44.–55. ayda kapanır |
+| Toplum (`check_society`) | **tutmuyor**: `baseline` Doğu işsizliği 1.120 bps (şirketsiz 746; sınır +300); `together` Doğu nüfusu 5.135 / 5.473 (baş 6.000; değişim 1,25 katını aşıyor) |
+
+İki tutmayan güvence test olarak eklenmedi (gevşetilmedi, yok sayılmadı); not dosyanın
+başında. Kural kusuru bulunmadı:
+- Doğu kuyusu (%30 verim) Güneydoğu'nun (%200) yurt içi petrolüne ve ithalata yeniliyor;
+  ham petrol gümrüğü 0 / %5 / %10 / %25 / %50 iken 50 oyunda 50 / 50 / 50 / 45 / 50
+  kapanış: gümrük değil yurt içi rakip belirliyor. Dış petrol dört katına çıksa da yeniden
+  kurulmaz (Güneydoğu'dan varış daha ucuz; s12 kuralıyla doğru ret).
+- Doğu işsizliği kaynağı eksik ağaçta da (s11 düzeni, ülke senaryosu değil) 1.081: ağacın
+  Doğu'ya az iş vermesinden. Sebebi ölçülmedi.
+
+`check_books` iki tesisli gönderilen oyuna özgü (bölgede iki tesis, tek pazar varsayar);
+ülke senaryosunda kodun aylık hesap denetimleri (`books`) her ay çalışır.
+
+**Ölçüm** (50 oyun = 10 senaryo + 40 geliştirme dünyası, × 500 ay; oranlar 24. aydan
+sonra; program `target/backup/s12/exp`, çıktı `country.txt`):
+
+| | firmalı | firmasız |
+|---|---|---|
+| Hata | 0 | 0 |
+| Baştan kapalı tesis (kaynak yok + talep yok), oyun başına | 31 | 31 |
+| Duran / kapanan / yeniden kurulan | 50 / 50 / 0 (hepsi Doğu petrolü) | aynı |
+| Silinen tür (500. ayda hiçbir bölgede açık değil) | yok | yok |
+| Gıda stoğu ÷ ihtiyaç en düşük / medyan (bps) | **7.980** / 14.481 | 7.980 / 14.481 |
+| Karşılanmayan gıda (birim, 50 oyun) | 153.243 (7 oyun: `aging`, `growing`, dört `aging` ve bir `growing` dünyası) | 162.779 |
+| Isınma en düşük / medyan; <%95 bölge-ay | 12.421 / 14.497; 0 | 12.482 / 14.497; 0 |
+| Ev eşyası, giysi, mobilya: satış ÷ talep en düşük; <%95 bölge-ay | %89,8; 6'şar (Karadeniz, 80.–81. ay, `price_crisis`) | aynı |
+| En büyük firma payı en çok / ort. | %25,1 / %20,9 (kazanan 41/8/1/0/0) | — |
+| 500. ayda bağımsız seviye payı en az / medyan / en çok | %10,1 / %12,8 / %19,0 | %100 |
+| Son 120 ayda firma alım + kurdurma (toplam; oyun medyanı) | 23.234; 488 (sıfır olan oyun yok) | 0 |
+| Gümrük = 500. ay hazine (oyun başına) | 338.992 TL | 338.845 TL |
+| İthalat (sınırda) / ihracat, TL/yıl | 83.624 / 56.316 | 83.588 / 56.335 |
+| Net dışarı akan, TL/yıl (satış hasılatının %'si) | 27.308 (%0,09) | 27.253 (%0,09) |
+
+Pazar ve mal başına (birim/oyun, firmalı; firmasız ±%1): Asya petrol satar 646.487, Rusya
+petrol 564.316, Afrika petrol 201.277, Afrika demir 124.051, Amerika tahıl 1.354; Rusya meyve
+alır 228.884, Avrupa meyve 216.402, Asya tahıl 124.597, Asya kumaş 66.187, Asya meyve 24.660,
+Afrika alet 6.023, Rusya kumaş 3.666, Avrupa kumaş 3.001, Rusya pamuk 2.828; kalanlar
+(işlenmiş mal ithalatı, Amerika) 500'ün altında. Tomruk ithalatı ve kereste ihracatı 0.
+Taşınan pay: kömür %86,9, demir %64,5, meyve %57,1, petrol %57,5, pamuk %51,8, tomruk %36,7.
+
+**Gıda açığı (yeni; ağaçta ve eksik ağaçta yok).** `growing` 336.–342. ay (dört bölge),
+`aging` 214.–219. ay (diğer beş oyun ölçülmedi): gıda stoğu %79,8'e iniyor. Tek oyunda izlendi (`growing`,
+Marmara): meyve ithal (Marmara'da meyve yok); 332.–333. ayda istenen 5.129 meyvenin 3.250'si
+geliyor, 334. ayda gıda tesisi `InputLimited` olup işlerini 505'ten 339'a indiriyor ve
+işçileri çıkarıyor; meyve 335. ayda dönüyor, işler açılıyor (531 → 572) ama kadro ayda ~10–15
+kişi artıyor, 343. aya kadar talebin altında üretiyor. Yani tek aylık girdi kesintisi s10'daki
+"girdinin yettiği kadar çalışma" kuralıyla dokuz aylık gıda açığına dönüşüyor. Kural
+kullanıcının onayladığı kural olduğu ve meyve kesintisinin sebebi ölçülmediği için
+dokunulmadı; güvence testleri (`baseline`, `together`) bu senaryolarda tutuyor.
+
 ---
 
 ## 5. Kabul ölçütleri (şimdi yazıldı; geçsin diye sayı ayarlanmaz)

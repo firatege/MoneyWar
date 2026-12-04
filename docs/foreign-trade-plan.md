@@ -969,3 +969,89 @@ hacmi ve kapanan tesis gümrükle monoton azalıyor.
 - Kapanan yerli tesisin sonradan geri gelip gelmediği (yeniden kuruluş) ayrıca izlenmedi;
   kapanış sayısı 500. ay durumudur, yeniden açılan 0.
 - §6.3'ün "ihracat yön dönüşü ≤ 20" ve "firma kasası 380 → 500" ölçütleri ölçülmedi.
+
+## 12. İthalata yenilen tesis ve ülke senaryosu (2026-12-04, s12)
+
+Kullanıcı uyurken yapıldı; kararlar Victoria 3'e en yakın seçenekle verildi. Program ve
+çıktılar `target/backup/s12/` (`exp/`, `mut/`).
+
+### 12.1 Ölçüm: ithalatın kapattığı kuyu geri geliyor muydu?
+
+§11.4'ün 1. riski. Hareketli dış fiyatla (petrol satan üç pazarda — Asya, Afrika, Rusya —
+120. aydan sonuna şok; şok pazarın bütün mallarına uygulanır) 50 oyun × 500 ay, firmalı:
+
+| Düzen | Kapanan kuyu | Yeniden kurulan (eski kod) | Ülke kısa kaldı mı? |
+|---|---|---|---|
+| ağaç+f, şoksuz | Ege 20, İç Anadolu 20 (50.–55. ay) | 0 | hayır |
+| ağaç+f, ×2 ve ×3 şok | aynı | 0 | hayır: Marmara ve Güneydoğu kuyuları büyüyor, ithalat ~0, kimya eksiği ayda ~5 birim |
+| petrol yalnız Ege'de (%30), ×4 şok | Ege 40/50 oyunda (53.–55. ay) | **0** | **evet**: şoktan sonra ithalat 0, yerli 1.600–3.700/ay, kimya tesislerinin siparişi 30.000'den 22.000'e düşüyor |
+
+Ağaçta kapanan kuyuların geri gelmemesi doğru: yurt içinde ucuz kuyu var (Marmara 158,
+Güneydoğu 146 kuruş; kapanan Ege kuyusunun yeni fiyatı ~380). Ama tek kuyulu düzende kural
+kurması gereken yerde kurmuyordu.
+
+**Sebep** (tek oyunda `found::prospect` izlendi): ilk adımın fiyatı 380, kâr pozitif
+(ayda 20.700), açık talep 4.818 birim; ret sebebi **yeni fiyat > kapalı tesisin donmuş fiyatı
+(373)**. Donmuş fiyat kapanırken kalır ve bir daha değişmez; dış fiyat ne kadar yükselirse
+yükselsin sınır oydu. Ayrıca karşılaştırmadaki "dışarıdan en ucuz varış" yalnız yurt içi
+bölgeleri sayıyordu; yurt dışı varış (gümrüklü) hiç yoktu.
+
+### 12.2 Düzeltme (commit `1bb0eff`)
+
+- Kuruluşun fiyat sınırı: malın bölgeye **en ucuz varış fiyatı** = başka bölgelerin açık
+  üreticisinin fiyatı + taşıma ile yurt dışı varışın (pazar fiyatı + dış taşıma + gümrük +
+  iç taşıma; marjsız; bu ayın tekliflerinden, `trade::abroad::landed`) küçüğü. Alıcılar
+  bugün bunu öder; yeni fiyat bunu aşarsa ucuz alımı sürdürürler. Mal **hiçbir yerden
+  gelmiyorsa** sınır yine donmuş fiyattır (talep o fiyatla ölçüldü; değişmedi).
+- Kapalı tesisin girdisi de yurt dışından gelebilir sayılır (yalnız yurt dışından gelen
+  girdiyle kurulamıyordu).
+- Bağımsız denetim (`found::check` → `rebuilt`) aynı sınırla yeniden yazıldı.
+- Kurtarma ya da destek yok; sayı ayarlanmadı.
+
+Sonuç (aynı 50 oyun): petrol yalnız Ege'de, ×4 şok → 40/40 kapanan kuyu 125. ayda yeniden
+kuruluyor (bekleme 6 ay; firmalar teklif etmiyor, bağımsızlar kuruyor), 500. aya kadar açık;
+ucuz ithalat varken (53.–120. ay) hiçbiri kurulmuyor. Bu uç dünyanın geri kalanı sağlıklı
+değil (düzeltmeden sonra ölçüldü, petrolden bağımsız sayılmadı): 50 oyunda 1.631 kapanış,
+285 yeniden kuruluş (230'u yine kapanıyor), 500. ayda demir 20, patlayıcı 20, çelik 15
+oyunda hiçbir bölgede açık değil. Sebebi incelenmedi; ülke senaryosunda bu olmuyor. Ağaç+f'de Ege ve İç Anadolu kuyuları
+yine kurulmuyor (doğru ret). Gıda izi 100/100 aynı (gönderilen oyunda kapanan tesis yok).
+
+Testler: `tests/foreign.rs::a_well_closed_by_imports_is_refounded_when_imports_get_dear`
+(önce kırmızı: hiç kurulmuyordu), `found::tests::a_dear_import_lets_a_price_above_the_frozen_one_found`
+(önce kırmızı), `found::tests::a_closed_plant_sees_foreign_arrivals_for_its_good_and_inputs`,
+`trade::abroad::tests::the_landed_price_is_the_cheapest_selling_market_with_tariff_and_freight`.
+Bozmalar (yedisi de yakalandı, dosyalar bayt bayt geri döndü; `mut/taskA.txt`): eski kural,
+yurt dışı varış yok, girdide yurt dışı yok, gelmeyen malda sınır yok, denetim eski kuralla,
+varışın en pahalısı, marjlı varış.
+
+### 12.3 Açık kalan: yeniden kurulan tesis büyümüyor, ülke kısa kalıyor
+
+Tek kuyulu düzende yeniden kurulan Ege kuyusu 500. aya kadar **bir seviyede** (17 iş yeri,
+ayda ~630–675 birim) kalıyor; Ege'nin talebi ~5.400–6.300, ülkeninki ~24.000. Kuyu kârlı
+(ayda ~19.400), büyümek istiyor (`wanted` = 17 iş yeri), ama:
+- kendi kasasıyla büyüyemiyor: adım bedeli 17 × iş yeri değeri (~970.000) kasadan yedek
+  düşünce kalanı aşıyor; kâr payı kasayı biriktirmiyor (500. ayda ~600.000);
+- firma kurdurmuyor: firmanın kazancı (`stake::gain`) bugünkü kârın payıdır, yeni
+  kapasitenin satacağı ek mal sayılmıyor; bağımsızların tek seviyesine bir seviye ekleyen
+  firma kârın yarısını alır (~9.700/ay) → geri ödeme ~100 + 6 ay > 96.
+Victoria 3'te kârlı ve talebi karşılanmayan bina yatırım havuzundan hızla büyür. Büyüme
+kazancının hesabı firma kuralıdır (D1, onaylı); kullanıcı kararı. Değiştirilmedi.
+
+### 12.4 Ülke senaryosunda dış ticaret
+
+`goods-chains-plan.md` §4.7: kaynak tablosu, güvenceler ve 50 oyunluk ölçüm (pazar ve mal
+başına hacim, hazine, net akış). Kısaca: gümrük = hazine oyun başına ~339.000 TL; ithalat
+83.600, ihracat 56.300 TL/yıl; net dışarı akış satış hasılatının %0,09'u; ithalatın
+neredeyse hepsi ham petrol (Asya, Rusya, Afrika) ve Afrika demiri, ihracat meyve (Rusya,
+Avrupa), tahıl ve kumaş (Asya). Doğu'nun petrol kuyusu 50/50 oyunda kapanıyor; sebebi
+Güneydoğu'nun yurt içi petrolü (ham petrol gümrüğü 0 → %50 taramasında 50/50/50/45/50
+kapanış): gümrük bu kuyunun kaderini belirlemiyor. Gümrük devletin kaldıracı, sonra
+tasarlanacak; "geçen" bir oran aranmadı.
+
+### 12.5 Doğrulanmayanlar
+
+- Şoklu ölçümde şok pazarın bütün mallarına uygulandı (mal başına şok şemada yok).
+- Firmasız kurallarla Görev A'nın şok ölçümü yapılmadı (ülke senaryosu ölçümü firmasız da yapıldı).
+- Yeniden kurulan kuyunun "açık kalması" tek kuyulu düzende ölçüldü; ağaçta ve ülkede
+  yeniden kuruluş hiç tetiklenmedi.
+- Gıda açığının (ülke, `growing`/`aging`) meyve kesintisinin sebebi ölçülmedi.
