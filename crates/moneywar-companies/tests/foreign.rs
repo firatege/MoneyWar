@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use common::{play, scenario};
 use moneywar_companies::{
-    CompanyRules, Direction, ForeignRules, History, Simulation, trace::trace_game,
+    CompanyRules, Direction, ForeignRules, History, Simulation, TradeReason, trace::trace_game,
 };
 use moneywar_society::Region;
 
@@ -238,4 +238,120 @@ fn a_good_missing_in_the_whole_country_is_imported() {
     }
     println!("kimyasal {made}");
     assert!(made > 0);
+}
+
+/// İhracat yalnız artan maldan: bir malı ihraç eden bölgede o malı kullanan
+/// tesisler o ay onu başka yerden almaz ve kıtlık çekmez (beş pazarlı ağaç,
+/// eksik kaynaklı ağaç). Pazarların isteği üreticinin talebine girer.
+#[test]
+fn exports_leave_no_shortage_at_home() {
+    let mut absent = tree();
+    for (resource, regions) in [("oil", &[1, 2, 3, 4, 5][..]), ("timber", &[5, 6][..])] {
+        for r in regions {
+            absent
+                .regions
+                .get_mut(common::REGION_KEYS[*r])
+                .unwrap()
+                .remove(resource);
+        }
+    }
+    for rules in [tree(), absent] {
+        let history = play(
+            &scenario("baseline"),
+            &with_foreign(rules, markets()),
+            MONTHS,
+        );
+        let mut exported = 0;
+        for report in history.reports() {
+            let foreign = report.foreign.as_ref().unwrap();
+            for route in foreign
+                .routes
+                .iter()
+                .filter(|r| r.direction == Direction::Export)
+            {
+                exported += route.units;
+                let i = route.region.index();
+                let wanted = report.regions[i].abroad_wanted[route.good.index()];
+                assert!(wanted >= route.units);
+                let seller = &report.facilities[i][route.good.index()].company;
+                assert!(seller.demand >= wanted, "isteği talebe girer");
+                for f in &report.facilities[i] {
+                    for (m, input) in f.materials.iter().zip(INPUTS[f.kind.index()]) {
+                        if *input == route.good.index() {
+                            assert_eq!((m.imported, m.abroad), (0, 0));
+                            assert_ne!(m.reason, TradeReason::Shortage);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(exported > 0);
+    }
+}
+
+/// Türün girdileri, mal numarasıyla (`common/tree.json` sırası).
+const INPUTS: [&[usize]; 20] = [
+    &[1, 2],
+    &[8, 12],
+    &[8, 12],
+    &[4],
+    &[9],
+    &[9],
+    &[],
+    &[6],
+    &[7],
+    &[7],
+    &[7],
+    &[5, 4],
+    &[11],
+    &[11, 10],
+    &[8, 12],
+    &[14],
+    &[15],
+    &[],
+    &[17],
+    &[18, 11],
+];
+
+/// Kapıdaki fiyat kapı bölgesinin sepet endeksiyle yürür: Karadeniz'deki
+/// pahalılıkta (`price_crisis`, 61–72. ay) aynı teklifin Karadeniz kapısı Marmara
+/// kapısından, iki bölgenin sepet endekslerinin oranı kadar pahalıdır (senaryodan
+/// bağımsız hesap; tamsayı için %1 pay). Toparlanma ayları (73–78) oranda
+/// sayılmaz: senaryonun sepeti orada tam liraya yuvarlanmış ara değerdir, oyun
+/// kuruşla yürütür (76. ayda 48/40 = 1,200, oyunda 586/483 = 1,213).
+#[test]
+fn a_gate_price_follows_its_own_region_s_basket() {
+    let s = scenario("price_crisis");
+    let history = play(&s, &with_foreign(tree(), markets()), 80);
+    let basket =
+        |m: u32, region: Region| u128::from(s.input(m).regions[region.index()].economy.basket);
+    let index = |m: u32, region: Region| (basket(m, region), basket(1, region));
+    let mut checked = 0;
+    for (at, report) in history.reports().iter().enumerate() {
+        let m = u32::try_from(at + 1).unwrap();
+        for q in &report.foreign.as_ref().unwrap().quotes {
+            let gate = |r: Region| {
+                q.gates
+                    .iter()
+                    .find(|g| g.gateway == r.index())
+                    .map(|g| u128::from(g.price))
+            };
+            let (Some(sea), Some(home)) = (gate(Region::Karadeniz), gate(Region::Marmara)) else {
+                continue;
+            };
+            let ((kn, ks), (mn, ms)) = (index(m, Region::Karadeniz), index(m, Region::Marmara));
+            // sea / home ≈ (kn / ks) / (mn / ms)
+            let (left, right) = (sea * ks * mn, home * kn * ms);
+            let recovering = (73..=78).contains(&m);
+            assert!(
+                recovering || left.abs_diff(right) * 100 <= right,
+                "ay {m}: {sea} / {home}"
+            );
+            if (61..=72).contains(&m) {
+                assert!(sea * 10 >= home * 13, "ay {m}: pahalılık kapıya yansır");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0);
 }
