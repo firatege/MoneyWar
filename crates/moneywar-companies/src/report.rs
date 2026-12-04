@@ -80,6 +80,8 @@ pub struct CompanyReport {
 /// Bir tesisin bir girdisinin bir ayı.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MaterialsReport {
+    /// Girdinin malı: onu üreten türün numarası.
+    pub good: Kind,
     pub opening: u64,
     pub used: u64,
     /// Yalnız girdiler yetmediği için yapılamayan çıktı; yalnız üretimi

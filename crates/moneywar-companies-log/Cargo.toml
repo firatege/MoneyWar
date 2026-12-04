@@ -1,0 +1,23 @@
+[package]
+name = "moneywar-companies-log"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Şirket oyununun olay kaydı: SQLite yazıcı, okuyucu ve company-log ikilisi"
+
+[lints]
+workspace = true
+
+# Simülasyon crate'i veritabanından habersiz kalır; yazıcı burada.
+[dependencies]
+moneywar-companies = { path = "../moneywar-companies" }
+moneywar-society = { path = "../moneywar-society" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+thiserror.workspace = true
+anyhow.workspace = true
+
+[[bin]]
+name = "company-log"
+path = "src/bin/company_log.rs"

@@ -7,7 +7,7 @@
 //! madde hesabıyla aynı sayıyı, aynı yuvarlamayla verir.
 
 use crate::{
-    CompanyError, Materials, MaterialsReport,
+    CompanyError, Kind, Materials, MaterialsReport,
     kinds::Input,
     kinds::TypeRules,
     market::{self, Order},
@@ -156,8 +156,13 @@ pub(crate) fn restock(
             deal.abroad.units,
         )?;
         let closing = restocked(opening, bin.left, bought, spent)?;
-        done.reports
-            .push(describe(opening, bin, deal, &closing, *value)?);
+        done.reports.push(describe(
+            input.good,
+            opening,
+            (bin, deal),
+            &closing,
+            *value,
+        )?);
         done.paid = add(done.paid, spent)?;
         done.input_cost = add(done.input_cost, input.scale(closing.cost)?)?;
         done.changes.push((opening.stock, closing.stock, *value));
@@ -183,13 +188,14 @@ fn restocked(
 }
 
 fn describe(
+    good: Kind,
     opening: &Materials,
-    bin: &Bin,
-    deal: &Deal,
+    (bin, deal): (&Bin, &Deal),
     closing: &Materials,
     value: u64,
 ) -> Result<MaterialsReport, CompanyError> {
     Ok(MaterialsReport {
+        good,
         opening: opening.stock,
         used: bin.used,
         missing: bin.missing,

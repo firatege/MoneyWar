@@ -11,6 +11,7 @@ members = [
     "crates/moneywar-web",
     "crates/moneywar-society",
     "crates/moneywar-companies",
+    "crates/moneywar-companies-log",
 ]
 
 [workspace.package]
