@@ -7,6 +7,7 @@
 
 pub mod archive;
 pub mod balance;
+pub mod companies;
 pub mod debuglog;
 pub mod detail;
 pub mod driver;

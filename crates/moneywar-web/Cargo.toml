@@ -15,9 +15,12 @@ path = "src/main.rs"
 moneywar-domain = { workspace = true }
 moneywar-engine = { workspace = true }
 moneywar-npc = { workspace = true }
+# Şirket oyununun kaydı: arka planda kaydeder, /api/companies/* okur.
+moneywar-companies-log = { path = "../moneywar-companies-log" }
 
 serde = { workspace = true }
 serde_json = { workspace = true }
+anyhow = { workspace = true }
 tokio = { workspace = true }
 rand = { workspace = true }
 rand_chacha = { workspace = true }

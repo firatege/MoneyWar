@@ -18,6 +18,7 @@ use tokio::sync::{RwLock, broadcast};
 
 use moneywar_domain::{FactoryId, PlayerId};
 use moneywar_web::archive::SeasonArchive;
+use moneywar_web::companies::{self, CompanyLog};
 use moneywar_web::debuglog::{LogSink, format_tick_block};
 use moneywar_web::driver::SimDriver;
 use moneywar_web::{DEFAULT_SEED, DIFFICULTY, SEASON_TICKS, TICK_SECONDS, dto};
@@ -129,6 +130,20 @@ async fn main() -> std::io::Result<()> {
 
     spawn_tick_loop(driver.clone(), tx.clone(), log.clone(), archive);
 
+    // Şirket oyununun kaydı: COMPANY_LOG_DB > kalıcı disk > kapalı. Kayıt
+    // arka planda, kendi iş parçacığında; açılışı bekletmez.
+    let company_log = web::Data::new(CompanyLog::new(companies::db_path_from_env()));
+    if let Some(db) = company_log.db() {
+        tracing::info!(db = %db.display(), "şirket oyunu kaydı açık");
+        companies::spawn_recorder(
+            db.to_path_buf(),
+            moneywar_companies_log::live::LivePlan::default(),
+            company_log.status_handle(),
+        );
+    } else {
+        tracing::info!("şirket oyunu kaydı kapalı (COMPANY_LOG_DB yok, kalıcı disk yok)");
+    }
+
     let app_state = web::Data::new(AppState { driver, tx, log });
 
     // Frontend dist dizini: STATIC_DIR env > /app/web/dist (Docker) > web/dist (dev)
@@ -152,6 +167,8 @@ async fn main() -> std::io::Result<()> {
         let mut app = App::new()
             .wrap(security_headers())
             .app_data(app_state.clone())
+            .app_data(company_log.clone())
+            .configure(companies::configure)
             .route("/api/snapshot", web::get().to(get_snapshot))
             .route("/api/series", web::get().to(get_series))
             .route("/api/log", web::get().to(get_log))

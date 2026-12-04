@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Şirket oyunu: oyun kaydı</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:light dark;--paper:#f6f4ee;--surface:#fff;--ink:#191919;--muted:#5f5d57;--rule:#dcd8cc;--a:#257de0;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--paper:#111213;--surface:#191919;--ink:#efefef;--muted:#a9a7a0;--rule:#35342f;--a:#338ced;--bad:#f2b8b5}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.55 system-ui,sans-serif}
+nav,header,main{max-width:78rem;margin:0 auto;padding:1rem clamp(1rem,4vw,3rem)}
+nav{padding-bottom:0}
+a{color:var(--a)}
+header{padding-top:clamp(1.5rem,5vw,3rem)}
+h1,h2{font-family:Georgia,"Times New Roman",serif;font-weight:600;line-height:1.15;margin:0}
+h1{font-size:clamp(2.1rem,1.4rem + 3.5vw,4rem);letter-spacing:-.02em}
+h2{font-size:clamp(1.4rem,1.2rem + 1.2vw,2rem)}
+p{max-width:68ch}
+.muted{color:var(--muted)}
+.error{color:var(--bad)}
+section{border-top:1px solid var(--rule);padding:1.75rem 0}
+form{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr));gap:.9rem 1.1rem;margin:1rem 0 0}
+label{display:flex;flex-direction:column;gap:.25rem;font-size:.9rem;color:var(--muted)}
+select,input,button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:2px;padding:.45rem .55rem;min-width:0}
+.months{display:flex;gap:.5rem}
+.months input{width:100%}
+.actions{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end}
+button{cursor:pointer;border-color:var(--ink);font-weight:600}
+button.primary{background:var(--ink);color:var(--paper)}
+button:hover:not(:disabled){border-color:var(--a)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+.status{border-left:3px solid var(--ink);padding:.15rem 0 .15rem .75rem;margin:1rem 0 0}
+.pager{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.75rem 0}
+.scroll{overflow-x:auto;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:56rem;font-variant-numeric:tabular-nums;font-size:.92rem}
+caption{text-align:left;color:var(--muted);padding:.5rem;caption-side:top}
+th,td{text-align:right;padding:.4rem .55rem;border-bottom:1px solid var(--rule);white-space:nowrap}
+th{position:sticky;top:0;background:var(--surface);font-weight:600}
+th.t,td.t{text-align:left}
+tbody tr:hover{background:color-mix(in srgb,var(--a) 8%,transparent)}
+</style>
+<script src="/sirketler/kayit.js" defer></script>
+</head>
+<body>
+<nav class="muted"><a href="/">Canlı oyun</a> · <a href="/sirketler/">Ülke senaryosu</a> · <a href="/sirketler/gida.html">Gıda senaryosu</a> · <a href="/sirketler/kayit.html" aria-current="page">Oyun kaydı</a></nav>
+<header>
+<h1>Oyun kaydı</h1>
+<p class="muted">Ülke senaryosunun oyunları baştan sona oynatılıp her hamlesi kaydedilir: tesislerin işe alımı, maaşı, fiyatı, büyümesi; firmaların alımları; bölgeler arası ve dış ticaret. Kayıt sunucuda, sürüm başına bir kez yapılır. Para değerleri kuruştur.</p>
+<p class="status" id="status" role="status" aria-live="polite">Yükleniyor…</p>
+</header>
+<main>
+<section aria-labelledby="filters-heading">
+<h2 id="filters-heading">Süzgeç</h2>
+<form id="filters">
+<label>Oyun<select id="game" name="game"></select></label>
+<label>Olay türü<select id="kind" name="kind"><option value="">Hepsi</option></select></label>
+<label>Bölge<select id="region" name="region"><option value="">Hepsi</option></select></label>
+<label>Yapan<select id="actor" name="actor"><option value="">Hepsi</option></select></label>
+<label>Tesis türü<select id="type" name="type"><option value="">Hepsi</option></select></label>
+<label>Ay aralığı<span class="months"><input id="from" name="from" type="number" min="0" inputmode="numeric" placeholder="ilk" aria-label="ilk ay"><input id="to" name="to" type="number" min="0" inputmode="numeric" placeholder="son" aria-label="son ay"></span></label>
+<div class="actions"><button class="primary" type="submit">Göster</button><button type="reset" id="clear">Temizle</button></div>
+</form>
+</section>
+<section aria-labelledby="events-heading">
+<h2 id="events-heading">Olaylar</h2>
+<div class="pager"><button type="button" id="prev">← Önceki</button><button type="button" id="next">Sonraki →</button><span class="muted" id="range"></span></div>
+<div class="scroll" tabindex="0" role="region" aria-labelledby="events-heading">
+<table>
+<thead><tr><th>ay</th><th>sıra</th><th class="t">tür</th><th class="t">yapan</th><th class="t">bölge</th><th class="t">diğer uç</th><th class="t">tesis</th><th class="t">mal</th><th class="t">neden</th><th>tutar</th><th>birim</th><th>fiyat</th><th>ek</th><th>önce</th><th>sonra</th></tr></thead>
+<tbody id="events"></tbody>
+</table>
+</div>
+</section>
+<section aria-labelledby="facility-heading">
+<h2 id="facility-heading">Tesis geçmişi</h2>
+<p class="muted" id="facility-note">Bir bölge ve tesis türü seçip "Göster"e bas: o tesisin her ayı (seviye, kadro, maaş, fiyat, stok, üretim, satış, kâr, kasa ve kararlar).</p>
+<div class="scroll" tabindex="0" role="region" aria-labelledby="facility-heading">
+<table>
+<thead><tr><th>ay</th><th>seviye</th><th>bağımsız</th><th>yer</th><th>iş</th><th>işçi</th><th>maaş</th><th>prim</th><th>fiyat</th><th>stok</th><th>üretim</th><th>satış</th><th>gelir</th><th>kâr</th><th>pay</th><th>kasa</th><th class="t">kadro kararı</th><th class="t">maaş kararı</th></tr></thead>
+<tbody id="facility"></tbody>
+</table>
+</div>
+</section>
+</main>
+</body>
+</html>

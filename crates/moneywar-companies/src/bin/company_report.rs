@@ -78,7 +78,7 @@ fn generate_country(dir: &Path) -> Result<(), Box<dyn Error>> {
 
 /// Sayfanın kütüphanedeki ortak başlığı; sitede sayfa başına değişir.
 const PAGE_TITLE: &str = "<title>Gıda ve ham madde şirketleri</title>";
-const SITE_NAV: &str = r#"<nav class="muted"><a href="/">Canlı oyun</a> · <a href="/sirketler/">Ülke senaryosu</a> · <a href="/sirketler/gida.html">Gıda senaryosu</a></nav>"#;
+const SITE_NAV: &str = r#"<nav class="muted"><a href="/">Canlı oyun</a> · <a href="/sirketler/">Ülke senaryosu</a> · <a href="/sirketler/gida.html">Gıda senaryosu</a> · <a href="/sirketler/kayit.html">Oyun kaydı</a></nav>"#;
 
 /// Sitenin iki sayfası (`/sirketler/`): ülke `index.html`, gıda `gida.html`.
 fn generate_site(dir: &Path) -> Result<(), Box<dyn Error>> {
@@ -279,6 +279,7 @@ mod tests {
         let page = site_page(&html, "Şirket oyunu: ülke senaryosu").unwrap();
         assert!(page.contains("<title>Şirket oyunu: ülke senaryosu</title>"));
         assert!(page.contains("<body>\n<nav") && page.contains("/sirketler/gida.html"));
+        assert!(page.contains("/sirketler/kayit.html"));
         assert!(!page.contains("<script"));
         assert!(site_page("<html></html>", "x").is_err());
     }
