@@ -149,7 +149,12 @@ pub(crate) fn restock(
     let each = (inputs.iter().zip(materials)).zip(bins.iter().zip(deals).zip(values));
     for ((input, opening), ((bin, deal), value)) in each {
         let spent = add(add(deal.local.paid, deal.imported.paid)?, deal.freight)?;
-        let bought = add(deal.local.units, deal.imported.units)?;
+        let abroad = add(add(deal.abroad.paid, deal.abroad_freight)?, deal.tariff)?;
+        let spent = add(spent, abroad)?;
+        let bought = add(
+            add(deal.local.units, deal.imported.units)?,
+            deal.abroad.units,
+        )?;
         let closing = restocked(opening, bin.left, bought, spent)?;
         done.reports
             .push(describe(opening, bin, deal, &closing, *value)?);
@@ -189,11 +194,19 @@ fn describe(
         used: bin.used,
         missing: bin.missing,
         ordered: bin.order.units,
-        bought: add(deal.local.units, deal.imported.units)?,
+        bought: add(
+            add(deal.local.units, deal.imported.units)?,
+            deal.abroad.units,
+        )?,
         imported: deal.imported.units,
         cheap: deal.cheap,
         import_cost: deal.imported.paid,
         freight: deal.freight,
+        abroad: deal.abroad.units,
+        abroad_cheap: deal.abroad_cheap,
+        abroad_cost: deal.abroad.paid,
+        abroad_freight: deal.abroad_freight,
+        tariff: deal.tariff,
         reason: deal.reason,
         closing: closing.stock,
         scrapped: 0,

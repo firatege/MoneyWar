@@ -1,17 +1,19 @@
 //! Toplumu ve şirketleri birlikte ilerletir: 1 adım = 1 ay.
 
 use moneywar_society::{
-    History as SocietyHistory, Job, MAX_STEPS, Region, Scenario, SocietyError, State, StepReport,
-    run, step,
+    History as SocietyHistory, Job, MAX_STEPS, MonthInput, Region, Scenario, SocietyError, State,
+    StepReport, run, step,
 };
 use serde::Serialize;
 
 use crate::{
-    Build, CompanyError, CompanyRules, Firm, FirmReport, FirmRules, History, Kind, MonthReport,
-    Plant, Purchase, Route, TradeRules, books,
+    Build, CompanyError, CompanyRules, Direction, Firm, FirmReport, FirmRules, ForeignReport,
+    ForeignRoute, GateReport, History, Kind, MonthReport, Plant, Purchase, QuoteReport,
+    ResourceRules, Route, TradeRules, books,
     choose::{self, Decided, Site},
     company::Local,
     firm::{self, Owners, Reports},
+    foreign::{Foreign, Offer, Quote, Side},
     found, growth,
     holdings::Holdings,
     kinds::Types,
@@ -19,9 +21,10 @@ use crate::{
     month::{self, Closing, Midmonth, Office, Opening},
     purchase::{self, Book, Books},
     report::Ties,
+    rules::REGION_KEYS,
     setup::{
-        Rulebook, Setup, connect, country_prices, export_demands, in_kurus, start_local,
-        start_prices,
+        Rulebook, Setup, connect, country_prices, export_demands, in_kurus, start_demands,
+        start_local, start_prices,
     },
     staff::Workers,
     trade::{self, Freights},
@@ -38,6 +41,14 @@ pub struct World {
     /// Bölge başına, tesis sırasıyla (gıda tesisleri, sonra ham madde tesisi)
     /// sahiplik defteri.
     pub(crate) owners: Owners,
+    /// Devletin hazinesi: yalnız gümrükle birikir (dış ticaret yoksa sıfır).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub(crate) treasury: u64,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde bu imzayı ister")]
+const fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 impl World {
@@ -75,6 +86,11 @@ impl World {
     pub fn pay_balance(&self, region: Region) -> i64 {
         self.locals[region.index()].pay_balance
     }
+
+    /// Devletin hazinesi (kuruş): birikmiş gümrük.
+    pub fn treasury(&self) -> u64 {
+        self.treasury
+    }
 }
 
 /// Firma hesabından sonra: bölgeler, firmalar, kayıtları ve tesis sahipleri.
@@ -84,8 +100,12 @@ type Settled = ([Local; Region::COUNT], Vec<Firm>, Vec<FirmReport>, Owners);
 /// (büyüme kurdurmaları ve kapalı tesis kuruluşları ayrı).
 type Dealt = (Settled, Vec<Purchase>, (Vec<Build>, Vec<Build>), Ties);
 
-/// Ay sonundaki bölgeler, kayıtları ve aralarındaki gönderiler.
-type Closed = ([Local; Region::COUNT], [Closing; Region::COUNT], Vec<Route>);
+/// Ay sonundaki bölgeler, kayıtları, aralarındaki ve dış gönderiler.
+type Closed = (
+    [Local; Region::COUNT],
+    [Closing; Region::COUNT],
+    (Vec<Route>, Vec<ForeignRoute>),
+);
 
 /// Kuralları ve senaryosu doğrulanmış simülasyon.
 #[derive(Debug, Clone)]
@@ -101,6 +121,8 @@ pub struct Simulation {
     /// ve ticaret kapalıyken hiçbir yol yoktur.
     freights: Vec<Freights>,
     setups: [Setup; Region::COUNT],
+    /// Dış ticaret; kural ya da pazar yoksa `None`.
+    foreign: Option<Foreign>,
     start: World,
 }
 
@@ -108,6 +130,7 @@ impl Simulation {
     /// Kuralları ve senaryoyu doğrular, ilk şirketleri kurar.
     pub fn new(scenario: &Scenario, rules: &CompanyRules) -> Result<Self, CompanyError> {
         rules.validate()?;
+        let source = rules;
         let trade = rules.trade.clone();
         let firm_rules = rules.firms.clone();
         let firms = firm_rules.as_ref().map_or_else(Vec::new, |firms| {
@@ -170,6 +193,8 @@ impl Simulation {
                 (&refs, &exports[i]),
             )
         })?;
+        let starting = (&scenario, &society, &first);
+        let foreign = foreign_setup(source, starting, (&types, &exports), &steps)?;
         let setups = started.each_ref().map(|(setup, ..)| setup.clone());
         let rules = started.each_ref().map(|(.., book)| book.clone());
         let locals = started.map(|(_, local, _)| local);
@@ -185,11 +210,13 @@ impl Simulation {
             firms: firm_rules,
             freights,
             setups,
+            foreign,
             start: World {
                 society,
                 locals,
                 firms,
                 owners,
+                treasury: 0,
             },
         })
     }
@@ -249,16 +276,18 @@ impl Simulation {
                 .map(|t| cost(t.kind))
                 .collect::<Result<Vec<_>, _>>()
         })?;
+        let quotes = self.quotes(month, &input)?;
         let input = connect(&input, &openings)?;
         let (society, report) = step(&world.society, &input)?;
-
         let workers = try_regions(|region| count_workers(world, &society, &report, region))?;
         let middles = try_regions(|region| {
             let i = region.index();
             let office = self.office(region, month);
             office.serve_households(&openings[i], &workers[i], &report)
         })?;
-        let (locals, closings, routes) = self.close(&openings, middles, &world.owners, month)?;
+        let offers = self.offers(&quotes, month);
+        let (locals, closings, (routes, foreign)) =
+            self.close(&openings, middles, (&world.owners, &offers), month)?;
         for region in Region::ALL {
             let i = region.index();
             let payroll = books::Payroll {
@@ -271,8 +300,8 @@ impl Simulation {
             books::check(region, pair, &closings[i], (&report, &payroll), &self.types)?;
         }
         let olds = world.locals.each_ref();
-        let trade = (self.freights.as_slice(), &self.types);
-        books::check_trade(&olds, &closings, &routes, trade, month)?;
+        let abroad = self.check_abroad((&olds, &closings), (&routes, foreign), &quotes, world)?;
+        let treasury = abroad.as_ref().map_or(world.treasury, |a| a.treasury);
         let reports: firm::Reports = closings.each_ref().map(|c| c.facilities.clone());
         let materials = closings.each_ref().map(|c| c.materials.clone());
         // Biten yapımlar ve kaldırılan seviyeler, firma hesabından önce deftere işlenir.
@@ -317,12 +346,14 @@ impl Simulation {
             ties,
             regions: closings.map(|c| c.region),
             routes,
+            foreign: abroad,
         };
         let next = World {
             society,
             locals,
             firms,
             owners,
+            treasury,
         };
         Ok((next, report))
     }
@@ -495,12 +526,12 @@ impl Simulation {
         &self,
         openings: &[Opening; Region::COUNT],
         middles: [Midmonth; Region::COUNT],
-        owners: &Owners,
+        (owners, offers): (&Owners, &[Option<Offer<'_>>]),
         month: u32,
     ) -> Result<Closed, CompanyError> {
         let offices = Region::ALL.map(|region| self.office(region, month));
         let trade = (self.freights.as_slice(), self.trade.as_ref());
-        let (middles, traded) = month::trade(&offices, openings, middles, trade)?;
+        let (middles, traded) = month::trade(&offices, openings, middles, trade, offers)?;
         let mut middles = middles.into_iter();
         let closed = try_regions(|region| {
             let i = region.index();
@@ -508,7 +539,83 @@ impl Simulation {
             offices[i].close(&openings[i], middle, &traded.deals[i], &owners[i])
         })?;
         let locals = closed.each_ref().map(|(local, _)| local.clone());
-        Ok((locals, closed.map(|(_, closing)| closing), traded.routes))
+        let sent = (traded.routes, traded.foreign);
+        Ok((locals, closed.map(|(_, closing)| closing), sent))
+    }
+
+    /// Ayın teklifleri, mal başına (tür numarasıyla); dış ticaret yoksa boş.
+    /// Fiyat endeksi kapı bölgesinin sepetidir (senaryonun bu ayı ÷ başlangıç).
+    fn quotes(&self, month: u32, input: &MonthInput) -> Result<Vec<Vec<Quote>>, CompanyError> {
+        let Some(foreign) = &self.foreign else {
+            return Ok(Vec::new());
+        };
+        let index =
+            std::array::from_fn(|i| (input.regions[i].economy.basket, self.setups[i].basket()));
+        (self.types.all())
+            .map(|t| foreign.quotes(t.kind, month, &index))
+            .collect()
+    }
+
+    /// Mal başına bu ayın dış ticareti (`trade::settle`'e).
+    fn offers<'a>(&'a self, quotes: &'a [Vec<Quote>], month: u32) -> Vec<Option<Offer<'a>>> {
+        let Some(foreign) = &self.foreign else {
+            return Vec::new();
+        };
+        (self.types.all())
+            .map(|t| {
+                let quotes = quotes.get(t.kind.index())?;
+                Some(Offer {
+                    quotes,
+                    tariff: foreign.tariff(t.kind),
+                    office: foreign.office,
+                    draw: (foreign.seed, month),
+                })
+            })
+            .collect()
+    }
+
+    /// Bölgeler arası ticaretin (`books::check_trade`) ve dış ticaretin hesabı
+    /// (`books::check_foreign`), dış ticaretin ayın kaydı; dış ticaret yoksa
+    /// gönderi de olmamalı.
+    fn check_abroad(
+        &self,
+        (olds, closings): (&[&Local; Region::COUNT], &[Closing; Region::COUNT]),
+        (routes, foreign): (&[Route], Vec<ForeignRoute>),
+        quotes: &[Vec<Quote>],
+        world: &World,
+    ) -> Result<Option<ForeignReport>, CompanyError> {
+        let month = world.society.month() + 1;
+        let trade_books = (self.freights.as_slice(), &self.types);
+        books::check_trade(olds, closings, routes, trade_books, month)?;
+        let (Some(rules), Some(trade)) = (&self.foreign, &self.trade) else {
+            if foreign.is_empty() {
+                return Ok(None);
+            }
+            return Err(CompanyError::Inconsistent("dış ticaret kuralı yok"));
+        };
+        let tariff = |direction| {
+            (foreign.iter().filter(|r| r.direction == direction)).try_fold(0, |sum, r| {
+                add(sum, r.tariffs().ok_or(CompanyError::Overflow)?)
+            })
+        };
+        let (import_tariffs, export_tariffs) =
+            (tariff(Direction::Import)?, tariff(Direction::Export)?);
+        let treasury = add(add(world.treasury, import_tariffs)?, export_tariffs)?;
+        let outside = books::Outside {
+            foreign: rules,
+            quotes,
+            treasury: (world.treasury, treasury),
+            reserve_bps: trade.reserve_bps,
+        };
+        let pair = (self.freights.as_slice(), &self.types);
+        books::check_foreign((olds, closings), (routes, &foreign), pair, &outside, month)?;
+        Ok(Some(ForeignReport {
+            routes: foreign,
+            import_tariffs,
+            export_tariffs,
+            treasury,
+            quotes: quote_reports(quotes),
+        }))
     }
 
     fn office(&self, region: Region, month: u32) -> Office<'_> {
@@ -581,6 +688,90 @@ fn settle_refs(
         refs = next;
     }
     Err(CompanyError::Inconsistent("ülke dayanağı oturmadı"))
+}
+
+/// Ayın tekliflerinin kaydı, mal sırasıyla.
+fn quote_reports(quotes: &[Vec<Quote>]) -> Vec<QuoteReport> {
+    (quotes.iter().enumerate())
+        .flat_map(|(good, list)| list.iter().map(move |q| (good, q)))
+        .filter_map(|(good, q)| {
+            Some(QuoteReport {
+                partner: q.partner,
+                good: Kind::new(good).ok()?,
+                direction: match q.side {
+                    Side::Sells => Direction::Import,
+                    Side::Buys => Direction::Export,
+                },
+                depth: q.depth,
+                gates: (q.gates.iter())
+                    .map(|g| GateReport {
+                        gateway: g.region,
+                        price: g.price,
+                        sea_freight: g.sea,
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+/// Dış ticaret: kurallar, malların dayanağı ve ülkedeki başlangıç kullanımı.
+/// Dayanak, her kaynağın her bölgede normal verimle (10.000) olduğu ağacın
+/// başlangıç fiyatlarının bölgeler arasındaki en ucuzudur (`foreign-trade-plan.md`
+/// §2.2): kaynağı kıt ülke ithal malı yanlışlıkla ucuz görmez, ülkede olmayan
+/// malın da dayanağı olur. Kullanım, bölgelerin başlangıç talebinin toplamıdır.
+fn foreign_setup(
+    rules: &CompanyRules,
+    (scenario, society, first): (&Scenario, &State, &StepReport),
+    (types, exports): (&Types, &[Vec<u64>; Region::COUNT]),
+    steps: &[Option<u64>],
+) -> Result<Option<Foreign>, CompanyError> {
+    if rules.foreign.as_ref().is_none_or(|f| f.markets.is_empty()) {
+        return Ok(None);
+    }
+    let normal = normal_rules(rules);
+    let normal_types = Types::new(&normal)?;
+    let books = try_regions(|region| Rulebook::new(&normal, &normal_types, region))?;
+    let none = export_demands(&normal_types, first, None)?;
+    let pair = (&books, &normal_types);
+    let (_, prices) = settle_refs(scenario, society, first, pair, (&none, steps))?;
+    let refs = (0..types.len())
+        .map(|k| {
+            prices
+                .iter()
+                .filter_map(|p| p.get(k).copied().flatten())
+                .min()
+        })
+        .collect();
+    let mut usage = vec![0; types.len()];
+    for region in Region::ALL {
+        let demands = start_demands(types, first, region, &exports[region.index()])?;
+        for (total, demand) in usage.iter_mut().zip(demands) {
+            *total = add(*total, demand)?;
+        }
+    }
+    let freights = types.all().map(|t| t.freight).collect();
+    Foreign::new(rules, (refs, usage), freights)
+}
+
+/// Aynı kurallar, dış ticaretsiz ve her kaynak her bölgede normal verimle.
+fn normal_rules(rules: &CompanyRules) -> CompanyRules {
+    let resources: Vec<String> = (rules.facilities.iter())
+        .filter_map(|f| f.resource.clone())
+        .collect();
+    let regions = (REGION_KEYS.iter())
+        .map(|key| {
+            let all = (resources.iter())
+                .map(|r| (r.clone(), ResourceRules { yield_bps: 10_000 }))
+                .collect();
+            ((*key).to_owned(), all)
+        })
+        .collect();
+    CompanyRules {
+        regions,
+        foreign: None,
+        ..rules.clone()
+    }
 }
 
 /// Bölgeleri sabit sırada işler; ilk hatada durur.

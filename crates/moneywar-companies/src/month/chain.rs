@@ -16,7 +16,9 @@ use moneywar_society::Region;
 
 use super::{Midmonth, Office, Opening, Stage, cook, trade_sale};
 use crate::{
-    CompanyError, Kind, Route, inputs,
+    CompanyError, ForeignRoute, Kind, Route,
+    foreign::Offer,
+    inputs,
     rules::TradeRules,
     trade::{self, Buyer, Deal, Freights, RegionDeal, Stall},
     world::try_regions,
@@ -32,30 +34,37 @@ pub(crate) struct Traded {
     pub deals: [Vec<(Kind, RegionDeal)>; N],
     /// Bütün malların gönderileri, ticaret sırasıyla.
     pub routes: Vec<Route>,
+    /// Bütün malların dış gönderileri (ithalat ve ihracat), ticaret sırasıyla.
+    pub foreign: Vec<ForeignRoute>,
 }
 
 /// Bütün katmanların ticareti ve satıcıların işi. `offices` ve `openings`
 /// bölge sırasıyladır; `middles`, 0. katmanın işinden sonraki bölgelerdir.
+/// `offers`, mal başına (tür numarasıyla) bu ayın dış ticaretidir; boşsa dış
+/// ticaret yoktur.
 pub(crate) fn trade(
     offices: &[Office<'_>; N],
     openings: &[Opening; N],
     middles: [Midmonth; N],
     (freights, rules): (&[Freights], Option<&TradeRules>),
+    offers: &[Option<Offer<'_>>],
 ) -> Result<([Midmonth; N], Traded), CompanyError> {
     let order = offices[0].types.work_order()?;
     let mut middles = middles;
     let mut deals: [Vec<(Kind, RegionDeal)>; N] = std::array::from_fn(|_| Vec::new());
-    let mut routes = Vec::new();
+    let (mut routes, mut foreign) = (Vec::new(), Vec::new());
     for layer in order.iter().skip(1) {
         for good in layer {
             let stalls = try_regions(|r| stall(&openings[r.index()], &middles[r.index()], *good))?;
             let none = Freights::default();
             let paths = freights.get(good.index()).unwrap_or(&none);
-            let (settled, shipped) = trade::settle(*good, &stalls, paths, rules)?;
-            for (list, deal) in deals.iter_mut().zip(settled) {
+            let offer = offers.get(good.index()).and_then(Option::as_ref);
+            let settled = trade::settle(*good, &stalls, paths, rules, offer)?;
+            for (list, deal) in deals.iter_mut().zip(settled.deals) {
                 list.push((*good, deal));
             }
-            routes.extend(shipped);
+            routes.extend(settled.routes);
+            foreign.extend(settled.foreign);
         }
         let mut each = middles.into_iter();
         middles = try_regions(|region| {
@@ -64,7 +73,14 @@ pub(crate) fn trade(
             offices[i].work_layer(&openings[i], middle, layer, &deals[i])
         })?;
     }
-    Ok((middles, Traded { deals, routes }))
+    Ok((
+        middles,
+        Traded {
+            deals,
+            routes,
+            foreign,
+        },
+    ))
 }
 
 impl Office<'_> {

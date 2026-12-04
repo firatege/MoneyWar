@@ -134,7 +134,7 @@ pub(crate) struct Order {
     pub budget: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Purchase {
     pub units: u64,
     pub paid: u64,

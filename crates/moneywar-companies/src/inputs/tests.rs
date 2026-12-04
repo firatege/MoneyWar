@@ -38,6 +38,10 @@ fn bought(units: u64, price: u64) -> Deal {
         imported: Purchase { units: 0, paid: 0 },
         cheap: 0,
         freight: 0,
+        abroad: Purchase::default(),
+        abroad_cheap: 0,
+        abroad_freight: 0,
+        tariff: 0,
         reason: TradeReason::Local,
     }
 }

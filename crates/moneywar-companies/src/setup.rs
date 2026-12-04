@@ -832,6 +832,11 @@ impl Setup {
         )
     }
 
+    /// Başlangıç sepeti (dış fiyat endeksinin paydası).
+    pub(crate) const fn basket(&self) -> u64 {
+        self.basket
+    }
+
     /// Girdi olarak tutulan bir birim `good` malının değeri.
     pub(crate) fn material_value(&self, good: Kind) -> Result<u64, CompanyError> {
         (self.material_values.get(good.index()).copied())

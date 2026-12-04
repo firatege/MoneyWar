@@ -4,7 +4,8 @@ use moneywar_society::{Region, StepReport};
 use serde::Serialize;
 
 use crate::{
-    Build, Decision, FirmReport, Kind, PayDecision, Purchase, Refound, Route, TradeReason, World,
+    Build, Decision, Direction, FirmReport, ForeignRoute, Kind, PayDecision, Purchase, Refound,
+    Route, TradeReason, World,
 };
 
 /// Bir tesisin şirket olarak bir ayı. Para kuruştur; her ödemenin alıcısı
@@ -93,6 +94,14 @@ pub struct MaterialsReport {
     /// Diğer bölgelerin üreticilerine ve taşımacıya ödenen.
     pub import_cost: u64,
     pub freight: u64,
+    /// Yurt dışından alınan, bunun ucuz alım kısmı, pazara ödenen, dış ve iç
+    /// taşıma, ithalat vergisi. `imported`, `cheap`, `import_cost` ve `freight`
+    /// yalnız yurt içidir; `bought` hepsini içerir.
+    pub abroad: u64,
+    pub abroad_cheap: u64,
+    pub abroad_cost: u64,
+    pub abroad_freight: u64,
+    pub tariff: u64,
     pub reason: TradeReason,
     pub closing: u64,
     /// Tesis kapanırken hurdaya çıkan girdi; `closing` ondan sonraki stoktur.
@@ -144,8 +153,12 @@ pub struct RegionReport {
     /// Arz besleyen malların bu ayki fiyatıyla sepet ve temel ihtiyaçlar.
     pub basket: u64,
     pub essentials: u64,
-    /// Mal başına (malı üreten türün numarasıyla) dışarıya satılan.
+    /// Mal başına (malı üreten türün numarasıyla) başka bölgelere satılan.
     pub exported: Vec<u64>,
+    /// Mal başına yurt dışına satılan ve pazarların istediği (dış ticaret
+    /// yokken sıfır).
+    pub exported_abroad: Vec<u64>,
+    pub abroad_wanted: Vec<u64>,
     /// Hanelere satan tesislerin pazarları, tesis sırasıyla.
     pub markets: Vec<MarketReport>,
 }
@@ -168,6 +181,54 @@ pub struct MonthReport {
     pub ties: Ties,
     pub regions: [RegionReport; Region::COUNT],
     pub routes: Vec<Route>,
+    /// Dış ticaret; kurallarda dış pazar yoksa `None`.
+    pub foreign: Option<ForeignReport>,
+}
+
+/// Bir ayın dış ticareti: gönderiler, gümrük, ay sonu hazine ve teklifler.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ForeignReport {
+    /// İthalat ve ihracat, ticaret sırasıyla (mal başına).
+    pub routes: Vec<ForeignRoute>,
+    pub import_tariffs: u64,
+    pub export_tariffs: u64,
+    /// Ay sonundaki hazine (yalnız gümrükle birikir).
+    pub treasury: u64,
+    /// Ayın teklifleri: pazar × mal.
+    pub quotes: Vec<QuoteReport>,
+}
+
+impl ForeignReport {
+    /// Yöne göre gönderilen birim ve değer (ithalatta sınırdaki değer: pazar
+    /// fiyatı + dış taşıma; ihracatta üreticinin fiyatı).
+    #[must_use]
+    pub fn value(&self, direction: Direction) -> (u128, u128) {
+        (self.routes.iter().filter(|r| r.direction == direction)).fold((0, 0), |(u, v), r| {
+            let unit = match direction {
+                Direction::Import => u128::from(r.price) + u128::from(r.sea_freight),
+                Direction::Export => u128::from(r.price),
+            };
+            (u + u128::from(r.units), v + u128::from(r.units) * unit)
+        })
+    }
+}
+
+/// Bir pazarın bir maldaki aylık teklifi.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct QuoteReport {
+    pub partner: usize,
+    pub good: Kind,
+    /// `Import`: pazar satar; `Export`: pazar alır.
+    pub direction: Direction,
+    pub depth: u64,
+    pub gates: Vec<GateReport>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct GateReport {
+    pub gateway: usize,
+    pub price: u64,
+    pub sea_freight: u64,
 }
 
 /// Eşitlik bozulamadığı için vazgeçilen seçimler.

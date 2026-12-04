@@ -1,0 +1,69 @@
+{
+  "gateways": ["marmara", "ege", "akdeniz", "karadeniz", "dogu_anadolu", "guneydogu_anadolu"],
+  "office": { "import_margin_bps": 500, "export_margin_bps": 500,
+              "gap_use_bps": 20000, "max_export_bps": 5000 },
+  "tariffs": {
+    "default": { "import_bps": 1000, "export_bps": 0 },
+    "goods": {
+      "chemicals": { "import_bps": 2500, "export_bps": 0 },
+      "fertilizer": { "import_bps": 2500, "export_bps": 0 },
+      "explosives": { "import_bps": 2500, "export_bps": 0 },
+      "plastics": { "import_bps": 2500, "export_bps": 0 },
+      "steel": { "import_bps": 3000, "export_bps": 0 },
+      "tools": { "import_bps": 3000, "export_bps": 0 },
+      "cloth": { "import_bps": 2500, "export_bps": 0 },
+      "lumber": { "import_bps": 2500, "export_bps": 0 }
+    }
+  },
+  "markets": [
+    { "id": "europe", "name": "Avrupa",
+      "steps": { "marmara": 2, "ege": 3, "akdeniz": 4, "karadeniz": 4 },
+      "sells": {
+        "steel": { "price_bps": 9500, "depth_bps": 2000 },
+        "tools": { "price_bps": 9000, "depth_bps": 2000 },
+        "chemicals": { "price_bps": 9500, "depth_bps": 2000 },
+        "plastics": { "price_bps": 9500, "depth_bps": 2000 },
+        "fertilizer": { "price_bps": 9500, "depth_bps": 2000 } },
+      "buys": {
+        "cotton": { "price_bps": 11000, "depth_bps": 1500 },
+        "fruit": { "price_bps": 11500, "depth_bps": 1500 },
+        "cloth": { "price_bps": 11000, "depth_bps": 1500 } } },
+    { "id": "america", "name": "Amerika",
+      "steps": { "marmara": 6, "ege": 6, "akdeniz": 6 },
+      "sells": {
+        "tools": { "price_bps": 8500, "depth_bps": 1500 },
+        "steel": { "price_bps": 9000, "depth_bps": 1500 },
+        "fertilizer": { "price_bps": 9000, "depth_bps": 1500 },
+        "grain": { "price_bps": 9000, "depth_bps": 1500 } },
+      "buys": {
+        "cotton": { "price_bps": 11500, "depth_bps": 1000 },
+        "fruit": { "price_bps": 12000, "depth_bps": 1000 } } },
+    { "id": "asia", "name": "Asya",
+      "steps": { "marmara": 4, "akdeniz": 3, "dogu_anadolu": 2, "guneydogu_anadolu": 2 },
+      "sells": {
+        "crude_oil": { "price_bps": 8500, "depth_bps": 2000 } },
+      "buys": {
+        "grain": { "price_bps": 11000, "depth_bps": 1000 },
+        "fruit": { "price_bps": 11000, "depth_bps": 1000 },
+        "cloth": { "price_bps": 11500, "depth_bps": 1000 },
+        "lumber": { "price_bps": 12000, "depth_bps": 1000 } } },
+    { "id": "africa", "name": "Afrika",
+      "steps": { "marmara": 4, "ege": 4, "akdeniz": 3 },
+      "sells": {
+        "crude_oil": { "price_bps": 9000, "depth_bps": 1500 },
+        "iron_ore": { "price_bps": 9000, "depth_bps": 1500 } },
+      "buys": {
+        "cloth": { "price_bps": 11000, "depth_bps": 1000 },
+        "tools": { "price_bps": 11500, "depth_bps": 1000 } } },
+    { "id": "russia", "name": "Rusya",
+      "steps": { "marmara": 3, "karadeniz": 2, "dogu_anadolu": 2 },
+      "sells": {
+        "crude_oil": { "price_bps": 8500, "depth_bps": 1500 },
+        "logs": { "price_bps": 9000, "depth_bps": 1500 },
+        "steel": { "price_bps": 9000, "depth_bps": 1500 } },
+      "buys": {
+        "fruit": { "price_bps": 12000, "depth_bps": 1000 },
+        "cloth": { "price_bps": 11000, "depth_bps": 1000 },
+        "cotton": { "price_bps": 11000, "depth_bps": 1000 } } }
+  ]
+}

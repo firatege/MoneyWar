@@ -57,8 +57,11 @@ struct Facility<'a> {
 /// Bölgenin tesisleri, tesis sırasıyla; satıcıları ve alıcıları türlerden bulunur.
 struct Roles<'a> {
     facilities: Vec<Facility<'a>>,
-    /// Mal başına (tür numarasıyla) dışarıya satılan.
+    /// Mal başına (tür numarasıyla) başka bölgelere satılan, yurt dışına
+    /// satılan ve pazarların istediği.
     exported: &'a [u64],
+    abroad: &'a [u64],
+    wanted: &'a [u64],
 }
 
 impl<'a> Roles<'a> {
@@ -92,7 +95,13 @@ fn roles<'a>(
         closing.facilities.len(),
         closing.materials.len(),
     );
-    if counts != (count, count, count) || closing.region.exported.len() != types.len() {
+    let r = &closing.region;
+    let lengths = [
+        r.exported.len(),
+        r.exported_abroad.len(),
+        r.abroad_wanted.len(),
+    ];
+    if counts != (count, count, count) || lengths != [types.len(); 3] {
         return None;
     }
     let mut facilities = Vec::with_capacity(count);
@@ -116,6 +125,8 @@ fn roles<'a>(
     Some(Roles {
         facilities,
         exported: &closing.region.exported,
+        abroad: &closing.region.exported_abroad,
+        wanted: &closing.region.abroad_wanted,
     })
 }
 
@@ -222,8 +233,15 @@ fn are_goods_balanced(old: &Company, new: &Company, r: &CompanyReport) -> bool {
 fn are_materials_balanced(roles: &Roles, types: &Types) -> bool {
     let traded = |good: &Kind| types.is_input(*good);
     let goods: Vec<Kind> = types.all().map(|t| t.kind).collect();
-    let exported = |good: Kind| roles.exported.get(good.index()).copied();
-    (goods.iter()).all(|good| traded(good) || exported(*good) == Some(0))
+    let exported = |good: Kind| {
+        let at = good.index();
+        let each = [roles.exported, roles.abroad, roles.wanted].map(|l| l.get(at).copied());
+        match each {
+            [Some(a), Some(b), Some(c)] => Some([a, b, c]),
+            _ => None,
+        }
+    };
+    (goods.iter()).all(|good| traded(good) || exported(*good) == Some([0; 3]))
         && roles
             .facilities
             .iter()
@@ -240,10 +258,10 @@ fn is_facility_supplied(roles: &Roles, f: &Facility) -> bool {
         let Some(seller) = roles.seller(input.good) else {
             return false;
         };
-        let local = u128::from(m.bought.saturating_sub(m.imported));
+        let local = u128::from(m.bought.saturating_sub(m.imported).saturating_sub(m.abroad));
         let paid = local * u128::from(seller.report.price)
-            + u128::from(m.import_cost)
-            + u128::from(m.freight);
+            + sum(&[m.import_cost, m.freight])
+            + sum(&[m.abroad_cost, m.abroad_freight, m.tariff]);
         purchases += paid;
         let pair = (&f.old.materials[k], &f.new.materials[k]);
         if !is_material_kept(pair, m, (*input, f.report.produced, paid)) {
@@ -253,20 +271,25 @@ fn is_facility_supplied(roles: &Roles, f: &Facility) -> bool {
     purchases == u128::from(f.report.purchases)
 }
 
-/// `good` malının yerel satışı: üreticinin talebi siparişlerdir (ucuz dış alım
-/// düşülür, dışarıya satılan eklenir); satışı yerel alımlar ve dış satıştır.
-fn is_good_balanced(roles: &Roles, good: Kind, exported: Option<u64>) -> bool {
+/// `good` malının yerel satışı: üreticinin talebi siparişlerdir (yurt içi ve
+/// yurt dışı ucuz alım düşülür; başka bölgelere satılan ve pazarların isteği
+/// eklenir); satışı yerel alımlar, başka bölgelere ve yurt dışına satıştır.
+/// `exported`: başka bölgelere, yurt dışına satılan ve pazarların isteği.
+fn is_good_balanced(roles: &Roles, good: Kind, exported: Option<[u64; 3]>) -> bool {
     let buyers: Vec<_> = roles.buyers(good).map(|(f, k)| &f.materials[k]).collect();
-    let (Some(seller), Some(exported)) = (roles.seller(good), exported) else {
-        return buyers.is_empty() && exported == Some(0);
+    let (Some(seller), Some([exported, abroad, wanted])) = (roles.seller(good), exported) else {
+        return buyers.is_empty() && exported == Some([0; 3]);
     };
     let total = |value: fn(&MaterialsReport) -> u64| -> u128 {
         buyers.iter().map(|m| u128::from(value(m))).sum()
     };
     let r = seller.report;
-    u128::from(r.demand) + total(|m| m.cheap) == total(|m| m.ordered) + u128::from(exported)
+    let cheap = total(|m| m.cheap) + total(|m| m.abroad_cheap);
+    let bought_outside = total(|m| m.imported) + total(|m| m.abroad);
+    u128::from(r.demand) + cheap == total(|m| m.ordered) + sum(&[exported, wanted])
         && r.needed == r.demand
-        && u128::from(r.sold) + total(|m| m.imported) == total(|m| m.bought) + u128::from(exported)
+        && u128::from(r.sold) + bought_outside == total(|m| m.bought) + sum(&[exported, abroad])
+        && abroad <= wanted
 }
 
 /// `(input, produced, paid)`: girdinin miktarı, tesisin üretimi ve bu girdiye
@@ -287,8 +310,9 @@ fn is_material_kept(
         && m.used <= m.opening
         && sum(&[m.opening, m.bought]) == sum(&[m.used, m.scrapped, m.closing])
         && m.bought <= m.ordered
-        && m.imported <= m.bought
+        && sum(&[m.imported, m.abroad]) <= u128::from(m.bought)
         && m.cheap <= m.imported
+        && m.abroad_cheap <= m.abroad
 }
 
 /// Bölgelerin dış alım, satış ve taşıma kayıtları gönderilerle aynı olmalı,
@@ -597,6 +621,10 @@ fn are_workers_balanced(new: &Local, r: &RegionReport, (general, posts): (u64, u
 fn freight_of(freights: &[Freights], good: Kind, (from, to): (usize, usize)) -> Option<u64> {
     freights.get(good.index()).and_then(|f| f[from][to])
 }
+
+mod abroad;
+
+pub(crate) use abroad::{Outside, check_foreign};
 
 #[cfg(test)]
 mod tests;

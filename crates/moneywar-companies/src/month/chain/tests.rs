@@ -249,6 +249,7 @@ impl Fixture {
             &self.openings,
             self.middles(),
             (&freights, trade),
+            &[],
         )
         .unwrap()
     }
@@ -344,9 +345,10 @@ fn each_good_has_its_own_stall() {
             &std::array::from_fn(|_| flour.clone()),
             &Freights::default(),
             None,
+            None,
         )
         .unwrap()
-        .0[0]
+        .deals[0]
             .clone(),
     )];
     middle = office.work_layer(opening, middle, &layer, &deals).unwrap();
@@ -510,8 +512,11 @@ fn buyer_order_does_not_change_results() {
         s.buyers.reverse();
         s
     });
-    let (forward, routes) = trade::settle(SALT, &stalls, &freights, Some(&trade_rules)).unwrap();
-    let (backward, _) = trade::settle(SALT, &reversed, &freights, Some(&trade_rules)).unwrap();
+    let settled = trade::settle(SALT, &stalls, &freights, Some(&trade_rules), None).unwrap();
+    let (forward, routes) = (settled.deals, settled.routes);
+    let backward = (trade::settle(SALT, &reversed, &freights, Some(&trade_rules), None))
+        .unwrap()
+        .deals;
     assert!(!routes.is_empty(), "tuz bölgeler arasında taşınır");
     for i in 0..N {
         for plant in [BAKERY, MILL] {

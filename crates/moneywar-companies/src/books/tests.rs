@@ -462,6 +462,8 @@ fn two_inputs() -> TwoInputs {
     closing.materials[0].push(m);
     closing.materials.push(Vec::new());
     closing.region.exported.push(0);
+    closing.region.exported_abroad.push(0);
+    closing.region.abroad_wanted.push(0);
     TwoInputs {
         types,
         old,

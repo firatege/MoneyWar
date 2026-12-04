@@ -18,6 +18,7 @@ mod company;
 mod error;
 mod finance;
 mod firm;
+mod foreign;
 mod found;
 mod growth;
 mod holdings;
@@ -44,6 +45,10 @@ pub use choose::DealRules;
 pub use company::{Company, Founding, Grant, Materials, Plant, Project};
 pub use error::CompanyError;
 pub use firm::{Firm, FirmReport};
+pub use foreign::{
+    Cycle, ForeignRules, MarketRules, MoveRules, OfficeRules, QuoteRules, Shock, Tariff,
+    TariffRules,
+};
 pub use found::Refound;
 pub use growth::Build;
 pub use holdings::Holdings;
@@ -54,13 +59,13 @@ pub use pay::PayDecision;
 pub use plan::Decision;
 pub use purchase::{Purchase, PurchaseRules};
 pub use report::{
-    CompanyReport, FacilityReport, History, MarketReport, MaterialsReport, MonthReport,
-    RegionReport, Ties,
+    CompanyReport, FacilityReport, ForeignReport, GateReport, History, MarketReport,
+    MaterialsReport, MonthReport, QuoteReport, RegionReport, Ties,
 };
 pub use rules::{
     CompanyRules, FacilityRules, FeedRules, FirmRules, GoodRules, GoodTrade, InputRules, Local,
     OrderRules, ResourceRules, Shipping, StartRules, TradeRules,
 };
 pub use setup::in_kurus;
-pub use trade::{Route, RouteKind, TradeReason};
+pub use trade::{Direction, ForeignRoute, Route, RouteKind, TradeReason};
 pub use world::{Simulation, World};

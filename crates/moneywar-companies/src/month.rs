@@ -226,11 +226,15 @@ impl Office<'_> {
         if ledgers.len() != count || middle.stages.len() != count {
             return Err(CompanyError::Inconsistent("defter ve tesis sayısı farklı"));
         }
-        let mut exported = vec![0; self.types.len()];
+        let count = self.types.len();
+        let mut exported = [vec![0; count], vec![0; count], vec![0; count]];
         for (good, deal) in deals {
-            let slot =
-                (exported.get_mut(good.index())).ok_or(CompanyError::Inconsistent("mal yok"))?;
-            *slot = add(*slot, deal.exported.units)?;
+            let values = [deal.exported.units, deal.abroad.units, deal.abroad_wanted];
+            for (list, value) in exported.iter_mut().zip(values) {
+                let slot =
+                    (list.get_mut(good.index())).ok_or(CompanyError::Inconsistent("mal yok"))?;
+                *slot = add(*slot, value)?;
+            }
         }
         let Midmonth {
             stages,
@@ -567,13 +571,18 @@ fn reserves(
 }
 
 /// Malını tesislere satan tesisin satışı. Kıtlık için dışarıdan alınan miktar
-/// yerel talepte kalır; böylece yerel şirket toparlanabilir. Dışarıya satışta
-/// yalnız gerçekleşen kısım talep sayılır.
+/// yerel talepte kalır; böylece yerel şirket toparlanabilir. Başka bölgeye
+/// satışta yalnız gerçekleşen kısım talep sayılır; yurt dışına satışta
+/// pazarların isteği (kesilmeden önce) talep sayılır, satış gönderilendir.
 fn trade_sale(deal: &RegionDeal) -> Result<Sold, CompanyError> {
     let Purchase { units, paid } = deal.exported;
     let (mut demand, mut sold, mut money) = (units, units, paid);
+    demand = add(demand, deal.abroad_wanted)?;
+    sold = add(sold, deal.abroad.units)?;
+    money = add(money, deal.abroad.paid)?;
     for deal in &deal.deals {
-        let local = (deal.ordered.checked_sub(deal.cheap))
+        let cheap = add(deal.cheap, deal.abroad_cheap)?;
+        let local = (deal.ordered.checked_sub(cheap))
             .ok_or(CompanyError::Inconsistent("ucuz alım siparişten fazla"))?;
         demand = add(demand, local)?;
         sold = add(sold, deal.local.units)?;
@@ -604,13 +613,14 @@ fn describe_market(plant: &PlantDesk, sold: &Sold) -> Result<MarketReport, Compa
     })
 }
 
-/// `exported`, mal başına dış satış; `markets`, hanelere satan tesislerin
+/// `exported`, mal başına başka bölgelere ve yurt dışına satış ve pazarların
+/// isteği; `markets`, hanelere satan tesislerin
 /// pazarları; `(others, pay_balance)`, ay ortasındaki diğer işçiler ve maaş hesabı.
 fn describe_region(
     opening: &Opening,
     (others, pay_balance): (u64, i64),
     markets: Vec<MarketReport>,
-    exported: Vec<u64>,
+    [exported, exported_abroad, abroad_wanted]: [Vec<u64>; 3],
 ) -> RegionReport {
     RegionReport {
         other_posts: opening.shared.other_posts,
@@ -621,6 +631,8 @@ fn describe_region(
         basket: opening.shared.basket,
         essentials: opening.shared.essentials,
         exported,
+        exported_abroad,
+        abroad_wanted,
         markets,
     }
 }

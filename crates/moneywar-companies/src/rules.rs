@@ -10,7 +10,7 @@ pub use crate::catalog::{
     FacilityRules, FeedRules, GoodRules, GoodTrade, InputRules, Local, OrderRules, ResourceRules,
     Shipping, StartRules,
 };
-use crate::{CompanyError, DealRules, PurchaseRules, kinds::Types, math::BPS};
+use crate::{CompanyError, DealRules, ForeignRules, PurchaseRules, kinds::Types, math::BPS};
 
 /// Para ve verim için üst sınır; toplum simülasyonununkiyle aynıdır.
 pub(crate) const MAX_VALUE: u64 = 1_000_000;
@@ -87,6 +87,9 @@ pub struct CompanyRules {
     pub trade: Option<TradeRules>,
     /// Yoksa bütün tesisler bağımsız sahiplidir.
     pub firms: Option<FirmRules>,
+    /// Dış ticaret (kapılar, gümrük, dış pazarlar); yoksa oyun dış ticaretsizdir.
+    #[serde(default)]
+    pub foreign: Option<ForeignRules>,
     /// Kâr payları birim maliyete göredir. Fiyat `normal` ile başlar, stok
     /// normalken ona döner; hep `min` ile `max` arasına doğru gider.
     pub normal_margin_bps: u32,
@@ -259,7 +262,8 @@ impl CompanyRules {
         self.validate_types()?;
         self.validate_trade()?;
         self.validate_firms()?;
-        self.validate_months()
+        self.validate_months()?;
+        crate::foreign::validate(self)
     }
 
     /// Tür tablosu kurulur (mallar, tesisler ve bölgeler `catalog`'da

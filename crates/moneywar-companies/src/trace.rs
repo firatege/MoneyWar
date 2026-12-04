@@ -285,7 +285,56 @@ impl Trace {
         }
         self.firm_reports(report, &raw_kinds(world));
         self.deals(report);
+        self.foreign(report);
         self.world(world)
+    }
+
+    /// Dış ticaret yalnız kurallarda varsa yazılır (yoksa hiçbir satır eklenmez).
+    fn foreign(&mut self, report: &MonthReport) {
+        let Some(foreign) = &report.foreign else {
+            return;
+        };
+        for q in &foreign.quotes {
+            let mut values = vec![
+                wide(q.partner),
+                kind_number(q.good),
+                i128::from(q.direction == crate::Direction::Export),
+                q.depth.into(),
+            ];
+            for g in &q.gates {
+                values.extend([wide(g.gateway), g.price.into(), g.sea_freight.into()]);
+            }
+            self.put("quote", &values);
+        }
+        for r in &foreign.routes {
+            self.put(
+                "froute",
+                &[
+                    wide(r.partner),
+                    kind_number(r.good),
+                    wide(r.gateway.index()),
+                    wide(r.region.index()),
+                    r.plant.map_or(-1, wide),
+                    i128::from(r.direction == crate::Direction::Export),
+                    r.kind
+                        .map_or(-1, |k| i128::from(k == crate::RouteKind::Shortage)),
+                    r.units.into(),
+                    r.price.into(),
+                    r.market_price.into(),
+                    r.sea_freight.into(),
+                    r.inland_freight.into(),
+                    r.tariff.into(),
+                ],
+            );
+        }
+        self.put(
+            "treasury",
+            &[
+                foreign.import_tariffs.into(),
+                foreign.export_tariffs.into(),
+                foreign.treasury.into(),
+            ],
+        );
     }
 
     fn company_report(&mut self, r: &CompanyReport) {

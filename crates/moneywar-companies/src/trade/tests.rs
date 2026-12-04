@@ -38,8 +38,9 @@ fn settle(
             highest: s.highest,
         }],
     });
-    let (regions, routes) = super::settle(Kind::RAW, &stalls, freights, rules)?;
-    let deals = regions.map(|region| {
+    let settled = super::settle(Kind::RAW, &stalls, freights, rules, None)?;
+    let routes = settled.routes;
+    let deals = settled.deals.map(|region| {
         let deal = region.deals[0];
         Deal {
             local: deal.local,
@@ -390,7 +391,9 @@ fn local_units(stock: u64, orders: &[(u64, u64)]) -> Vec<u64> {
         stock,
         buyers,
     };
-    let (regions, _) = super::settle(Kind::RAW, &stalls, &Freights::default(), None).unwrap();
+    let regions = (super::settle(Kind::RAW, &stalls, &Freights::default(), None, None))
+        .unwrap()
+        .deals;
     regions[0].deals.iter().map(|d| d.local.units).collect()
 }
 
@@ -425,7 +428,8 @@ proptest! {
     fn plant_order_does_not_matter(stalls in prop::array::uniform7(any_market())) {
         let (rules, freights) = (rules(), freights(&rules(), FREIGHT).unwrap());
         let play = |stalls: &[super::Stall; N]| {
-            super::settle(Kind::RAW, stalls, &freights, Some(&rules)).unwrap()
+            let settled = super::settle(Kind::RAW, stalls, &freights, Some(&rules), None).unwrap();
+            (settled.deals, settled.routes)
         };
         let (regions, routes) = play(&stalls);
         for (region, stall) in regions.iter().zip(&stalls) {
