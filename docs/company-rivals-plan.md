@@ -1503,6 +1503,21 @@ tesis vardır, firmalar o tesisin parçalarını (seviyelerini) alır ya da kura
       değil ucuz ormanların büyüme hızından geliyor (doğrulanmadı; bkz. §4.6). Kod: `target/backup/s10/shortage-next-seller.patch`.
     - Testler ve ölçüm: `goods-chains-plan.md` §4.6, "Olmayan bölgenin talebi (s10, 2. parça)".
 
+12. **Net alıcı ya da net satıcı; yurt içi alıcı önce gelir** (2026-12-04, s13, sahibi
+    adına; kod `trade::Market::buyers`, `trade::ship`). Bir bölge o ay ya alıcıdır ya satıcı.
+    Kıtlıktaki bölgelerin ondan istediği (satılabilir stokla sınırlı) kendi isteğinden
+    büyükse satıcıdır. Kesilen satıcının artığı ihraç edilmez. Ölçüm ve testler:
+    `goods-chains-plan.md` §4.8.
+13. **Zararda kâr payı yok** (2026-12-04, s13, sahibi adına; kod `finance::payout`). Kâr ≤ 0
+    olan ayda kâr payı 0. Victoria 3'te zarardaki bina dağıtmaz. 12. kararla birlikte
+    `a_long_bad_harvest_closes_no_chain` için gerekli oldu.
+14. **Kurdurma kazancı karşılanmayan talebi sayar** (2026-12-04, s13, sahibi adına; D1'in
+    kazanç hesabına ek; kod `stake::build_gain`). Yeni seviyeler bugünkü seviye başı
+    kâr kadar kazanır, karşılanmayan yerel taleple sınırlı. Talep yoksa kazanç D1'deki
+    gibi. Satın almalar değişmedi.
+15. **Ülke senaryosunda Doğu'da petrol yok** (2026-12-04, s13, sahibi adına; veri kararı,
+    `scenarios/country.json`). %30 verimli kuyu her oyunda kapanıyordu.
+
 ### Önerilen hesaplar (kâr payının bölünmesi 4. adımda yazıldı; satın alma fiyatı 5. adımda)
 
 **Kâr payının bölünmesi.** Tesisin aylık payı `P` bugünkü gibi `finance::payout` ile

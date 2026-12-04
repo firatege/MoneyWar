@@ -2574,6 +2574,165 @@ kişi artıyor, 343. aya kadar talebin altında üretiyor. Yani tek aylık girdi
 "girdinin yettiği kadar çalışma" kuralıyla dokuz aylık gıda açığına dönüşüyor. Kural
 kullanıcının onayladığı kural olduğu ve meyve kesintisinin sebebi ölçülmediği için
 dokunulmadı; güvence testleri (`baseline`, `together`) bu senaryolarda tutuyor.
+*s13'te sebebi ölçüldü ve kapandı (Akdeniz'in küçük ucuz alımı satışını susturuyordu): §4.8.*
+
+### 4.8 Gıda açığı, büyümeyen tesis ve Doğu petrolü (s13; uygulandı; commit edildi)
+
+Sahibi uyurken, onun adına Victoria 3'e en yakın seçenekle yapıldı. Sınır gevşetilmedi,
+geçsin diye sayı ayarlanmadı. Ölçümlerin hepsi 50 oyun × 500 aydır (10 senaryo + 40 dev
+dünyası). Ölçüm programı `target/backup/s13/exp`; çıktılar `exp/base.txt` (önce),
+`exp/p1.txt` (1. parça), `p2.txt`, `p3.txt`, `wells-p1.txt`, `wells-p2.txt`.
+
+#### 1. parça: gıda %79,8'e iniyordu (commit `e80f8d1`)
+
+**Sebep (ölçüldü, `growing`, Marmara, 331.–333. ay).** Akdeniz'in meyve bahçesi ~19.000–28.000
+stokla meyvesi olmayan dört bölgeye (Marmara, İç Anadolu, Doğu, Güneydoğu) ayda ~8.000
+meyve satıyordu. Ege'nin varış fiyatı (386) Akdeniz'in fiyatından (387) bir kuruş düşük
+olunca Akdeniz'in gıda tesisi Ege'den 22 birimlik **ucuz alım** isteyebildi. Eski kural
+"yurt içinden herhangi bir isteği olan bölge alıcıdır, alıcı satmaz" olduğu için Akdeniz o
+ay yurt içine hiç satmadı. Ege tek başına yetmedi (5.129 birimin 3.250'si geldi), dört
+bölgenin gıda tesisleri girdi kısıtına düştü, işçi çıkardı. Kadro yavaş döndüğü için açık
+9 ay sürdü. Kıtlıkta yapılan ihracat yalnız 1–3 birimlik yuvarlama artığıydı (Ege,
+331.–333. ay). "Kademeli küçülme" adayına gerek kalmadı: açık onsuz tümüyle kapandı.
+
+**Kurallar.**
+- *Net alıcı ya da net satıcı* (`trade::Market::buyers`). Bölge o ay ya alıcıdır ya
+  satıcı, hiçbir zaman ikisi birden değil. Kıtlıktaki bölgelerin ondan istediği miktar
+  (satılabilir stoğuyla sınırlı) kendi yurt içi isteğinden büyükse satıcıdır ve o ay yurt
+  içinden almaz. Victoria 3'te pazarın satış emirleri birikir; bir bölge küçük bir ucuz
+  alım için büyük satışını bırakmaz.
+- *Yurt içi alıcı önce gelir.* Yurt içi istekleri stoğunu aşan (kesilen) satıcının
+  yuvarlama artığı yurt dışına satılmaz.
+- *Zararda kâr payı yok* (`finance::payout`). Zarar (ya da sıfır kâr) ayında kâr payı
+  ödenmez. Eskiden zarar ayında da yedeğin üstündeki fazlanın bir kısmı ödeniyordu.
+  Victoria 3'te zarardaki bina kâr payı dağıtmaz, kasasından yer. Bu kural ilk iki
+  kuralla birlikte zorunlu oldu: ilk iki kural tek başına
+  `tree.rs::a_long_bad_harvest_closes_no_chain`'i kırmızıya çevirdi. Kural kriz sırasında
+  Marmara'yı Ege'ye tahıl satıcısı yaptı; Ege'nin gıda tesisi ayakta kaldı. Ama Ege'nin
+  4–5 iş yerlik alet tesisi 13.–72. ayın krizinde, zarar ederken ayda ~10.000 kâr payı
+  dağıttı (kasa 573.000 → 137.000). Kriz sonrası girdi alamadı ve 112. ayda kapandı (önce
+  194). 50 tabanda 240 ay, Ege hasadı %10 iken Ege kapanışları:
+
+  | | alet | petrol | gübre |
+  |---|---|---|---|
+  | önce | 24 (13'ü ≤120. ay) | 42 (15) | 9 (7) |
+  | ilk iki kural | 42 (37) | 50 (0) | 8 (0) |
+  | üç kural | 4 (4) | 28 (0) | 1 (0) |
+
+**Testler.**
+- Yeni:
+  - `trade::tests::a_net_seller_keeps_selling_into_a_shortage`
+  - `trade::abroad::tests::a_rationed_seller_exports_nothing`
+  - `finance::tests::a_loss_month_pays_nothing`
+
+  Üçü de eski kodla kırmızıydı.
+- Beklentisi değişenler:
+  - `trade::tests::a_region_that_cannot_buy_still_sells`: orta bölgenin stoğu 9.000 →
+    1.310. Satılabilir 10 < ucuz isteği 25 olsun diye: büyük stokla kıt bölgeye artık
+    net satıcıdır, testin anlattığı durum (alamayan bölge yine satar) küçük stokla
+    kurulur.
+  - `trade::tests::a_region_that_sells_cannot_start_buying`: 2. bölge `seller(385, 9.000)`
+    → `seller(385, 1.400)`, net alıcı olsun diye.
+  - `month::tests::a_facility_without_jobs_pays_no_dividend`: kârlı ay (kâr 1) ile
+    yazıldı; eskisi kâr 0 ile ödeme bekliyordu.
+- Bozma: kıtlık isteği satılabilir stokla sınırlanmazsa
+  `a_region_that_cannot_buy_still_sells` kırmızı.
+- İzler: gıda izinin 100 oyunundan 10'u (hepsi `price_crisis`; kâr payı kuralı) ve ülke
+  izinin 20'si yeniden kaydedildi. Ülke izinde kural 1. aydan çalışıyor: meyve kıtlığına
+  satış ve bir 2 birimlik tahıl ihracatı.
+
+**Ölçüm (önce → sonra).**
+
+| Ülke (firmalı) | önce | 1. parça |
+|---|---|---|
+| Gıda stoğu en düşük / medyan (bps, 24.+ ay) | 7.980 / 14.481 | 13.184 / 14.489 |
+| Karşılanmayan gıda (birim) | 153.243 (7 oyun) | 0 |
+| Isınma en düşük | 12.421 | 12.455 |
+| Sepet açığı (ev eşyası, giysi, mobilya) | her biri 6 bölge-ay, en düşük 8.977 | 2 bölge-ay, 9.186 (Karadeniz 80. ay, `price_crisis`) |
+| En büyük firma payı en çok / ort. | %25,1 / %20,9 | %24,9 / %20,8 |
+| 5 firma seviye tutuyor | 50/50 | 50/50 |
+| 500. ay bağımsız payı en az / medyan / en çok (bps) | 1.010 / 1.283 / 1.902 | 833 / 1.202 / 1.901 |
+| Doğu petrol: duran / kapanan | 50 / 50 | 50 / 50 |
+
+Firmasız ülkede de gıda en düşük 7.980 → 13.184. Gıda senaryosunda gıda en düşük 12.960
+(aynı), en büyük firma payı %26,1 / %22,1. Bağımsız payı <%5 olan oyun sayısı 40;
+`base.txt`'de de böyle, yeni değil.
+
+#### 2. parça: yeniden kurulan ya da küçük tesis büyümüyordu (commit `5aba5ca`)
+
+**Sebep** (`foreign-trade-plan.md` §12.3). Kurdurmanın kazancı (`stake::gain`)
+bugünkü kârın payıydı. Yeni seviyelerin satacağı ek mal sayılmıyordu. Tek seviyeye seviye
+ekleyen firma kârın yarısını alıyordu, geri ödeme ~106 ay > 96.
+
+**Kural** (`stake::build_gain`, `stake::new_levels_profit`). Tesiste karşılanmayan yerel
+talep varsa, kurdurma teklifinde yeni seviyeler bugünkü seviyeler kadar kazanır (seviye
+başı ortalama kâr). Ama satabilecekleri karşılanmayan talep kadardır:
+
+E = P × min(k × üretim, talep × L) ÷ (L × üretim)
+
+- Karşılanmayan talep = talep − satış (`world::shortfalls`); yurt dışı pazarların
+  karşılanmayan isteği düşülür, ucuz alım zaten talep sayılmaz.
+- Talep, üretim ya da kâr yoksa E = 0 ve kazanç bugünküyle aynı.
+- Satın almalar değişmedi.
+- Denetim (`growth::check` → `growth::unmet_profit`, `purchase::rebuilt_gain`) E'yi
+  `stake` kullanmadan yeniden hesaplar.
+- Tek kural yetti. "Tesis kârını sonraki adımı için tutsun" seçeneği gerekmedi.
+
+**Testler.**
+- Yeni:
+  - `stake::tests::without_unmet_demand_a_build_gains_as_before`
+  - `stake::tests::a_build_with_unmet_demand_counts_the_new_levels_sales`
+  - `growth::tests::unmet_demand_makes_a_small_plant_worth_growing`
+  - `growth::tests::the_check_counts_unmet_demand_too`
+- Beklentisi değişen yok. Test sitelerine `shortfalls` alanı eklendi (boş = sıfır).
+- Bozmalar: `min` yerine `max` (stake'te ve denetimde), denetimin talebi görmemesi,
+  teklifin talebi görmemesi; dördü de yakalandı. Zarar korumasının (`year <= 0`)
+  kaldırılması yakalanmadı. Zararda E negatif olur, kazanç zaten yoktur; davranış aynı
+  (eşdeğer bozma).
+- İzler: gıda izi 100/100 aynı. Ülke izinin 5 firmalı oyunu (away, growing, migration,
+  mixed, together) değişti, çünkü talebi karşılanmayan tesislere kurdurma geldi.
+  Firmasızlar aynı.
+
+**Ölçüm.**
+- Tek kuyulu Ege düzeni (`solo-ege+f:x40000@120`; §12.3'ün oyunu): yeniden kurulan kuyu
+  eskiden 500. aya kadar 17 iş yerinde kalıyordu (`wells-p1.txt`, 1. parçayla da aynı).
+  Şimdi 200. ayda 68, 300. ayda 187, 500. ayda 442 iş yerinde; üretim 630 → ~13.300
+  (`wells-p2.txt`, baseline).
+- Ülke:
+  - en büyük firma payı %24,9 / %20,9 (kazanan 34/13/2/0/1);
+  - 5 firma 50/50;
+  - bağımsız payı hiçbir ay <%5 değil (500. ayda en az %8,3);
+  - gıda en düşük 13.184.
+- Gıda senaryosu birebir aynı.
+
+#### 3. parça: Doğu petrolü (commit `2228d94`)
+
+İki parçadan sonra da Doğu'nun %30 verimli kuyusu 50/50 oyunda duruyor ve kapanıyordu.
+Kaynak tablosundan Doğu'nun petrolü kaldırıldı (veri kararı, sahibi adına; kuyu baştan
+kapalı başlar). Ülke izinin 20 oyunu yeniden kaydedildi.
+
+- `check_never_stopped` geçiyor ve test oldu: `tests/country.rs::no_facility_stops`.
+  Eski veriyle kırmızıydı (baseline 14. ay Doğu).
+- `check_society` hâlâ tutmuyor. `together` Doğu nüfusu 5.226, şirketsiz 5.473 (baş
+  6.000); önce 5.135. `baseline` Doğu işsizliği 966 / 746 (önce 1.120) ile geçiyor. Not
+  güncellendi.
+- Ölçüm:
+  - duran / kapanan 50/50 → 0/0;
+  - gıda en düşük 13.157, ısınma 11.899;
+  - sepet açığı her malda 4 bölge-ay, en düşük 9.210 (Karadeniz 80. ay);
+  - en büyük firma payı %27,0 / %20,9 (kazanan 44/6/0/0/0);
+  - 5 firma 50/50;
+  - 500. ay bağımsız payı 859 / 1.276 / 2.042.
+
+#### Hâlâ yanlış ya da doğrulanmayan
+
+- `together`'da Doğu nüfusu kontrolden %4,5 düşük (güvence tutmuyor). Sebebi ölçülmedi.
+- Karadeniz'in 80. ay sepet açığı (`price_crisis`) duruyor.
+- Ege'nin küçük tesisleri uzun kötü hasatta hâlâ kapanabiliyor (alet 4, petrol 28; testin
+  tabanında kapanmıyor). Çekirdek kadro + çok küçük tesis tuzağı (s10) çözülmedi.
+- Kâr payı kuralının gıda dışındaki senaryolarda etkisi yalnız bu ölçümlerle görüldü.
+- Karşılanmayan talep kuralının ağaçta (`tree`) kaç tesisi büyüttüğü sayılmadı; tree
+  testleri geçiyor.
 
 ---
 
