@@ -1,6 +1,11 @@
 # Dış ticaret: ithalat ve ihracat (plan, 2026-12-03; koddan önce yazıldı)
 
-**Durum:** yalnız plan; kod yok. Kullanıcının isteği: "yurt dışına satış / ithalat" işine
+**Durum (2026-12-04):** 1–4. aşamalar uygulandı (`feat/companies`; af5b21b, 42b6b2c,
+06b7675, 58f9a42). Verilen kararlar ve gerekçeleri §10'da, ölçümler §11'de; plan metni
+aşağıda yazıldığı gibi duruyor, kodla ayrıldığı yerler §10'da. Gönderilen kurallarda
+(`scenarios/food.json`) dış ticaret **yok**; oyun bayt bayt aynı (iz 100/100).
+
+**İlk durum:** yalnız plan; kod yok. Kullanıcının isteği: "yurt dışına satış / ithalat" işine
 başlamak. Şimdilik dış dünya beş pazardır: **Avrupa, Amerika, Asya, Afrika, Rusya**. Bu
 ticareti normalde **devlet** yapar: gümrük oranlarını koyar, gümrük gelirini alır, o pazarın
 ne kadar pahalı olduğunu bizimkiyle karşılaştırarak alır ya da satar. Devletin kendi
@@ -578,7 +583,7 @@ sipariş kıtlık); başlangıçta girdi ülke dayanağı + taşımayla; rapor v
 farklı tesis listesi. (`goods-chains-plan.md` §4.6 son paragraf.) Dış ticaret bunun üstüne
 kurulur; bitmeden 2. aşama başlamaz (1. aşama başlayabilir).
 
-### 6.1 1. aşama: mekanizma, iz değişmez
+### 6.1 1. aşama: mekanizma, iz değişmez — UYGULANDI (af5b21b)
 
 **İş:** şema + doğrulama; `foreign.rs` (dayanak, fiyat, hareket, teklif); `settle`'de dış
 kaynaklar ve ihracat; kayıtlar, `check_foreign`, hazine; rapor ve iz (yalnız `foreign`
@@ -605,7 +610,7 @@ varken). Gönderilen `food.json`'a **dokunulmaz**.
   değil, test yakalamalı).
 - Süre: pazarsız 500 aylık oyun bugünküyle en çok %2 farklı; beş pazarla en çok %20 fazla.
 
-### 6.2 2. aşama: ülkede olmayan malların ithali
+### 6.2 2. aşama: ülkede olmayan malların ithali — UYGULANDI (42b6b2c)
 
 **Veri (karalama, gönderilmez):** `tests/tree.rs` ağacı; kullanıcının kaynak kararına göre
 bazı mallar hiçbir bölgede yok ya da tek bölgede (ör. ham petrol yalnız Güneydoğu'da, demir
@@ -627,7 +632,7 @@ gıda fiyatı ve en düşük gıda stoğu; hazine; dış ticaret dengesi (biriki
   değil, karar konusu).
 - Gönderilen oyunun izi değişmez (veri gönderilmedi).
 
-### 6.3 3. aşama: ihracat
+### 6.3 3. aşama: ihracat — UYGULANDI (mekanizma af5b21b, testler 06b7675)
 
 **Veri:** 2. aşama + pazarlar **alır**: Avrupa pamuk, meyve, kumaş; Rusya meyve, kumaş;
 Asya tahıl, kereste (örnek).
@@ -645,7 +650,7 @@ bölge-mal başına ihracat yön dönüşü (açılıp kapanma).
 - Firma ölçütleri sürer (en büyük pay ≤%50; 240. ayda ≥4 firma 40/50 oyunda).
 - Raporlanır (kabul değil): ihracatın seviye büyümesine ve firma kasasına etkisi.
 
-### 6.4 4. aşama: gümrük ve hazine raporu
+### 6.4 4. aşama: gümrük ve hazine raporu — UYGULANDI (58f9a42)
 
 **İş:** sayfada dış ticaret bölümü (mal başına ithalat/ihracat, denge, hazine); gümrük
 taraması.
@@ -768,3 +773,199 @@ fiyatı ve onları kullananların fiyatı.
 - **Oyunun başlangıç yılı** veride ya da senaryoda bulunmadı; şok ayları örnek.
 - **`firm.rs` sahibine ödeme** yalnız `to_owner` alanından okundu; dış ticaret onu
   değiştirmez.
+
+---
+
+## 10. Uygulandı (2026-12-04): ne yapıldı, hangi karar neden
+
+Aşama 1–4 `feat/companies` dalında. Kullanıcı uyurken, sormadan verilen kararlar burada;
+her biri Victoria 3'e en yakın seçenek olarak alındı ve gerekçesi yazılı. Ölçümler §11'de.
+
+### 10.1 Kod haritası
+
+- `src/foreign/rules.rs`: şema (`ForeignRules`, `OfficeRules`, `TariffRules`, `Tariff`,
+  `MarketRules`, `QuoteRules`, `MoveRules`, `Cycle`, `Shock`); bilinmeyen alan reddedilir.
+- `src/foreign.rs`: §5.2 doğrulaması, `sold_abroad`, `Foreign` (dayanak, kullanım,
+  teklifler, hareket, başlangıç varışı).
+- `src/trade/abroad.rs`: ofisin kuralları (dış satıcılar ve en iyi kapı, ithalatın derinliğe
+  kesilmesi, ihracat istekleri ve gönderileri, tesis başına yurt dışı alım).
+- `src/trade.rs`: `settle` dış satıcıları yurt içi satıcılardan sonra görür; `Settled`
+  (bölge kayıtları, yurt içi ve dış gönderiler).
+- `src/books/abroad.rs`: `check_foreign` (§3.2).
+- `src/world.rs`: `foreign_setup` (normal verimli ağaç), ülkede olmayan malın dayanağı,
+  ayın teklifleri, hazine (`World::treasury`), `MonthReport.foreign`.
+- `src/report.rs` / `src/html.rs`: `ForeignReport`, sayfadaki "Dış ticaret" bölümü.
+- `src/trace.rs`: `quote`, `froute`, `treasury` satırları yalnız dış ticaret varken.
+- Test verisi: `tests/common/foreign.json` (beş pazar), `tests/common/tree.json` (ağaç,
+  `tests/tree.rs`'ten taşındı, içerik aynı).
+
+### 10.2 Kararlar
+
+1. **Dayanak = normal verimli ağacın en ucuz başlangıç fiyatı.** Kuralların kopyasında her
+   kaynak her bölgede 10.000 bps, dış ticaret yok; `settle_refs` ile başlangıç fiyatları,
+   bölgeler arasında en ucuzu (taşımasız). Neden: dünya fiyatı ülkenin kendi kıtlığından
+   bağımsız olmalı (Vic3'e benzetme: dış pazarın fiyatı bizim kıtlığımızdan doğmaz; ayrıntısı kontrol edilmedi); kaynağı kıt
+   ülke yurt dışını yanlışlıkla ucuz görmez; ülkede hiç olmayan malın da dayanağı olur.
+2. **Ülkede hiç olmayan malın başlangıç fiyatı** = pazarların en ucuz başlangıç varışı
+   (kapıda fiyat + dış taşıma + gümrük, endeks 1) + bir adım iç taşıma; yalnız yurt içi
+   dayanağı olmayan mala yazılır. Yurt içi ülke dayanağının (en ucuz bölge + bir adım) aynısı.
+   Bunun için `catalog::yields` kaynağı hiçbir bölgede olmayan türü, malı bir pazar
+   **satıyorsa** kabul eder; yalnız alıyorsa reddeder.
+3. **Derinliğin tabanı** (ülkenin başlangıç kullanımı) normal verimli ağaçtan: bölgelerin
+   başlangıç talebinin toplamı. Neden: gerçek ülkenin başlangıç fiyatları artık dış varışa
+   bağlı; derinlik de onlara bağlı olsaydı döngü olurdu. Kurallardan çıkar.
+4. **Fiyat endeksi** kapı bölgesinin sepetidir (bu ay ÷ başlangıç): pazar fiyatı ülkenin
+   enflasyonuyla yürür, dış fiyat kendi başına sabit kalıp ülkeyi ezmez.
+5. **Kura tohumu** = `firms.tie_seed` (yoksa 0). **Kapı eşitliği** (aynı varış ya da aynı net)
+   tohum, ay, pazar kimliğinin karması, mal, bölge ve yön üstünden FNV kurasıyla; liste
+   sırası ya da pazar numarası kullanılmaz. Döngünün evresi de pazar kimliğinden.
+6. **İthalat marjı yalnız ucuz alımda.** Ucuz alım marjlı varışla (varış ÷ (1 − marj))
+   kıyaslanır ve ağırlıklanır; kıtlık alımı gerçek varışla, `highest`'e kadar. Ödenen her
+   zaman gerçek varış. Neden: ticaret yolu hacmi fiyat farkıyla büyür (görevde verilen Vic3 ilkesi); marj, yerli
+   üreticiyi küçük farklarda korur, kıtlıkta ülkeyi aç bırakmaz.
+7. **Yurt içi ve yurt dışı ucuz alım aynı tavanı paylaşır** (`max_cheap_bps`): yerli
+   üreticinin koruması dış ticaretle gevşemez.
+8. **"Alan bölge satmaz"** yalnız yurt içi açık pazardan hesaplanır (değişmedi). Yalnız
+   yurt dışından alan bölge yurt içine satmaya devam eder; alıcı olmayan bölge yalnız yurt
+   dışından alır.
+9. **Bu ay bir malı yurt dışından alan bölge onu yurt dışına satmaz** (aynı malda giriş-çıkış
+   döngüsü olmasın).
+10. **İhracat isteği:** pazar başına istek = derinlik × min(en büyük fark × çarpan, tavan);
+    fark = (marjlı net − kendi) ÷ kendi, marjlı net = (fiyat − dış taşıma − iç taşıma) ×
+    (1 − ihracat marjı), kendi = üreticinin fiyatı + ihracat vergisi. Bölgeler arası bölünme
+    kalan satılabilir × (marjlı net − kendi + 1) ağırlığıyla; bölgenin bütün pazarlara
+    gönderisi kalan satılabilir stokta kesilir. İstek (kesilmeden önce) üreticinin talebi
+    sayılır (dış talep üretimi büyütsün diye; Vic3 ayrıntısı kontrol edilmedi).
+11. **İhracat yurt içinden sonra:** kalan satılabilir stok = stok − kendi sipariş × (1 +
+    yedek) − yurt içi gönderiler. Yurt içi alıcı önce gelir; dışarı yalnız artan gider.
+12. **Üretici kendi fiyatını alır; ihracat vergisi yalnız hazineye; ofis kâr etmez.** Pazar
+    fiyatı ile üretici fiyatı arasındaki fark (taşıma ve marj sonrası) kimsenin kasasına
+    girmez; ülkeye dışarıdan para girişi yalnız satılan malın bedelidir.
+13. **Hazine yalnız birikir** (harcama yok; devlet dinamikleri sonraya).
+14. **Pazar listesi boş olabilir** (0–16); oyun dış ticaretsiz oyunla aynıdır.
+15. **Fiyat hareketi:** eğilim 12 ayda bir basamakla bileşik; döngü üçgen dalga (tohumlu evre);
+    şoklar çarpan; sonuç [100, 100.000] bps'e kırpılır. Hepsi tamsayı.
+16. **Test verisi** (`tests/common/foreign.json`, gönderilmez): kapılar Marmara, Ege,
+    Akdeniz, Karadeniz, Doğu, Güneydoğu (İç Anadolu kapısız); adımlar §2.3 tablosundan
+    (Avrupa M2/E3/A4/K4, Amerika M6/E6/A6, Asya M4/A3/D2/G2, Afrika M4/E4/A3, Rusya
+    M3/K2/D2); mallar §7.2 tablosundan; satış payları %85–95, alış payları %110–120;
+    derinlik satarken %15–20, alırken %10–15; gümrük ham mal %10, işlenmiş %25 (çelik ve
+    alet %30), ihracat 0; marjlar %5, fark çarpanı ×2, ihracat tavanı %50; fiyatlar sabit
+    (hareket yok). Hiçbiri ölçüme göre ayarlanmadı.
+
+### 10.3 Plandan ayrılan yerler
+
+- §6.1 `tests/foreign.rs` "gıda + tahıl + tuz" küçük dünyası yerine tam ağaç + beş pazar
+  kullanıldı (aynı bağımsız hesap; daha çok yol). Sıraya bağımsızlık proptest değil, ters
+  çevrilmiş pazar listesiyle aynı dünya testi.
+- Ülkenin başlangıç kullanımı (derinliğin tabanı) gerçek ağaçtan değil normal verimli
+  ağaçtan (karar 3).
+- 3. aşamanın kodu 1. aşamayla birlikte geldi (aynı `settle`); 3. aşamanın commit'i
+  testlerdir.
+
+### 10.4 Testler ve bozma denemeleri
+
+Birim: `foreign::tests` (doğrulama retleri, hareket, teklif, başlangıç varışı, tohum),
+`trade::abroad::tests` (marj, ortak tavan, kıtlık, derinlik, yurt içine satış, ihracat
+önceliği ve marjı, giriş-çıkış yasağı, sıradan bağımsızlık, kapı kurası),
+`catalog::tests` (her yerde olmayan kaynak). Bütünleşik (`tests/foreign.rs`): bağımsız hesap,
+boş pazar = aynı oyun (iz), ters sıra = aynı oyun, ülkede olmayan ham petrol, ihracat
+yalnız artandan, kapı fiyatı kendi sepetiyle, sayfa. Test sayısı 341 → 376.
+
+Bozmalar (her biri sonra bayt bayt geri alındı), hepsi yakalandı: derinlik yok sayılır;
+ucuz ithalatta marj yok; ihracatta yedek yok; hazineye ithalat gümrüğü girmez; ithal eden
+bölge ihraç eder; ülkede olmayan malın dayanağı yazılmaz; dış pazar istisnası yok; gümrük
+sınır değeri yerine pazar fiyatına; pazar isteği talebe girmez; ucuz alım tavanı gevşer;
+endeks hep Marmara'dan (ilk denemede **yakalanmadı**, kapı fiyatı testi eklendi); sayfada ad
+kaçırılmaz; dış ticaretsiz oyunda bölüm çıkar. Derinlik, yedek ve giriş-çıkış bozmalarını
+yalnız birim testleri yakaladı: beş pazarlı ağacın 60 ayında bu sınırlara hiç dayanılmıyor.
+
+## 11. Ölçümler (2026-12-04)
+
+50 oyun (`trace::games()`: 10 senaryo + 40 geliştirme dünyası) × 500 ay, firmalı gönderilen
+kurallar + ağaç; "+f" = beş pazar (`tests/common/foreign.json`), "eksik" = s7–s10'daki
+kaynağı eksik ağaç (ham petrol yalnız Marmara ve Güneydoğu'da, orman Doğu ve Güneydoğu'da
+yok, …). Oran 24. aydan sonra. Program: `target/backup/s11/exp`.
+
+### 11.1 Dört düzen
+
+| | ağaç | ağaç+f | eksik | eksik+f |
+|---|---|---|---|---|
+| hata | 0 | 0 | 0 | 0 |
+| kapanan tesis (50 oyunda) | 10 (Doğu orman) | **50**: Ege petrol 20, İç Anadolu petrol 20, Doğu orman 10 | 0 | 0 |
+| gıda stoğu en düşük / medyan (bps) | 13.033 / 14.392 | 13.113 / 14.380 | 13.171 / 14.510 | 13.158 / 14.517 |
+| ısınma en düşük | 12.422 | 13.108 | 12.389 | 12.476 |
+| mobilya <%95 bölge-ay | 0 | 0 | 310 | 142 |
+| Doğu+Güneydoğu mobilya 25–35. ay en düşük | %100 | %100 | %86,7 | %87,8 |
+| sepet açığı Doğu / Güneydoğu mobilya (bölge-ay) | 0 / 0 | 0 / 0 | 120 / 185 | 15 / 120 |
+| en büyük firma payı en çok / ort. | 27,5 / 20,7 | 25,7 / 20,6 | 26,1 / 21,2 | 24,8 / 20,8 |
+| gümrük = 500. ay hazine (oyun başına) | 0 | 360.235 TL | 0 | 317.077 TL |
+| ithalat (sınır) / ihracat, TL/yıl | 0 / 0 | 70.557 / 32.472 | 0 / 0 | 78.428 / 51.811 |
+| net dışarı akan, TL/yıl (satış hasılatının %'si) | 0 | 38.084 (%0,11) | 0 | 26.616 (%0,08) |
+| süre (50 oyun, tek düzen) | 8,8 s | 8,9 s | 8,3 s | 8,5 s |
+
+Hane malı fiyatları (24–500. ay, bölge ortalaması) dört düzende de %1'in altında farklı;
+taşınan paylar da öyle (eksik+f'de petrolün yurt içi taşınan payı %56 → %45: dışarıdan geliyor).
+
+### 11.2 Pazar ve mal başına hacim (birim/oyun, 500 ay)
+
+ağaç+f: Asya petrol satar 528.201, Rusya petrol satar 416.431, Afrika petrol satar 213.755;
+Avrupa meyve alır 122.461, Rusya meyve alır 104.913, Asya tahıl alır 91.108, Asya kumaş
+alır 31.057; Rusya çelik satar 19.258, Avrupa çelik 11.997, kimyasal 10.056; Afrika alet
+alır 9.040; kalanlar 5.000'in altında (Amerika her malda < 500).
+
+eksik+f: Asya petrol 622.133, Rusya petrol 507.959, Afrika petrol 200.722, Afrika demir
+115.290; Avrupa meyve alır 194.555, Rusya meyve 189.425, Asya tahıl 137.826, Asya kumaş
+70.997; Rusya tomruk satar 6.595 (hepsi Doğu'ya); işlenmiş mal ithalatı neredeyse sıfır
+(< 50).
+
+### 11.3 Gümrük taraması (ihracat 0, bütün ithalat aynı oran)
+
+| ithalat gümrüğü | 0 | 1.000 | 2.500 | 5.000 |
+|---|---|---|---|---|
+| ağaç+f: ucuz ithalat payı (bütün girdi alımında) | %0,42 | %0,17 | %0,23 | %0,03 |
+| ağaç+f: ithalat (sınır) TL/yıl | 366.200 | 217.675 | 56.098 | 3.348 |
+| ağaç+f: kapanan yerli tesis | 333 (5 bölgede petrol 50'şer, 3 bölgede demir 25–30) | 250 (5 bölgede petrol) | 20 (İç Anadolu petrol) | 0 |
+| ağaç+f: hazine 500. ay | 0 | 888.784 | 582.981 | 69.681 |
+| ağaç+f: net dışarı akan TL/yıl | 319.395 (%0,99) | 174.933 (%0,54) | 23.141 | −29.556 |
+| eksik+f: ucuz ithalat payı | %0,12 | %0,00 | %0,00 | %0,00 |
+| eksik+f: Güneydoğu mobilya açığı (bölge-ay) | 85 | 120 | 184 | 185 |
+| eksik+f: hazine 500. ay | 0 | 327.455 | 256.250 | 8.162 |
+
+(Kapanan sayısı Doğu orman kapanışları hariç.) Gümrük 0 iken hazine 500 ay boyunca 0
+(kabul ✓). **§6.4 kabulü "gümrük arttıkça ucuz ithalat payı monoton azalır" tutmadı:**
+1.000'de %0,17, 2.500'de %0,23. Sebep ölçüldü: 1.000 bps'te bütün petrol kuyuları kapanıyor,
+petrol ithalatı ucuz alımdan kıtlık alımına dönüyor (pay düşüyor ama ithalat büyük). İthalat
+hacmi ve kapanan tesis gümrükle monoton azalıyor.
+
+### 11.4 Riskler (ölçülen)
+
+1. **İthalat yerli türü siliyor.** Varsayılan gümrükle (ham %10, işlenmiş %25–30) 50 oyunun
+   20'sinde Ege ve İç Anadolu petrol kuyuları 15. ayda duruyor, 50–55. ayda kapanıyor;
+   kapanış kalıcı. İşlenmiş mal gümrüğü de %10 olunca (1.000 taraması) beş bölgenin petrolü
+   50 oyunun hepsinde kapanıyor (ithal kimyasal yerli ham petrol talebini düşürüyor);
+   gümrük 0'da üç bölgede demir de gidiyor. Gümrük %25'te yalnız İç Anadolu (20 oyun), %50'de
+   hiçbiri. Kapanan kuyuların yerini ithalat dolduruyor: gıda, ısınma ve sepet bozulmuyor.
+   Ama dış fiyat yükselirse (şok, ileride) ülke petrolü üretemez: kuruluş/yeniden kuruluş
+   mekanizması dış ticarette ithalat yüzünden kapananı geri getirmiyor (açılmadı, ölçülmedi).
+2. **Para akışı sınırlı ama tek yönlü.** Net dışarı akış satış hasılatının yılda %0,1'i
+   (varsayılan gümrük), gümrüksüzde %1'i; 500 ayda birikimli. Hazine yılda ~8.600 TL
+   (hasılatın %0,03'ü) doğrusal büyüyor; harcanmıyor. Dengeleyici yok.
+3. **İhracat iç kıtlık yaratmadı.** Gıda/ısınma en düşük stoğu ve sepet karşılaması
+   dış ticaretle kötüleşmedi; ihraç eden bölgede o malı kullanan tesis hiç kıtlık çekmedi
+   (test). Meyve ve tahıl ihracatı büyük (ayda 200–400 birim pazar başına).
+4. **Mobilya açığı kapanmadı.** Tomruk yalnız Rusya'dan ve yalnız Doğu kapısından (2 adım)
+   geliyor: Doğu'nun açığı 120 → 15 bölge-ay; Güneydoğu'nun 185 → 120 (Güneydoğu'ya tomruk
+   satan pazarın kapısı yok; Doğu'dan iç taşıma pahalı). En düşük %86,7 → %87,8.
+5. **İhracat pahalı ormanlara iş vermedi.** Kereste ihracatı sıfır (Asya alır, ama kapıları
+   Akdeniz/Doğu/Güneydoğu; pahalı ormanlar Marmara, Ege, İç Anadolu'da, net fiyat marjı
+   geçmiyor); orman üretimi değişmedi. Tomruğu alan pazar yok.
+
+### 11.5 Doğrulanmayanlar
+
+- Şok ve döngü yalnız birim testinde; hareketli fiyatla 500 aylık ölçüm yapılmadı.
+- Firmasız kurallarla ölçülmedi; gönderilen tek tesisli `food.json`'a dış pazar eklenip
+  ölçülmedi.
+- Kapanan yerli tesisin sonradan geri gelip gelmediği (yeniden kuruluş) ayrıca izlenmedi;
+  kapanış sayısı 500. ay durumudur, yeniden açılan 0.
+- §6.3'ün "ihracat yön dönüşü ≤ 20" ve "firma kasası 380 → 500" ölçütleri ölçülmedi.
