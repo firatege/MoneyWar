@@ -1311,18 +1311,120 @@ tesis vardır, firmalar o tesisin parçalarını (seviyelerini) alır ya da kura
    çok seviyesi olan firma bir seviye kaybeder; en çok seviyede birden çok firma
    eşitse **her biri** birer seviye kaybeder. Birden çok seviye kaldırılacaksa kural
    seviye seviye uygulanır.
-5. **Kapanış kalkar.** `closes_broke` ve çıkış (`exit`) silinir. Bugünkü boşluk
-   süresince (`idle_use_bps` altında `idle_months` ay) kullanılmayan seviyeler
-   kaldırılır (bugünkü `closing_places` fikri, tam seviye olarak). Çekirdek kadro şimdilik
-   tesis başına 6 kalır; 1. adımın ölçümünden sonra yeniden bakılır (aşağıda: bölgede
-   12 yerine 6 çekirdek işçi).
-6. **Dış parayla kurtarma** (bugünkü devir): firmalar o tesisteki seviyelerini kaybeder,
-   bütün seviyeler bağımsız olur (bugünkü kuralla aynı). Gönderilen kurallarla bunun
-   olmaması güvencesi sürer.
+5. **Kapanış kalkar** (2026-12-03'te güncellendi). `closes_broke` ve çıkış (`exit`)
+   silinir. Bugünkü boşluk süresince (`idle_use_bps` altında `idle_months` ay)
+   kullanılmayan seviyeler kaldırılır (bugünkü `closing_places` fikri, tam seviye
+   olarak). Çekirdek kadro tesis başına 6'dır. Eski metin: "son seviye kapanmaz".
+   Yeni kural: kadrosuz (durmuş) tesis 9. karara göre küçülür ve son seviyesi de gider.
+6. **Dış parayla kurtarma yok** (2026-12-03'te değişti). Eski kural: parası en küçük
+   kadroya yetmeyen ama çalışabilecek tesis en çok 12 ayda bir dış parayla kurtarılırdı
+   (`take_over`, `min_crew_bps`, `takeover_months`); firmalar o tesisteki seviyelerini
+   kaybederdi. Yeni kural: dış para hiç yoktur; bu kurallar, rapordaki `injection` ve
+   `last_takeover` silindi (izde sütunlar sabit −1 ve 0 olarak yazılır, biçim aynı).
+   Parası yetmeyen tesis durur ve 9. karara göre küçülür.
 7. **Eş görünen bölgeler arasındaki eşitlik:** aşağıdaki "Çözülen sorular" 8.
 8. Satın alma işi (ef85edf) ara nokta olarak commit edildi; seçim fonksiyonu
    (`entry::best`, `entry::decide`), geri ödeme hesabı ve kontroller
    (`purchase::check`) yeniden kullanılır.
+9. **Kurtarma yok; kadrosuz tesis küçülür ve kapanır; yeniden açılma** (2026-12-03,
+   kullanıcı onayladı; kod `finance::closing_places`, `month::closing`/`closes`,
+   test `tests/closing.rs`).
+   - *Durmuş tesis:* kadrosu ve işi 0 (yapım yok). Her ay bir büyüme adımı kadar tam
+     seviye kaybeder; kaldırma sırası 4. karardır. Eşit firmalar yüzünden adım hiçbir
+     seviye kaldırmıyorsa en az bir seviye kaldıran en küçük sayı kullanılır (kapanış
+     takılmaz). Son seviye de gider: seviyesiz tesis **kapalıdır**.
+   - *Kapalı tesis:* iş, sipariş, satış, alım ve fiyat değişimi yoktur; fiyatı donar,
+     beklenen talebi 0, öğrenmez, büyümek istemez, firmalar seviye alamaz/kurduramaz.
+     Alıcıları malı bütünüyle dışarıdan, kıtlık alımı olarak alır (`max_cheap_bps`
+     uygulanmaz; yerel satıcı yok).
+   - *Para ve mal:* kapandığı ay tesisin bütün kasası kâr payı olarak ödenir; firmalar
+     payı **ay başı defterine** göre alır (`firm::paying_ledgers`), çünkü ay sonu defteri
+     boştur. (Eski metin: bağımsız seviye yoksa yuvarlama artığı kapalı tesisin kasasında
+     kalır; s8'de düzeltildi, aşağıda.) Kalan mal ve girdiler hurdaya çıkar (`scrapped`; değeri zarar olarak
+     yazılır). Defter: mal `açılış + üretim = satış + hurda + kapanış`, girdi `açılış +
+     alım = kullanım + hurda + kapanış`; bütün hesaplar her ay tutar.
+   - *Para ve mal, kapanış artığı (2026-12-03, s8):* kapanan tesisin kasasında yuvarlama
+     artığı **kalmaz**: kapanış ayında sahip sayısından küçük artık (`P − Σ ⌊P × k_f / L⌋`)
+     tesise geri yazılmaz; bağımsız payı gibi **dışarıdaki sahiplere** (ülkenin küçük
+     sahipleri; oyunun dışı) gider: `firm::PlantPay::closes` iken `firm::unpaid` 0'dır
+     ve bağımsız denetim `unpaid_of` aynısını ister. Firmalar ⌊P × k_f / L⌋ alır, en
+     çok sahip sayısından az kuruş dışarı çıkar. Kapalı tesisin kasası her zaman 0'dır; defter denetimi
+     (`books::are_levels_whole`) ve test kontrolü (`tests/common` `check_shrinking`) bunu
+     ister. Test `firm::tests::a_closing_plant_keeps_no_remainder`.
+   - *Üretemeyen tesis bekler (Idle; 2026-12-03, s8).* Hasat 0 ya da bir girdisinin
+     bölgede hiç stoku yoksa (`setup::Conditions::can_make`) tesis o ay hiçbir şey
+     yapamaz. Eskiden bütün kadroyu ödemeye devam eder, kâr payı dağıtır, parası bitince
+     durur ve kapanırdı; kriz bitince geri gelemezdi (üç güvence testi kırmızıydı). Yeni
+     kural (Victoria 3'te girdisi olmayan bina çalışanını çıkarır, seviyelerini tutar):
+     - kararı `Decision::Idle`: işleri çekirdek kadroya iner (en az 1 bekçi; hiç işi
+       yoksa açmaz), seviyelerini ve kasasını tutar;
+     - fiyatı ve beklentileri donar (satış yokluğunu talep yokluğu sanmaz), kâr payı
+       ödemez (bütün kasa yedek), büyümek istemez;
+     - toparlanırken (`Streaks::recovering`: bekleme bitti ama işler henüz
+       gerekenin altında) bir aylık girdi bulduğu ay gereken işleri bir anda açar
+       (`plan::choose`). (Toparlanırken ek kâr payını kesen bir kural da denendi; hiçbir
+       test ona bağlı çıkmadı, mutasyonu yakalanmadı, kaldırıldı.)
+     Testler `plan::tests::a_facility_that_cannot_make_anything_keeps_only_its_core`,
+     `plan::tests::a_newly_opened_facility_opens_its_jobs_at_once`,
+     `tests/economy.rs::a_facility_that_cannot_make_anything_waits_without_paying_out`.
+     Durmuş (kadrosu ve işi 0) tesis bundan farklıdır: parası bir maaşa yetmemiştir ve
+     küçülür. Hasat çok düşük ama 0 değilse (kötü hasat) tesis tam kadroyla az üretir;
+     zarar ederse küçülür, parası biterse durur: bu yapısal sayılır.
+     Neden küçülme hızı değil: geçici krizde (12 ay hasat 0) tesisi hiçbir küçülme hızı
+     kurtarmıyordu; parayı yiyen, iş yokken ödenen maaşlar ve kâr payıydı. Ölçüldü (s8
+     `tr` izi): Ege gıda tesisi hasatsız 12 ayda kasasının tamamını maaş ve kâr payına
+     veriyordu.
+   - *Yeniden açılma (yeniden kuruluş; 2026-12-03, s8; kod `found.rs`, kural
+     `found_wait_months` = 6).* Kapalı tesis, **türün bölgede olduğu** yerde (kaynağı olan;
+     `is_present`) yeniden kurulabilir. **İlk adım** bir büyüme adımıdır (`level_step(0)`;
+     bugün 1 seviye); o adımın iş yerleri beklenen dolulukta çekirdek kadroyla bir yapanı
+     tutamıyorsa, tutan en küçük seviye sayısıdır (`found::first_levels`; kullanıcı
+     onayladı). Ağaçta çoğu türün tek seviyesi çekirdek kadrodan küçüktür; Victoria 3'te de
+     yeni binanın ilk seviyesi çalışan bir binadır. Her ay, kapalı ve kuruluşu sürmeyen her
+     tesis için:
+     - *Görülen talep:* bölgedeki alıcılarının ayın talebi − yerelde aldıkları (`Seen`,
+       ayın raporlarından). Satış = bu açık ile ilk adımın üretebileceğinin küçüğü
+       (doluluk × iş yeri − çekirdek kadro, × işçi başı üretim × hasat).
+     - *Fiyat:* yeni tesisin birim maliyeti (maaş, girdiler, dış bedel) + çekirdek kadro
+       maliyeti, normal marjla (`market::normal_price`). Girdi fiyatı bölgedeki üreticinin
+       fiyatı, yoksa en ucuz varış fiyatı (başka bölgenin fiyatı + taşıma).
+     - *Kârlılık:* kâr = satış × fiyat − **bütün açılan işlerin** maaşı (çekirdek kadro
+       dahil, işçi sayısı yukarı yuvarlanır) − girdiler − dış bedel > 0. Ayrıca fiyat
+       kapalı tesisin donmuş fiyatını (alıcıların talebi o fiyatla ölçüldü) ve aynı malın
+       dışarıdan en ucuz varış fiyatını aşmamalı (aşarsa alıcılar ucuz alımı sürdürür ve
+       yeni tesis satamaz). Hasat 0 ya da bir girdisi bölgeye ulaşamıyorsa hesap yoktur.
+     - *Bedel:* iş yerleri × iş yeri değeri (yapım) + açılış kasası (maaş ×
+       `start_cash_months`).
+     - *Önce firmalar:* kârlı görünen kuruluş her firmaya bir kurdurma teklifidir
+       (`growth` gibi `Build`; kazanç firmanın verimiyle, geri ödeme `stake::payback` +
+       yapım ayları; kasası yetmeyen teklif vermez). Teklifler büyüme ve satın almayla
+       aynı seçimden geçer (`entry`); seçilen firma beklemeden kurar, seviyeler onundur.
+     - *Sonra bağımsızlar:* kuruluş arka arkaya `found_wait_months` (6) ay kârlı
+       göründüğü hâlde hiçbir firma kurmadıysa bağımsızlar kurar ve ilk adımın bedelini
+       **dışarıdan getirir**. Kârlı görünmediği ay sayaç sıfırlanır. Bu oyunda kalan
+       tek dış paradır. Neden: Victoria 3'te özel sektör (yatırım havuzu) kârlı binayı
+       kendisi kurar; burada bağımsızlar ülkenin küçük sahipleridir (bağımsız seviyeler
+       ve onların kâr payı zaten oyunun dışındadır). Firmasız oyun bu yoldan toparlanır.
+     - *Kuruluş:* yapım süresi büyümeyle aynıdır; yapım sürerken tesisin fiyatı
+       hesaplanan fiyatta durur, beklenen talebi hesaplanan satıştır. Getirilen paranın
+       yapım payı seviyelere, kalanı kasaya girer; yapım yürümezse firmanın parası geri
+       döner (bağımsızlar bir şey getirmemiş sayılır).
+     - *Denetim:* `found::check` her kuruluşu karar kodundan bağımsız olarak (u128)
+       yeniden hesaplar; dokunulmayan tesislerin değişmediğini denetler. Defterler
+       (`books`) ve test kontrolleri getirilen parayı (`founding`) sayar.
+     - Tür bölgede yoksa kurulmaz. Özel durum yoktur: kriz kuralı ve kuruluş her tesise
+       aynı uygulanır.
+   - *Durmuş tesis satılmaz ve kurdurulmaz (s8):* kadrosu ve işi 0 olan açık tesis
+     (`Company::is_stopped`) seviye satmaz (`purchase::is_for_sale`, `is_fair`) ve
+     kurdurma hedefi değildir (`growth::wanted`, `growth::check`); küçülüyor. Testler
+     `purchase::tests::a_stopped_plant_offers_no_levels`,
+     `growth::tests::only_a_plant_that_wants_to_grow_is_offered`.
+   - *Talebi olmayan tür kapalı başlar (s8):* başlangıçta bölgede alıcısı ve dışa satımı
+     olmayan tür seviyesiz, kapalı başlar; fiyatı bir birimlik tesisin fiyatıdır (yeniden
+     kuruluşun dayanağı). Test
+     `setup::tests::an_absent_user_adds_no_local_demand_and_an_unwanted_type_starts_closed`.
+   - Testlerin tam listesi, sonuçlar ve deney tablosu: `goods-chains-plan.md` §4.6,
+     "Yeniden kuruluş, bekleyen tesis ve s8 deneyi".
 
 ### Önerilen hesaplar (kâr payının bölünmesi 4. adımda yazıldı; satın alma fiyatı 5. adımda)
 
@@ -1485,6 +1587,15 @@ Aşağıdakiler artık kuraldır; önceki açık soruların yerini alır.
 8. **Eş görünen bölgeler.** 5. adımda önce kuralsız ölçülür. Firmalar tıkanırsa
    tohumlu, deterministik rastgele eşitlik bozma eklenir (aynı tohum, aynı oyun);
    Victoria 3 bu tür eşitlikleri rastgelelikle bozar.
+9. **Kaybeden sıradaki teklifine geçer (kural A, 2026-12-03).** Ayın seçimi turlarla
+   yapılır: her turda bu ay işi olmayan firmalar, bu ay alınmamış tesislerdeki kasasına
+   yeten en iyi tekliflerini söyler; her tesis bugünkü sırayla (kısa geri ödeme → komşu →
+   az para → tohumlu kura) bir firmaya gider, kaybedenler o tesis olmadan sonraki tura
+   geçer; eşit kalan tesis o ay kapanır. Firma ayda bir iş, tesis ayda bir iş. Neden:
+   Victoria 3'te yatırım havuzu yalnız para ve satılık olanla sınırlıdır, kimse başkası aynı
+   yeri istedi diye boş kalmaz; eski kural en kısa geri ödemeli tek tesise yığılıp kaybedenleri
+   aylarca boş bıraktığı için tek firmayı %50'nin üstüne çıkarıyordu (`goods-chains-plan.md`
+   §4.5, 2.8).
 
 ### 3. adımın ölçümü: seviye birimi (2026-12-03)
 

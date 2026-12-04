@@ -1217,6 +1217,1016 @@ seçenek izi yeniden kaydettirir.
 B + maaş kuralı birleşimi ve B'nin testleri ölçülmedi (A'nın "yalnız geri alma" biçimi
 E olarak ölçüldü). E ve F gerçek küçük türlerle ve 1.200 aylık oyunla denenmedi.
 
+#### Kömürün bölgelere dağılımı (öneri; kullanıcının kararını bekliyor, gönderilmedi)
+
+**Durum.** Maaş kuralı E ("indirimi geri al") çalışma ağacında uygulandı (commit yok);
+bu ölçümler E ile yapıldı. `scenarios/food.json` yine yalnız gıda + tahıl. Deney karalama
+klasöründe (`s2/exp2`): 50 oyun × 500 ay, firmalı, ısınma payı 2.600; ölçümler 24. aydan
+sonra. Verim sırası Marmara, Ege, Akdeniz, İç Anadolu, Karadeniz, Doğu, Güneydoğu; üç
+değişkende ülke toplamı aynı (70.000).
+
+**En düşük verim.** Kurallar 84 bps'yi kabul ediyor (kömür ocağı işçi başına 120 ×
+verim ≥ 1 birim; 83'te `InvalidRules`). Ama başlangıç daha önce duruyor: yakıt
+deposunun başlangıç fiyatı yerel kömürle kurulduğu için verim düşükse pay maliyete
+yetmiyor (`InvalidStart`, "temel ihtiyaçtaki pay, tesisin kendi maliyetine yetmiyor").
+Diğerleri 10.000'deyken 50 oyunun hepsinin başladığı en düşük verim Marmara ve Ege'de
+2.334, diğer beş bölgede 2.250 bps (bir altında 20–50 oyun başlamıyor). **Bir bölgede
+hiç kömür olmaması kodsuz mümkün değil:** kaynak her bölgede zorunlu çarpan ve verim
+≥1; ayrıca başlangıç fiyatı yerel kömürden kuruluyor. İlk keskin deneme (yoksul dört
+bölge 1.500) bu yüzden 50/50 oyunda başlamadı; (c) yoksulları tabanın biraz üstüne aldı.
+
+| | a: eşit | b: düzensiz | c: keskin |
+|---|---|---|---|
+| Kömür verimi (bps) | 7 × 10.000 | 5.000; **20.000**; 5.000; 10.000; **20.000**; 5.000; 5.000 | 2.400; **28.200**; 2.400; 4.000; **28.200**; 2.400; 2.400 (iki bölge %80,6) |
+| Başlangıç hatası | 0 | 0 | 0 |
+| Isınma, bölge-ay min / medyan | %127,2 / %145,3 | %117,7 / %145,2 | %129,9 / %144,9 |
+| Bölge başına min (Mar, Ege, Akd, İçA, Kar, Doğ, GDo) | hepsi %127,2 | 128,3; 122,6; 128,3; 128,8; 117,7; 128,3; 132,5 | 136,7; 132,8; 137,2; 129,9; 132,8; 136,8; 136,5 |
+| Bölge başına medyan | %145,0–145,5 | %145,0–145,7 | %144,7–145,7 |
+| 3+ ay üst üste <%95 | 0 | 0 | 0 |
+| Bölgeler arası kömür (25–500. ay, oyun başına) | 496 birim, 6 yol (hepsi Karadeniz'e) | 2,36 milyon (üretimin ~%15'i), 14 yol | 2,85 milyon (~%18), 10 yol |
+| En büyük yollar | — | Kar→Mar %17,7, Kar→Doğ %17,5, Kar→GDo %11,9, Ege→Mar %11,1, Ege→Akd %10,7 | Kar→İçA %13,6, Kar→Mar %12,7, Ege→İçA %11,3, Kar→Doğ %11,3, Ege→Mar %10,8 |
+| Kömür fiyatı farkı (en pahalı − en ucuz) / en ucuz, ay ort. / medyan / en çok | %4,6 / 0 / %27,5 | %92 / %86 / %107 | %255 / %239 / %282 |
+| Ort. kömür fiyatı (kuruş) | 196–204 | zengin 154–156, İçA 200, yoksul 279–297 | zengin 142–144, İçA 331, yoksul 468–507 |
+| Yakıt fiyatı farkı, ay ort. / medyan / en çok | %7,3 / 0 / %34 | %8,9 / %4,0 / %42 | %17 / %14 / %57 |
+| Ort. yakıt fiyatı (kuruş) | 607–648 | 590–628 | 541–628 (yoksulda daha ucuz) |
+| En düşük gıda stoğu (bps; yalnız gıda E ile 12.911) | 12.926 | 13.071 | 12.907 |
+| Dış parayla kurtarma | 0 | 0 | 0 |
+| Bağımsızların <%5'e indiği ay | medyan 455 (370–485); 29 oyunda hiç | 50 oyunun hiçbirinde inmiyor | 50 oyunun hiçbirinde inmiyor |
+| Son 120 ay: satın alma / kurdurma (50 oyun) | 5.406 / 74 | 4.396 / 101 | 3.790 / 133 |
+| … satın alma bölge başına | 916; 556; 680; 838; 595; 823; 998 | 825; 645; 418; 370; 392; 653; 1.093 | 808; 457; 499; 392; 435; 441; 758 |
+| 500. ayda firmaların seviye payı (bölge başına, %) | 78; 79; 86; 89; 83; 89; 85 | 63; **84**; 67; 78; **96**; 75; 75 | 62; **89**; 63; 63; **92**; 69; 69 |
+| 500. ayda firmalı yakıt + kömür seviyesi (50 oyun) | 3.670; 3.474; 3.238; 4.430; 3.493; 4.269; 3.497 | 2.042; 3.427; 1.755; 3.681; 4.218; 2.309; 2.013 | 2.026; 3.527; 1.734; 2.100; 3.716; 2.289; 1.992 |
+| 240. ayda 5 firmanın da seviyesi var | 41/50 (≥4: 49) | 50/50 | 50/50 |
+| En büyük firmanın satış payı, son 60 ay (en çok / ort.) | %68,6 / %49,5 | %63,5 / %50,0 | %55,3 / %42,4 |
+
+Okuma (sayı ayarlanmadı):
+- **E ile ısınma her dağılımda yeterli:** üç değişkende de 3 ay üst üste %95 altı yok, en
+  düşük %117,7. Gıda bozulmuyor (en düşük stok yalnız gıdalı oyunla %1,3 içinde, kurtarma 0).
+- **Eşit kömür ticaret yaratmıyor:** oyun başına 476 ayda 496 birim; kömür fiyatı bölgeler
+  arasında çoğu ay aynı. Kömür taşınabilir bir mal olarak anlamsız kalıyor.
+- **Düzensiz dağılım gerçek bir ticaret ağı kuruyor:** yoksul bölgeler kömürlerinin bir
+  kısmını Karadeniz ve Ege'den alıyor; fiyat farkı taşıma bedelini aşıyor (b'de yoksul
+  kömür ~1,9×, c'de ~3,4×).
+- **Kömür zengini bölgeler firmaları çekiyor:** 500. ayda Karadeniz ve Ege'de seviyelerin
+  %84–96'sı firmalarda, yoksul bölgelerde %62–75; eşitte bölgeler arasında fark küçük.
+  Son yıllardaki satın almalar ise yoksul bölgelere kayıyor (zengin bölgelerde satılacak
+  bağımsız seviye kalmamış); bağımsızlar ülke genelinde %5'in altına hiç inmiyor.
+- **Yoksul bölgede yakıt daha ucuz (c'de belirgin):** ölçüldü; sebep ölçülmedi. Olası
+  açıklama: pay, yakıtın başlangıç fiyatını yerel (pahalı) kömürle kalibre ediyor, dış
+  girdi bedeli bu yüzden küçük kuruluyor; sonra ucuz kömür ithal edilince fiyat düşüyor.
+- **Satış payı sınırı ısınmayla geçmiyor:** en büyük firmanın payı her değişkende bazı
+  oyunlarda %50'yi aşıyor (yalnız gıdada %37,0). E'den önceki kodla eşit kömürde de aynı
+  (%68,6), yani E'nin değil zincirin sonucu; ısınma gönderilmeden önce ayrı bir karar ister.
+
+**Öneri: (b).** Ticaret ve bölge farkı yaratıyor, firmaları kömür bölgelerine çekiyor ve
+ısınmayı, gıdayı, kurtarmayı bozmuyor; yoksul bölgeler başlangıç tabanının (2.334) iki
+katında, pay sağlam. (c) daha sert bir ekonomi veriyor ama yoksullar tabana yakın (pay
+dar), yakıt fiyatı tuhaflığı büyüyor. "Hiç kömürü olmayan bölge" isteniyorsa kod gerekir
+(kaynağın isteğe bağlı olması ve başlangıç fiyatının yerel kaynak olmadan kurulması).
+
+**Doğrulanamayan.** 1.200 aylık oyun ve 1.600 / 4.800 payları dağılımlarla denenmedi;
+yakıt fiyatı tuhaflığının sebebi ölçülmedi; satış payı firma seviyesi payıyla tesis
+satışlarından hesaplandı (gıda, tahıl, yakıt, kömür; ara mallar dahil).
+
+#### Isınmada yoğunlaşma ve yakıt fiyatı: teşhis (A ve kalibrasyon düzeltmesi 2.7–2.8'de uygulandı)
+
+**Durum.** Teşhis; önerilen iki düzeltme (kural A ve kalibrasyon) sonradan uygulandı, aşağıda
+"2.7 ve 2.8". Deney karalama klasöründe (`s3/exp`,
+50 oyun × 500 ay, pay 2.600; `s3/crate` = çalışma ağacı (E dahil) + ortam bayraklı
+adaylar). Bayraksız kopya `s2/exp2`'nin sayılarını birebir veriyor.
+
+**1. Payın %50'yi aşması gerçek, ağırlık yanılgısı değil.** Tanım rakip planındaki gibi
+(son 60 ay, tesis satışı (para) × firmanın ay başı seviyesi / L; `exp2` ay sonu defterini
+kullanıyordu, fark ≤0,1 puan). Eşit kömürde en çok / ortalama: bütün tesisler %68,5 /
+%49,5; yalnız gıda + tahıl %68,5 / %49,6; yalnız hane satışı (gıda + yakıt) %89,7 / %57,4;
+yalnız ara mal %57,9 / %28,1; birim ağırlıklı %52,6 / %41,1; tek tek gıda %90,3, tahıl
+%68,4, yakıt %87,1, kömür %66,0. 50 oyunun 50'sinde en büyük firma **firma 0** (verim
+9.100); bugün 34/16 (firma 0/1). Pay 1.600: %50,1 / %36,5; 4.800: %59,8 / %44,5; (b)
+%63,4 / %50,0; (c) %55,1 / %42,3; hepsinde kazanan çoğunlukla firma 0 (43–50 oyun).
+
+**Mekanizma (ölçüldü), üç parça birlikte:**
+1. *Yakıt en kısa geri ödemeli iş.* Satın almada ort. geri ödeme yakıt 38 ay, gıda 67,
+   tahıl 73, kömür 74 (pay 1.600'de yakıt 60, 4.800'de 27). Fiyat paydan kurulduğu için
+   birim kâr büyük (69 kuruş, dış girdi 287), defter değeri ise küçük (işçi başına 150
+   birim). ~200 ay boyunca beş firmanın da en iyi teklifi aynı yakıt tesisi; gıdanın ilk
+   satın alması 11. aydan 135. aya (medyan) kayıyor.
+2. *Firma tek teklif seçer, kaybeden o ay boş kalır.* Kendi teklifi olan firma-ayların
+   yalnız %26'sında iş oluyor (bugün %36); %74'ünde seçilen tesis başka firmaya gidiyor.
+   `migration`'da firma 1 ve 4 330 ay hiç iş yapmıyor, kasaları başlangıçtaki 154.071 TL'de
+   duruyor (yakıt seviyesi ~2.600 TL, gıda 13–40 bin TL): sınır para değil.
+3. *Geri ödeme alıcının verimini ve elindeki seviyeleri ödüllendirir.* Kazanç, tasarrufun
+   alıcının bütün seviyelerine düşen payını içerir; yakıtta dış girdi kârın 4,1 katı (gıda
+   3,0), fark büyük: `migration` Akdeniz yakıtında firma 0 27–37 ay, diğerleri 37–43 ay.
+   Yakıt işlerinin %69'u kesin kısa geri ödemeyle, %16'sı kurayla kararlaşıyor; firma 0
+   yakıt işlerinin %61'ini alıyor, yakıttan diğerlerinin ~6 katı kâr payı topluyor (6,2 /
+   1,0 milyon TL) ve yakıt bitince gıdada da aynı yoldan önde: gıda seviye payı 180. ayda
+   %12,6, 500. ayda %55,9 (en iyi diğer %26,4). Bugünkü oyunda gıda işleri 11. ayda 14
+   tesiste birden açıldığı için eşit geri ödemeler kurayla dağılıyor (gıdada %30 kura,
+   firma 0 %25).
+
+**Dışlananlar.** Ara mal ağırlığı (yukarıda). Seviye adımı: iş başına yakıt 1,56, gıda
+1,61 seviye; bölge başına seviye yakıt 38,8, gıda 39,6, kömür 47,7. Zenginin büyümesi
+sebep değil sonuç (kaybedenin parası yetiyor). Verim farkı tek başına değil: verimler
+eşitken (veri: hepsi 10.000 ya da hepsi 9.100) ortalama %28–34'e iniyor ama en çok %54–65
+kalıyor ve 240. ayda 5 firma yalnız 35–46 oyunda.
+
+**Adaylar** (karalama kopyası; 6 yapılandırma × 50 oyun; en büyük pay en çok / ort.):
+
+| | bugün | a 2.600 | 1.600 | 4.800 | b | c | 240'ta 5 firma | bağımsız <%5 ayı (a; bugün) |
+|---|---|---|---|---|---|---|---|---|
+| şimdiki kural | %37,0 / 28,4 | %68,5 / 49,5 | %50,1 / 36,5 | %59,8 / 44,5 | %63,4 / 50,0 | %55,1 / 42,3 | 41–50 | 455; 248 |
+| A: kaybeden sıradaki teklifine geçer | %26,1 / 22,1 | %27,8 / 24,1 | %25,5 / 22,1 | %31,5 / 27,1 | %27,4 / 23,4 | %29,0 / 24,1 | 50 (hepsi) | 189; 226 |
+| B: tesis, içinde en az seviyesi olana satar | %22,8 / 21,0 | %23,5 / 19,5 | %22,8 / 18,9 | %23,6 / 19,9 | %21,7 / 18,6 | %21,8 / 17,7 | 50 (hepsi) | 449; 246 |
+| C: geri ödeme yalnız tesis kârından (kendi verimi yok) | %24,8 / 22,3 | %36,6 / 25,8 | %54,6 / 27,6 | %60,1 / 31,4 | %46,0 / 22,1 | %35,6 / 19,5 | 31–50 | 476; 254 |
+| A + C | %21,7 / 20,6 | %21,8 / 20,4 | %22,1 / 20,5 | %22,9 / 20,7 | %21,5 / 20,2 | %20,6 / 19,4 | 50 (hepsi) | 190; 228 |
+
+Hepsinde ısınma (en düşük %117,7), gıda stoğu ve kurtarma (0) değişmiyor: sahiplik üretimi
+etkilemiyor. **Hepsi gönderilen gıda + tahıl oyununu değiştirir:** iz 50/100 (firmalı 50
+izin hepsi farklı, firmasız 50 aynı). A Victoria 3'e en yakın: yatırım havuzu aynı anda
+birçok işi finanse eder, kimse başkası aynı yeri istedi diye boş kalmaz; alım yalnız para
+ve satılık olanla sınırlı. Bedeli: işler hızlanıyor, bağımsızlar daha erken bitiyor (a'da
+455 → 189. ay). B zamanlamayı korur ama payları neredeyse eşitler (~%20); Vic3'te böyle
+bir satıcı kuralı yok. C tek başına yetmiyor (pay 1.600/4.800'de en çok %55–60).
+**Öneri: A** (kazanan çoğunlukla yine firma 0); kazananın oyundan oyuna değişmesi
+isteniyorsa A + C. Karar kullanıcının.
+
+**2. Yoksul bölgede yakıtın ucuz olması kalibrasyonun kusuru.** (c)'de yakıtın başlangıç
+fiyatı her yerde paydan (Mar 649 … GDo 608 kuruş), ama dış girdi bedeli yerel kömürün
+başlangıç fiyatıyla kuruluyor: yoksul bölgede kömür 464–504 kuruş, dış bedel birim başına
+20–28 kuruşa iniyor (Ege 337, Karadeniz 328). Sonra kömürün %24–25'i (ucuz dış alım sınırı
+`max_cheap_bps` 2.500) daha ucuz geliyor, birim kömür bedeli 405–429'a düşüyor ve fiyat
+başlangıcın ~%12 altına iniyor: yoksul 542–569, zengin 619–629. (b)'de aynı, daha küçük
+(591–624 / 629). Keskin 1.500'ün başlamaması da aynı sebepten. Kalibrasyon girdinin
+kıtlığını dış bedelin içine gömüyor; ticaret açılınca eğim tersine dönüyor.
+**Düzeltme (ölçüldü):** kalibrasyonda kömürü `min(yerel, ülkedeki en ucuz başlangıç
+kömürü + taşıma 40)` ile fiyatlamak. (c): yakıt ort. fiyatı yoksulda 849–917, İç Anadolu
+751, zenginde 619–629 (değişmedi); (b) yoksulda 680–733; keskin 1.500 artık 50/50 başlıyor;
+ısınma en düşük (c) %129,9 aynı; **iz 100/100** (gönderilen oyunda pay yok). Tek bir ülke
+dış bedeli (Vic3'teki gibi her yerde aynı üretim yöntemi) daha basit bir eş seçenek,
+ölçülmedi. Bu düzeltme yoğunlaşmayı çözmez ((c) %59,0 / %44,1).
+
+**Doğrulanamayan.** A/B/C'nin birim testleri ve 1.200 aylık oyun denenmedi; eşit verimde
+kalan yığılmanın ayrıntısı (komşu kuralı, kura) ölçülmedi; düzeltmede "en ucuz + taşıma"
+çok adımlı yolları hesaba katmıyor.
+
+#### 2.7 ve 2.8: kalibrasyon düzeltmesi ve kural A (uygulandı; commit yok)
+
+Yamalar `target/backup/step2.7.patch` (2.7 dahil bütün çalışma ağacı) ve
+`step2.8.patch` (2.7 + 2.8, birikimli `git diff`). Maaş kuralı E ağaçta duruyor.
+`scenarios/food.json` yine yalnız gıda + tahıl; kömür gönderilmedi.
+
+- [x] **2.7 Kalibrasyon girdiyi ülke fiyatıyla ölçer** (gönderilen oyunu değiştirmez; iz
+  yeniden kaydedilmeden **100/100**). Kural: temel ihtiyaçta payı olan malın dış girdi
+  bedeli kurulurken her girdinin fiyatı
+  `min(yerel başlangıç fiyatı, ülkedeki en ucuz başlangıç fiyatı + o malın bir adım taşıma
+  ücreti)`'dir; taşınamayan (yerel) girdide ve ticaret kapalıyken yerel fiyat kalır. Tesisin
+  gerçek birim maliyeti yine yerel girdiyle hesaplanır. Kod: `setup::open_types` (eski
+  `start_local` döngüsü; fiyat turunda payı olan türleri kurmaz, onlar hiçbir türün girdisi
+  değildir), `setup::start_prices` (bölgenin türlerinin başlangıç fiyatları),
+  `setup::country_prices` (tür başına ülke dayanağı), `setup::calibrated`;
+  `start_local` dayanağı (`refs`) alır; `Simulation::new` önce yedi bölgenin fiyatını
+  çıkarır, sonra kurar. Gönderilen oyunda pay olmadığından dayanak hiç kullanılmaz.
+  Testler: `setup::the_country_price_is_the_cheapest_start_price_plus_freight`,
+  `setup::the_calibration_prices_an_input_at_the_cheaper_of_local_and_country`,
+  `tests/heating.rs::a_coal_poor_region_starts_and_pays_no_less_for_fuel` (baseline, kömür
+  1.500 / 15.000 / 5.000 / 10.000 / 25.000 / 5.000 / 8.500: oyun başlar; 120 ay boyunca
+  ortalama yakıt fiyatı en yoksul Marmara'da 1.039, en zengin Karadeniz'de 604 kuruş; testin
+  bağımsız mal/kasa hesabı her ay tutar). Bu test düzeltmeden önce başlamıyordu
+  (`InvalidStart`, Marmara). Mutasyonlar (hepsi geri alındı, dosya bayt bayt aynı): dayanak
+  hep kullanılır (min yok) → `the_calibration_…`; taşıma eklenmez →
+  `the_country_price_…`; dayanak yok sayılır → `a_coal_poor_region_…` (+ `the_calibration_…`);
+  en ucuz yerine en pahalı → `the_country_price_…`.
+- [x] **2.8 Kural A: kaybeden sıradaki teklifine geçer** (gönderilen oyunu değiştirir; iz
+  yeniden kaydedildi). Kural (`choose::decide`, `choose::round`): ayın seçimi turlarla
+  yapılır. Her turda bu ay işi olmayan her firma, bu ay alınmamış ve kapanmamış tesislerdeki
+  kasasına yeten teklifleri arasından en iyisini seçer; her tesiste seçimlerden biri bugünkü
+  sırayla kazanır (kısa geri ödeme → komşu → az para → tohumlu kura); kaybedenler o tesis
+  olmadan sonraki tura geçer. Eşitliği bozulamayan tesis (kurasız) o ay kimseye verilmez ve
+  kapanır (eskisi gibi kimse almaz; kapanması turların bitmesini güvenceler). Hiçbir firma
+  seçim yapamayınca turlar biter. Firma ayda en çok bir iş, tesis ayda en çok bir iş görür;
+  sonuç firma numarasına ve liste sırasına bakmaz. Eşitlik sayaçları (`Ties`) bütün turların
+  toplamıdır.
+  Testler: yeni `a_firm_that_loses_moves_on_to_its_next_offer` (iki ve üç turlu zincir),
+  `a_tied_facility_closes_for_the_month_and_both_firms_move_on`,
+  `rounds_do_not_depend_on_firm_numbers_or_list_order` (proptest: firma numaraları
+  karıştırılınca ve listeler ters çevrilince aynı işler; kurayla liste sırası aynı işler;
+  `check` her durumda tutar; kurayla işi olmayan firmanın, işi olmayan bir tesiste kasasına
+  yeten teklifi kalmaz). Değişen: `one_move_per_firm_and_per_region_paid_from_the_fund`;
+  eski beklenti "firma 1 bölge 1'i kaybeder, o ay hiçbir şey yapmaz (kasa 1.000)", yeni
+  "firma 1 ikinci turda bölge 3'ü kurdurur (kasa 900, kurdurma 100)". Eski beklenti kuralın
+  tanımıyla anlamsızlaştı (kaybedenin boş kalması tam olarak kaldırılan davranış).
+  Mutasyonlar (geri alındı, bayt bayt aynı): tek tur → 4 test; alınan tesis kaybedene açık
+  kalır → 3 test; işi olan firma yeniden seçer → 4 test; son turun eşitlikleri sayılmaz →
+  `ties_between_…`. `tests/common/guarantees.rs`'teki güvencelerin hepsi değişmeden geçiyor.
+  **İz: 50/100 aynı;** farklı 50 oyunun hepsi firmalı kural takımı, firmasız 50 oyun aynı.
+  Yeniden kaydedildi; `company-trace check` 100/100.
+
+**Test sayısı:** 287 → 293 (+6: `setup` 2, `tests/heating.rs` 1, `choose` 3). `ignore` yok.
+
+**Ölçüm: gönderilen oyun** (gıda + tahıl, firmalı, 50 oyun × 500 ay; ölçümler 24. aydan sonra;
+pay tanımı rakip planındaki gibi):
+
+| | bugün (A'dan önce) | kural A |
+|---|---|---|
+| En büyük firmanın satış payı, son 60 ay (en çok / ort.) | %37,0 / %28,4 | %26,1 / %22,1 |
+| Kazanan firma (firma 0…4) | 34 / 16 / 0 / 0 / 0 | 35 / 10 / 5 / 0 / 0 |
+| 240. / 500. ayda 5 firmanın da seviyesi var | 50 / 50 | 50 / 50 |
+| Satın alma ilk 24 ayda / toplam (ölçüt: en çok yarısı) | 1.123 / 17.042 (%6,6) | 2.020 / 16.998 (%11,9); yarıyı geçen oyun 0 |
+| Kurdurma ilk 24 ayda / toplam | 45 / 627 | 90 / 797 |
+| Bağımsızların <%5'e indiği ay, medyan (min–max); hiç inmeyen | 248 (230–293); 10 | 226 (217–244); 10 |
+| Son 120 ay: satın alma / kurdurma (iş, 50 oyun) | 5 / 36 | 2 / 46 |
+| Son 120 ay: satın almaya / kurdurmaya / sahibine (milyon TL) | 0,06 / 0,41 / 527,5 | 0,03 / 0,51 / 559,4 |
+| Firma kasası toplamı, 380. → 500. ay (milyon TL) | 531,1 → 635,0 | 579,8 → 635,4 |
+| En düşük gıda stoğu (min / medyan, bps) | 12.911 / 13.738 | 12.911 / 13.738 |
+| Ort. gıda fiyatı (kuruş) | 1.174,1 | 1.174,1 |
+| Dış parayla kurtarma | 0 | 0 |
+
+Rakip planının 5. adım ölçütlerinin hepsi tutuyor (motor hatası 0; pay ≤%50; 50/50 oyunda
+240. ayda 5 firma; ilk 24 ayda satın almaların en çok %11,9'u; kurtarma 0). Gıda stoğu ve
+fiyatı birebir aynı: sahiplik üretimi değiştirmiyor. İşler öne kayıyor (bağımsızlar ~22 ay
+erken bitiyor); son 120 ayda firmaların parası yine işsiz (satın alma neredeyse yok, para
+sahibine gidiyor; kasa artışı 104 → 56 milyon TL). Not: önceki tablolarda gıda fiyatı 1.173
+diye yazılmıştı; bu deneyin tanımıyla (bölge-ay ortalaması, 25. aydan sonra) ikisi de 1.174,1.
+
+**Ölçüm: kömür + ısınma, pay 2.600, 2.7 + 2.8** (karalama, gönderilmedi; `s4/new/exp`;
+"yalnız 2.7" = aynı kod, eski seçim kuralı, `s4/old/exp`). Dağılımlar: a eşit (7 × 10.000);
+b 5.000; 20.000; 5.000; 10.000; 20.000; 5.000; 5.000; b' 2.500; 25.000; 2.500; 10.000;
+25.000; 2.500; 2.500 (Mar, Ege, Akd, İçA, Kar, Doğ, GDo; toplam 70.000).
+
+| | a (yalnız 2.7) | a (2.7+2.8) | b (yalnız 2.7) | b (2.7+2.8) | b' (yalnız 2.7) | b' (2.7+2.8) |
+|---|---|---|---|---|---|---|
+| Başlangıç hatası | 0 | 0 | 0 | 0 | 0 | 0 |
+| En büyük satış payı en çok / ort.; >%50 oyun | %68,5 / 49,5; 24 | %27,8 / 24,1; 0 | %66,2 / 49,0; 18 | %31,5 / 24,4; 0 | %64,0 / 46,9; 18 | %26,1 / 23,9; 0 |
+| Kazanan firma (0…4) | 50/0/0/0/0 | 40/10/0/0/0 | 46/4/0/0/0 | 47/3/0/0/0 | 42/8/0/0/0 | 27/20/3/0/0 |
+| 240. / 500. ayda 5 firma | 41 / 50 | 50 / 50 | 50 / 50 | 50 / 50 | 50 / 50 | 50 / 50 |
+| Isınma bölge-ay min / medyan | %127,2 / %145,3 | aynı | %117,7 / %145,2 | aynı | %129,8 / %145,0 | aynı |
+| 3 ay üst üste <%95 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Kömür ticareti (üretimin %'si) | %0,0 | %0,0 | %14,8 | %14,8 | %16,3 | %16,3 |
+| Kömür fiyat farkı ort. / medyan / en çok | %4,6 / 0 / %27,5 | aynı | %92 / %86 / %107 | aynı | %230 / %215 / %254 | aynı |
+| Yakıt fiyat farkı ort. / medyan / en çok | %7,3 / 0 / %34 | aynı | %20,0 / %13,9 / %35,8 | aynı | %45,7 / %37,5 / %66,8 | aynı |
+| Ort. yakıt fiyatı Mar…GDo (kuruş) | 649 630 631 628 619 608 609 | aynı | 734 629 715 634 619 681 689 | aynı | 892 628 866 641 619 827 832 | aynı |
+| Ort. kömür fiyatı Mar…GDo | 205 203 203 200 199 196 197 | aynı | 298 157 292 201 155 281 280 | aynı | 482 148 465 201 146 447 445 | aynı |
+| En düşük gıda stoğu (bps) | 12.926 | 12.926 | 13.071 | 13.071 | 13.093 | 13.093 |
+| Kurtarma | 0 | 0 | 0 | 0 | 0 | 0 |
+| Bağımsız <%5 ayı medyan (min–max); hiç inmeyen | 455 (370–485); 29 | 189 (185–190); 20 | —; 50 | —; 50 | —; 50 | —; 50 |
+| Satın alma ilk 24 ay / toplam | 1.046 / 28.968 | 3.165 / 33.460 | 974 / 26.314 | 2.985 / 29.014 | 1.138 / 25.963 | 2.994 / 29.133 |
+| Son 120 ay: satın alma / kurdurma | 5.406 / 74 | 5 / 94 | 4.135 / 95 | 2 / 101 | 4.140 / 119 | 0 / 131 |
+| Son 120 ay: satın almaya / kurdurmaya / sahibine (milyon TL) | 65,4 / 0,48 / 408,6 | 0,10 / 0,61 / 775,8 | 62,8 / 0,53 / 372,7 | 0,01 / 0,56 / 774,0 | 65,4 / 0,81 / 380,7 | 0,00 / 0,89 / 789,6 |
+| Firma kasası 380. → 500. ay (milyon TL) | 438 → 699 | 783 → 794 | 374 → 695 | 780 → 787 | 385 → 687 | 796 → 802 |
+
+Okuma (sayı ayarlanmadı):
+- **Kural A yoğunlaşmayı her dağılımda çözüyor:** en büyük pay en çok %26–32, hiçbir oyunda
+  %50'yi geçmiyor; 240. ayda 50/50 oyunda 5 firma. Kazanan hâlâ çoğunlukla firma 0 (en iyi
+  verim), b'de firma 1 de 20 oyun alıyor.
+- **2.7 yakıt fiyatı eğimini düzeltti:** kömürü kıt bölgede yakıt artık pahalı (b'de yoksul
+  681–734, zengin 619–629; b''de 827–892 / 619–628). Isınma, gıda, kurtarma değişmiyor.
+  Sahiplik üretimi değiştirmediği için A ısınma ve fiyat sayılarını bit bit aynı bırakıyor.
+- **b ve b''de bağımsızlar 500 ayda %5'in altına hiç inmiyor** (iki kuralda da), ama son 120
+  ayda satın alma neredeyse yok: kalan bağımsız seviyeler geri ödeme sınırını geçemeyen
+  işler (sebep ölçülmedi).
+- **"Firmanın işsiz parası" A ile öne çekiliyor:** bütün satın almalar oyunun ilk yarısında
+  bitiyor; son 120 ayda para sahibine gidiyor (gönderilen oyunda da). Bu ayrı bir karar.
+
+**Doğrulanamayan.** 1.200 aylık oyun; pay 1.600 / 4.800 ve (c) dağılımı 2.7 + 2.8 ile;
+"en ucuz + taşıma" çok adımlı yolları saymıyor (bir adım taşıma ücreti); b ve b''de satın
+alınmayan bağımsız seviyelerin sebebi.
+
+---
+
+### 4.6 Tam mal ağacı (3. aşama denemesi; ağaç testte, gönderilen oyun gıda + tahıl)
+
+**Durum (2026-12-03).** Kullanıcı 1960–70'lerin mallarıyla, her zincirin en temel ham
+maddesine indiği bir ağaç istedi. Ağaç **yalnız veriyle** kuruldu (`tests/tree.rs`,
+`TREE` dizgisi); iki küçük kod genellemesi gerekti (aşağıda 3.1 ve 3.2).
+`scenarios/food.json` yine yalnız gıda + tahıl; `company-trace check` yeniden kayıt
+olmadan **100/100**. Commit yok; yamalar `target/backup/step3.N.patch` (birikimli
+`git diff`) ve `step3.N-untracked.tgz` (`tests/tree.rs`).
+
+**Ağaç** (20 tür; döngüsüz: madenler ve kuyular çelik ürünü istemez, tür tablosu döngüyü
+reddeder). Sıra veridekidir (tür numarası).
+
+| # | Mal | Neyden (bir birim için) | Kim yapar | Kim alır |
+|---|---|---|---|---|
+| 0 | gıda | tahıl 0,7 + meyve 0,4 | gıda tesisi | haneler: `Supply::Food` (temel ihtiyaç) |
+| 1 | tahıl | gübre 0,1 + alet 0,02; bölge kaynağı `grain` | tarla | gıda tesisi |
+| 2 | meyve | gübre 0,1 + alet 0,02; kaynak `fruit` | meyve bahçesi | gıda tesisi |
+| 3 | ısınma yakıtı | kömür 1 | yakıt deposu | haneler: `Supply::Heating` (temel ihtiyaç, pay 2.600) |
+| 4 | kömür | patlayıcı 0,05; kaynak `coal` | kömür ocağı | yakıt deposu, çelik fabrikası |
+| 5 | demir cevheri | patlayıcı 0,05; kaynak `iron` | demir ocağı | çelik fabrikası |
+| 6 | ham petrol | —; kaynak `oil` | petrol kuyusu | kimya tesisi |
+| 7 | kimyasal | ham petrol 1,2 | kimya tesisi | gübre, patlayıcı, plastik fabrikaları |
+| 8 | gübre | kimyasal 1 | gübre fabrikası | tarla, meyve bahçesi, pamuk tarlası |
+| 9 | patlayıcı | kimyasal 1 | patlayıcı fabrikası | kömür ve demir ocakları |
+| 10 | plastik | kimyasal 1 | plastik fabrikası | ev eşyası fabrikası |
+| 11 | çelik | demir cevheri 1,5 + kömür 1 | çelik fabrikası | alet atölyesi, ev eşyası ve mobilya fabrikaları |
+| 12 | alet | çelik 1 | alet atölyesi | tarla, bahçe, pamuk tarlası |
+| 13 | ev eşyası | çelik 0,1 + plastik 0,1 | ev eşyası fabrikası | haneler: sepet (pay 1.800) |
+| 14 | pamuk | gübre 0,05 + alet 0,01; kaynak `cotton` | pamuk tarlası | dokuma fabrikası |
+| 15 | kumaş | pamuk 1 | dokuma fabrikası | konfeksiyon |
+| 16 | giysi | kumaş 1 | konfeksiyon | haneler: sepet (pay 2.500) |
+| 17 | tomruk | —; kaynak `timber` | orman işletmesi | hızar |
+| 18 | kereste | tomruk 1,2 | hızar | mobilya fabrikası (ileride konut, aşağıda) |
+| 19 | mobilya | kereste 0,5 + çelik 0,02 | mobilya fabrikası | haneler: sepet (pay 1.200) |
+
+Katmanlar (ay içindeki sıra, 3.11): gıda, yakıt, ev eşyası, giysi, mobilya 0; tahıl,
+meyve, kumaş, plastik, kereste 1; pamuk, tomruk 2; gübre, alet 3; çelik 4; kömür, demir 5;
+patlayıcı 6; kimyasal 7; ham petrol 8. Zincir yukarı her adım bir ay gecikmedir: ham petrolün
+etkisi gıdaya ~8 ayda ulaşır (petrol → kimyasal → gübre → tarla → tahıl → gıda).
+
+**Kararlar** (belirsiz yerde bugünkü gıdaya ve Victoria 3'e en yakın olan seçildi):
+
+1. **Kaynaklı tür girdi alabilir** (3.1). Kaynak (`resource`) artık girdisiz türe bağlı değil:
+   gübre ve alet kullanan tarla, patlayıcı kullanan ocak. Üretim bugünkü formülün kendisi:
+   `min(hedef, işçi × verim × kaynak × hasat, kasa / dış bedel, girdilerin yettiği)`; kaynak
+   verimi türün bölgedeki `output_per_worker`'ına zaten giriyordu (`kinds.rs`
+   `FacilityType::rules`). Hasat bağı (`yield_from`) girdisiz **ya da kaynaklı** türde olur;
+   girdili türün koşulları da hasadı alır ve hasat yoksa yeniden başlanamaz
+   (`setup::plant_conditions`). Sipariş kuralı girdili her türde zorunlu kaldı. Zincirdeki
+   yer ayrıca kod istemedi: katman, malı kullananlardan çıkar (gübre tarladan sonra çalışır);
+   başlangıç da genel (`open_types` en derin katmandan kurar, tarlanın fiyatına gübrenin
+   başlangıç fiyatı girer).
+2. **Sepet malı** (3.2). Malda `"basket": { "share_bps": N }`. Arz beslemez ve girdi
+   değildir (ikisi de reddedilir). Victoria 3'te nüfus temel dışı malları kalan parasıyla
+   alır; gıdadaki "ihtiyaç × paranın yettiği" kuralına en yakın karşılığı: **talep =
+   buradaki kişiler (gıda ihtiyacı) × kişi başı bir birim × `remaining_bps`** (toplumun
+   "temel ihtiyaçtan sonra kalan paranın sepetin kalanına yetme oranı",
+   `IncomeReport.remaining_bps`; toplum crate'i değişmedi). Para tarafı ısınmanın aynısı,
+   yalnız temel ihtiyaç yerine sepetten: başlangıçta bütün tesisin fiyatı `basket_rest`'ten
+   düşülür (temel ihtiyaç değişmez), her ay tesis fiyatıyla sepete geri eklenir; yani
+   başlangıçta sepet birebir senaryonun, hanenin örtük ödemesi (satış × fiyat) sepetteki
+   tutarla aynı sayı; hiçbir şey iki kez ödenmez. Pay `essentials_bps`'in eşi: bir birimin
+   başlangıç fiyatı = pay × (sepet − temel ihtiyaç); tesisin dış girdi bedeli her bölgede
+   buna göre kurulur (`setup::calibrate`, 2.7'deki ülke dayanağıyla). Doğrulama: pay 1–10.000,
+   **bütün sepet mallarının payları toplamı ≤ 10.000** (temel dışı sepeti aşamaz, böylece
+   `basket_rest` eksiye düşemez); başlangıçta pay tesisin kendi maliyetine yetmezse
+   `InvalidStart`. Hesap kontrolü (`books::is_sale_real`): sepet malının ihtiyacı buradaki
+   kişilerdir ve ödenen, temel ihtiyaçtan sonra sepete kalan parayı aşamaz
+   (`ödenen × (sepet − temel) ≤ kalan para × fiyat`).
+3. **Ortak tip:** `kinds::Households { Nobody, Need(Feed), Basket }` ve `StartShare
+   { Essentials, Basket }`; satış, başlangıç talebi, kişi başı bedel ve kalibrasyon bunlardan
+   geçer. Gönderilen oyunda ikisi de bugünkü yolu verir (iz 100/100).
+4. **Kod dışında kalan, küçük olmayan ihtiyaç bulunmadı.** Bulunan küçük kusurlar aşağıda
+   "Göndermek için eksikler".
+
+**Yapılanlar** (TDD; her parçada önce testler, sonra kod; iz yeniden kaydedilmeden 100/100;
+`clippy` temiz):
+
+- [x] **3.1 Girdili kaynak türü.** `catalog` kaynağı girdili türde kabul eder; `kinds`
+  hasat bağını kaynaklı türde kabul eder; `setup::plant_conditions` hasadı alır. Testler:
+  `catalog::a_resource_type_may_take_inputs` (eski `only_a_type_without_inputs_has_a_resource`
+  yerine: o ret bu özelliğin kendisiydi), `kinds::a_resource_type_with_inputs_may_follow_a_harvest`,
+  `setup::a_plant_with_inputs_takes_its_harvest`,
+  `setup::a_farm_with_inputs_starts_with_its_inputs_and_follows_the_harvest`. Var olan
+  `plant_conditions` testleri yalnız yeni argümanı (10.000) aldı.
+  Mutasyonlar (geri alındı, dosyalar bayt bayt aynı): kaynak reddi geri → `a_resource_type_may_take_inputs`;
+  hasat bağı yalnız girdisizde → 3 test; girdili türde hasat hep normal →
+  `a_farm_with_inputs_…`; hasatsız yeniden başlama serbest → `a_plant_with_inputs_takes_its_harvest`.
+- [x] **3.2 Sepet malı.** `catalog::BasketRules`, `FacilityType.basket_bps`,
+  `Households`, `StartShare`, `setup::household_costs`, `month::household_sale`,
+  `books::is_sale_real`. Testler: `catalog::a_basket_share_comes_from_the_data`,
+  `kinds::basket_goods_are_checked`, `setup::a_basket_good_is_taken_out_of_the_basket_only`,
+  `month::chain::tests::a_basket_good_is_bought_with_the_remaining_income`. Mutasyonlar:
+  sepet talebi `essentials_bps` ile → `a_basket_good_is_bought_…`; pay toplamı sınırı 2 kat →
+  `basket_goods_are_checked`; sepetten düşülmez, hedef temel ihtiyaçtan, ay sepetine eklenmez
+  (3 ayrı) → `a_basket_good_is_taken_out_…`; katalog payı okumaz →
+  `a_basket_share_comes_from_the_data`; hesap kontrolünde sepet ihtiyacı ısınmadan, kalan para
+  0 ya da yarım (3 ayrı) → `tree::the_whole_tree_runs_from_data_alone` (defter hatası).
+- [x] **3.3 Ağaç testi** `tests/tree.rs::the_whole_tree_runs_from_data_alone`: ağacın JSON'u
+  gönderilen ortak kurallarla birleşir; baseline, yedi bölge, 120 ay; kodun aylık defteri ve
+  testin bağımsız mal/kasa/girdi hesabı her ay her tesiste tutar; 20 malın hepsi üretilir ve
+  kullanılır (ara mal girdi olarak, tüketim malı hanelere); 24. aydan sonra en düşük gıda
+  karşılaması %141,9, ısınma %141,8; üç sepet malı yedi bölgenin hepsinde satılır.
+
+**Test sayısı:** 293 → 301 (+8: `catalog` +1 (bir test yerini aldı), `kinds` +2, `setup` +3,
+`month::chain` +1, `tests/tree.rs` +1). `ignore` yok.
+
+**Sayıların seçimi** (oyun değerleri, kaynakla doğrulanmadı; geçsin diye ayarlanmadı):
+
+- *İşgücü:* bugün gıda + tahıl bölge başına ~550 genel iş. Verimler, bütün ağacın başlangıç
+  işleri en yoksul bölgede bile senaryonun genel işlerinin (baseline 1.815) altında kalsın
+  diye seçildi: baseline başlangıcında bölge başına 1.047 (Ege) … 1.292 (Doğu) iş.
+- *Dış girdi:* modellenen girdi, dış girdinin bir kısmının yerini alır (3.9): gıdada 328 →
+  250 (tahıl + meyve), tarlada 200 → 100 (gübre + alet). Sonuç: başlangıç gıda fiyatı
+  bölgeye göre 1.091–1.199 kuruş (bugün 1.163).
+- *Miktarlar:* gıda = tahıl 0,7 + meyve 0,4; çelik = cevher 1,5 + kömür 1; ocaklar
+  0,05 patlayıcı; tarlalar 0,1 gübre + 0,02 alet (pamukta yarısı); mobilya kereste 0,5 +
+  çelik 0,02 ("az miktar çelik").
+- *Paylar:* ısınma 2.600 (önceki deneyler). Sepet payları temel dışı sepetin (baseline
+  40 − 24 = 16 TL) payıdır: giysi 2.500 (4 TL ≈ bütün sepetin %10'u), ev eşyası 1.800, mobilya
+  1.200; toplam 5.500, temel dışı sepetin %45'i modellenmemiş harcamalara (hizmet, ulaşım …)
+  kalır. Her pay, başlangıcın her bölgede kurulduğu en düşük payın üstünde seçildi
+  (`s5/model.py` ile kabaca; altında `InvalidStart`). Toplam sınırı (≤10.000) doğrulamada.
+- *Kaynaklar* (Mar, Ege, Akd, İçA, Kar, Doğ, GDo; bps): tahıl 9.000 11.000 10.000 13.000
+  8.000 9.000 12.000; meyve 9.000 14.000 13.000 8.000 10.000 6.000 9.000; kömür (b′) 2.500
+  25.000 2.500 10.000 25.000 2.500 2.500; demir 3.000 … İç Anadolu ve Doğu 20.000; petrol
+  Marmara 15.000, Güneydoğu 20.000, diğerleri 3.000; pamuk Ege, Akdeniz, Güneydoğu 15.000,
+  diğerleri 4.000; tomruk Karadeniz ve Akdeniz 18.000, diğerleri 4.000.
+
+**JSON** (`tests/tree.rs`'teki `TREE`; ortak kurallar `scenarios/food.json`'dan):
+
+```json
+{
+  "goods": [
+    { "id": "food", "name": "gıda", "trade": "local", "feeds": { "supply": "food" } },
+    { "id": "grain", "name": "tahıl", "trade": { "freight": 15 } },
+    { "id": "fruit", "name": "meyve", "trade": { "freight": 20 } },
+    { "id": "heating_fuel", "name": "ısınma yakıtı", "trade": "local",
+      "feeds": { "supply": "heating", "essentials_bps": 2600 } },
+    { "id": "coal", "name": "kömür", "trade": { "freight": 40 } },
+    { "id": "iron_ore", "name": "demir cevheri", "trade": { "freight": 40 } },
+    { "id": "crude_oil", "name": "ham petrol", "trade": { "freight": 30 } },
+    { "id": "chemicals", "name": "kimyasal", "trade": { "freight": 25 } },
+    { "id": "fertilizer", "name": "gübre", "trade": { "freight": 20 } },
+    { "id": "explosives", "name": "patlayıcı", "trade": { "freight": 25 } },
+    { "id": "plastics", "name": "plastik", "trade": { "freight": 20 } },
+    { "id": "steel", "name": "çelik", "trade": { "freight": 40 } },
+    { "id": "tools", "name": "alet", "trade": { "freight": 30 } },
+    { "id": "durables", "name": "ev eşyası", "trade": "local", "basket": { "share_bps": 1800 } },
+    { "id": "cotton", "name": "pamuk", "trade": { "freight": 15 } },
+    { "id": "cloth", "name": "kumaş", "trade": { "freight": 15 } },
+    { "id": "clothing", "name": "giysi", "trade": "local", "basket": { "share_bps": 2500 } },
+    { "id": "logs", "name": "tomruk", "trade": { "freight": 30 } },
+    { "id": "lumber", "name": "kereste", "trade": { "freight": 20 } },
+    { "id": "furniture", "name": "mobilya", "trade": "local", "basket": { "share_bps": 1200 } }
+  ],
+  "facilities": [
+    { "id": "food_plant", "name": "gıda tesisi", "output": "food",
+      "inputs": [ { "good": "grain", "amount_bps": 7000 }, { "good": "fruit", "amount_bps": 4000 } ],
+      "output_per_worker": 28, "outside_cost": 250, "job": "general", "core_crew": 6,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "grain_farm", "name": "tarla", "output": "grain",
+      "inputs": [ { "good": "fertilizer", "amount_bps": 1000 }, { "good": "tools", "amount_bps": 200 } ],
+      "output_per_worker": 80, "outside_cost": 100, "job": "general", "core_crew": 0,
+      "resource": "grain", "yield_from": "food",
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "orchard", "name": "meyve bahçesi", "output": "fruit",
+      "inputs": [ { "good": "fertilizer", "amount_bps": 1000 }, { "good": "tools", "amount_bps": 200 } ],
+      "output_per_worker": 50, "outside_cost": 100, "job": "general", "core_crew": 0,
+      "resource": "fruit", "yield_from": "food",
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "fuel_plant", "name": "yakıt deposu", "output": "heating_fuel",
+      "inputs": [ { "good": "coal", "amount_bps": 10000 } ],
+      "output_per_worker": 150, "outside_cost": 0, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "coal_mine", "name": "kömür ocağı", "output": "coal",
+      "inputs": [ { "good": "explosives", "amount_bps": 500 } ],
+      "output_per_worker": 200, "outside_cost": 80, "job": "general", "core_crew": 2,
+      "resource": "coal",
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "iron_mine", "name": "demir ocağı", "output": "iron_ore",
+      "inputs": [ { "good": "explosives", "amount_bps": 500 } ],
+      "output_per_worker": 200, "outside_cost": 80, "job": "general", "core_crew": 2,
+      "resource": "iron",
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "oil_well", "name": "petrol kuyusu", "output": "crude_oil",
+      "output_per_worker": 150, "outside_cost": 100, "job": "general", "core_crew": 2,
+      "resource": "oil",
+      "start": { "size_bps": 10000, "own_input_bps": 10000 } },
+    { "id": "chemical_plant", "name": "kimya tesisi", "output": "chemicals",
+      "inputs": [ { "good": "crude_oil", "amount_bps": 12000 } ],
+      "output_per_worker": 100, "outside_cost": 100, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "fertilizer_plant", "name": "gübre fabrikası", "output": "fertilizer",
+      "inputs": [ { "good": "chemicals", "amount_bps": 10000 } ],
+      "output_per_worker": 150, "outside_cost": 50, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "explosives_plant", "name": "patlayıcı fabrikası", "output": "explosives",
+      "inputs": [ { "good": "chemicals", "amount_bps": 10000 } ],
+      "output_per_worker": 50, "outside_cost": 100, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "plastics_plant", "name": "plastik fabrikası", "output": "plastics",
+      "inputs": [ { "good": "chemicals", "amount_bps": 10000 } ],
+      "output_per_worker": 80, "outside_cost": 80, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "steel_mill", "name": "çelik fabrikası", "output": "steel",
+      "inputs": [ { "good": "iron_ore", "amount_bps": 15000 }, { "good": "coal", "amount_bps": 10000 } ],
+      "output_per_worker": 60, "outside_cost": 200, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "tool_works", "name": "alet atölyesi", "output": "tools",
+      "inputs": [ { "good": "steel", "amount_bps": 10000 } ],
+      "output_per_worker": 30, "outside_cost": 200, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "durables_plant", "name": "ev eşyası fabrikası", "output": "durables",
+      "inputs": [ { "good": "steel", "amount_bps": 1000 }, { "good": "plastics", "amount_bps": 1000 } ],
+      "output_per_worker": 300, "outside_cost": 0, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "cotton_farm", "name": "pamuk tarlası", "output": "cotton",
+      "inputs": [ { "good": "fertilizer", "amount_bps": 500 }, { "good": "tools", "amount_bps": 100 } ],
+      "output_per_worker": 300, "outside_cost": 30, "job": "general", "core_crew": 0,
+      "resource": "cotton", "yield_from": "food",
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "weaving_mill", "name": "dokuma fabrikası", "output": "cloth",
+      "inputs": [ { "good": "cotton", "amount_bps": 10000 } ],
+      "output_per_worker": 400, "outside_cost": 20, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "clothing_factory", "name": "konfeksiyon", "output": "clothing",
+      "inputs": [ { "good": "cloth", "amount_bps": 10000 } ],
+      "output_per_worker": 300, "outside_cost": 0, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "forestry", "name": "orman işletmesi", "output": "logs",
+      "output_per_worker": 300, "outside_cost": 20, "job": "general", "core_crew": 2,
+      "resource": "timber",
+      "start": { "size_bps": 10000, "own_input_bps": 10000 } },
+    { "id": "sawmill", "name": "hızar", "output": "lumber",
+      "inputs": [ { "good": "logs", "amount_bps": 12000 } ],
+      "output_per_worker": 300, "outside_cost": 20, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } },
+    { "id": "furniture_factory", "name": "mobilya fabrikası", "output": "furniture",
+      "inputs": [ { "good": "lumber", "amount_bps": 5000 }, { "good": "steel", "amount_bps": 200 } ],
+      "output_per_worker": 300, "outside_cost": 0, "job": "general", "core_crew": 2,
+      "start": { "size_bps": 10000, "own_input_bps": 10000 },
+      "orders": { "spare_bps": 5000, "speed_bps": 2500 } }
+  ],
+  "regions": {
+    "marmara": { "grain": { "yield_bps": 9000 }, "fruit": { "yield_bps": 9000 },
+      "coal": { "yield_bps": 2500 }, "iron": { "yield_bps": 3000 }, "oil": { "yield_bps": 15000 },
+      "cotton": { "yield_bps": 4000 }, "timber": { "yield_bps": 4000 } },
+    "ege": { "grain": { "yield_bps": 11000 }, "fruit": { "yield_bps": 14000 },
+      "coal": { "yield_bps": 25000 }, "iron": { "yield_bps": 3000 }, "oil": { "yield_bps": 3000 },
+      "cotton": { "yield_bps": 15000 }, "timber": { "yield_bps": 4000 } },
+    "akdeniz": { "grain": { "yield_bps": 10000 }, "fruit": { "yield_bps": 13000 },
+      "coal": { "yield_bps": 2500 }, "iron": { "yield_bps": 3000 }, "oil": { "yield_bps": 3000 },
+      "cotton": { "yield_bps": 15000 }, "timber": { "yield_bps": 18000 } },
+    "ic_anadolu": { "grain": { "yield_bps": 13000 }, "fruit": { "yield_bps": 8000 },
+      "coal": { "yield_bps": 10000 }, "iron": { "yield_bps": 20000 }, "oil": { "yield_bps": 3000 },
+      "cotton": { "yield_bps": 4000 }, "timber": { "yield_bps": 4000 } },
+    "karadeniz": { "grain": { "yield_bps": 8000 }, "fruit": { "yield_bps": 10000 },
+      "coal": { "yield_bps": 25000 }, "iron": { "yield_bps": 3000 }, "oil": { "yield_bps": 3000 },
+      "cotton": { "yield_bps": 4000 }, "timber": { "yield_bps": 18000 } },
+    "dogu_anadolu": { "grain": { "yield_bps": 9000 }, "fruit": { "yield_bps": 6000 },
+      "coal": { "yield_bps": 2500 }, "iron": { "yield_bps": 20000 }, "oil": { "yield_bps": 3000 },
+      "cotton": { "yield_bps": 4000 }, "timber": { "yield_bps": 4000 } },
+    "guneydogu_anadolu": { "grain": { "yield_bps": 12000 }, "fruit": { "yield_bps": 9000 },
+      "coal": { "yield_bps": 2500 }, "iron": { "yield_bps": 3000 }, "oil": { "yield_bps": 20000 },
+      "cotton": { "yield_bps": 15000 }, "timber": { "yield_bps": 4000 } }
+  }
+}
+```
+
+**Deney** (karalama klasöründe `s5/`, depoda değil: `s5/crate` = çalışma ağacının kopyası +
+yalnız okuyan bir satın alma tanısı; `s5/exp` ağacı `s5/tree.rs`'in `TREE` dizgisinden okur,
+dizgi depodakiyle aynı). 50 oyun (10 senaryo + 40 geliştirme dünyası, tohum 47) × 500 ay,
+firmalı gönderilen kurallar; ölçümler 24. aydan sonra; "bugün" = gönderilen gıda + tahıl
+(çalışma ağacındaki E + 2.7 + 2.8 ile; tanısız kopyayla aynı sayılar, tanı oyunu
+değiştirmiyor).
+
+| | bugün | ağaç |
+|---|---|---|
+| Başlangıç hatası | 0 | 0 |
+| En düşük gıda stoğu (min / medyan, bps) | 12.911 / 13.738 | 13.096 / 13.555 |
+| Ort. gıda fiyatı (kuruş) | 1.174,1 | 1.111,1 (−%5,4) |
+| Isınma, bölge-ay min / medyan; 3 ay üst üste <%95 | — | %129,8 / %144,0; 0 |
+| Sepet malları (her biri): stok ÷ talep min / medyan; satış ÷ talep | — | %107,5 / %150,0; her bölge-ayda %100 |
+| Dış parayla kurtarma (tesis-ay) | 0 | 93 (91 Doğu Anadolu orman işletmesi; 2 patlayıcı: biri Doğu Anadolu, biri **Ege** (dev-05-away, 381. ay); çoğu away/mixed dünyaları: dev-31-mixed 28, dev-07-away 26, dev-04-away 26) |
+| En büyük firmanın satış payı, son 60 ay (en çok / ort.) | %26,1 / %22,1 | %27,8 / %20,8 |
+| Kazanan firma (0…4) | 35 / 10 / 5 / 0 / 0 | 46 / 3 / 1 / 0 / 0 |
+| 240. / 500. ayda 5 firmanın da seviyesi var | 50 / 50 | 50 / 50 |
+| Bağımsızların <%5'e indiği ay | medyan 226 (217–244); 10 oyunda hiç | 50 oyunun hiçbirinde inmiyor |
+| Bağımsız seviye, 380. / 500. ay (50 oyun) | 410 / 410 | 105.757 / 71.158 |
+| Son 120 ay: satın alma / kurdurma | 2 / 46 | 26.462 / 500 |
+| Son 120 ay: satın almaya / kurdurmaya / sahibine (milyon TL) | 0,03 / 0,51 / 559,4 | 217,4 / 1,37 / 455,4 |
+| Firma kasası toplamı 380. → 500. ay (milyon TL) | 579,8 → 635,4 | 804,1 → 1.285,7 |
+
+Mal başına (ağaç; ticaret = bölgeler arası taşınan ÷ üretim; fiyat farkı = ay başına (en
+pahalı − en ucuz) ÷ en ucuz bölge, ortalama; 500. ayda seviye ve firmalardaki payı):
+
+| Mal | Ticaret | Fiyat farkı | Ort. fiyat | 500. ay seviye (firmada) |
+|---|---|---|---|---|
+| gıda | %0,0 | %11,7 | 1.111 | 14.440 (%90) |
+| tahıl | %11,8 | %24,6 | 355 | 16.262 (%62) |
+| meyve | %12,8 | %47,2 | 451 | 15.759 (%31) |
+| ısınma yakıtı | %0,0 | %28,0 | 690 | 14.166 (%100) |
+| kömür | %13,1 | %122,1 | 274 | 12.651 (%42) |
+| demir cevheri | %12,7 | %98,9 | 285 | 10.814 (%18) |
+| ham petrol | %8,4 | %148,5 | 296 | 11.404 (%38) |
+| kimyasal | %12,0 | %61,3 | 580 | 15.766 (%94) |
+| gübre | %16,1 | %42,5 | 741 | 6.744 (%87) |
+| patlayıcı | %19,9 | %39,9 | 980 | 5.589 (%41) |
+| plastik | %17,5 | %36,8 | 843 | 7.213 (%43) |
+| çelik | %17,1 | %42,8 | 1.128 | 13.612 (%97) |
+| alet | %17,6 | %26,0 | 1.834 | 6.604 (%41) |
+| ev eşyası | %0,0 | %12,6 | 321 | 14.598 (%100) |
+| pamuk | %9,7 | %73,0 | 151 | 13.268 (%49) |
+| kumaş | %14,4 | %47,3 | 210 | 13.001 (%100) |
+| giysi | %0,0 | %20,6 | 434 | 14.598 (%100) |
+| tomruk | %12,5 | %180,8 | 95 | 10.878 (%20) |
+| kereste | %17,8 | %82,1 | 178 | 9.064 (%94) |
+| mobilya | %0,0 | %23,2 | 219 | 14.598 (%100) |
+
+**Kâr payı birikmesi** (son malın ortalama fiyatı ÷ içerdiği ham malların ortalama fiyatı;
+ham = yedi kaynak malı, miktarlar zincirden): gıda 1.111 / 484 = 2,29×; ısınma yakıtı 690 / 292
+= 2,36×; ev eşyası 321 / 110 = 2,91×; giysi 434 / 176 = 2,46×; mobilya 219 / 72 = 3,04×. Fark
+işçilik, dış girdi ve her adımda %8,75 normal kâr payıdır; zincir uzadıkça büyüyor (mobilya:
+tomruk → kereste → mobilya, artı çelik zinciri).
+
+**Zincir zincir** (ağaç, 50 oyun):
+- *Gıda* (tahıl + meyve ← gübre + alet): gıda bozulmuyor (en düşük stok bugünden yüksek,
+  fiyat %5,4 düşük). Tahıl ve meyve %12–13 taşınıyor; meyvede bölge farkı %47.
+- *Isınma* (kömür ← patlayıcı): en düşük %129,8, 3 ay üst üste %95 altı yok; yakıtın bölge
+  farkı %28 (kömürün %122).
+- *Çelik / kimya:* çelik ve kimyasal tesislerinin %94–97'si firmalarda; çelik %17 taşınıyor.
+- *Tekstil* (pamuk → kumaş → giysi): giysi her bölge-ayda talebin tamamı kadar satılıyor;
+  pamuk %9,7, kumaş %14,4 taşınıyor; pamuk fiyat farkı %73; kumaş ve giysi %100 firmalarda,
+  pamuk %49.
+- *Mobilya* (tomruk → kereste; kereste + çelik → mobilya): mobilya her bölge-ayda tam
+  satılıyor; tomruk fiyat farkı en büyük (%181), kereste %17,8 taşınıyor; ormanların yalnız
+  %20'si firmalarda. Kurtarmaların 91'i Doğu Anadolu orman işletmesinde (tomruk 4.000);
+  sebebi ölçülmedi (olası: zengin bölgelerin ucuz tomruğu yoksul ormanın fiyatını
+  maliyetinin altına itiyor).
+- *Ev eşyası* (çelik + plastik): her bölge-ayda tam satılıyor; %100 firmalarda.
+
+**Açık soru: geç oyunda bağımsız seviye ve kasası olan firmalar neden almıyor?**
+(Tanı: 380–500. ay, her firma × bağımsız seviyesi olan her tesis × her ay için satın alma
+teklifinin neden olmadığı; `purchase::offer`'ın sınırları sırasıyla.)
+
+- **Bugünkü oyunda: geri ödeme sınırı, az farkla.** 10 oyunda Marmara tarlasında 410 bağımsız
+  seviye kalıyor; 6.050 firma-tesis-ayın hepsinde teklif `payback_months` 96'yı geçiyor
+  (p10 / medyan / p90: 98 / 102 / 112 ay; o tesisin medyan geri ödemesi 108). Kasa yetmemesi
+  0, kazanç yokluğu 0, satılık olmayan 0. Fiyat defter değerinin %110'u
+  (`price_bps` 11.000), yıllık kâr defter değerinin ~%13'ü; 96 ayın sınırı yıllık
+  ~%13,75 ister (1,1 × 12 / 96). `wanted` yalnız kurdurmayı etkiler, satın almayı değil.
+- **Ağaçta firmalar geç oyunda alıyor; sınır ayda bir iş.** Son 120 ayda 26.462 satın alma +
+  500 kurdurma; firma-ayların 26.962'sinde iş var (en çok 5 × 120 × 50 = 30.000). Geçerli
+  teklifi olup iş yapmayan firma-ay yalnız 2.323 (turlarda kaybeden ya da eşitlikte kapanan).
+  Kasa hiçbir teklifte yetersiz değil; kasa yine büyüyor (804 → 1.286 milyon TL), çünkü kâr
+  payı ve satılık seviye birikimi ayda bir işten hızlı.
+- **Kalan bağımsızlar (500. ayda 71.158 seviye) geri ödemeyi geçemeyen işler:** teklif
+  satırlarının 1,42 milyonu `payback > 96` (medyan 140 ay, p90 285), 33.139'u "kazanç yok"
+  (hepsinde tesisin son 12 ay kârı ≤ 0), 6.065'i satılık değil (yapımda). Tür × bölgeye göre
+  sınırı geçemeyenler kaynağı **yoksul** bölgelerin ham tesisleri: demir ocağı 161–179 ay
+  (yoksul beş bölge), petrol 168–280, tomruk 159–249, kömür 132–137, pamuk 123–133; ayrıca
+  patlayıcı (125–391) ve alet (99–550) bazı bölgelerde. Yıllık kâr ÷ defter değeri (medyan):
+  demir %7,6, petrol %7,2, tomruk %7,2, patlayıcı %5,6, kömür %9,6; işleme tesislerinde
+  %12–16. Zengin bölgelerin ham tesislerinde sınırı geçemeyen teklif yok (hepsi alınmış).
+- **Sonuç:** sebep fiyat ya da `wanted` değil, **geri ödeme sınırı**: yoksul kaynaklı tesis,
+  ucuz dış alımla rekabet ettiği için defter değerine göre az kâr ediyor. Bugünkü oyunda
+  bu tek tarla, ağaçta onlarca tür × beş yoksul bölge; bu yüzden bağımsızlar %5'in altına
+  hiç inmiyor ve firmalar ayda bir iş sınırına dayandığı için kasa yine birikiyor.
+
+**Ertelenen mallar** (yazıldı, yapılmadı):
+
+| Mal | Neyden | Ne gerekir |
+|---|---|---|
+| mermi, top | çelik + patlayıcı | alıcı olarak devlet (bugün yok); devlet bütçesi ve talep kuralı |
+| konut | çelik + çimento + kereste | stok modeli (3.4): konut stoğu, eskime, örtük konut alıcısı, `Feed::Housing` hâlâ reddediliyor; çimento zinciri (kireç taşı + kömür). **Kereste bugün ağaçta, konut aşamasına ayrılmış kerestedir.** |
+| elektrik | kömür ya da akaryakıt | yerel, depolanamayan mal (tür başına stok yedeği); "ya da" için yöntemler (3.1.6); akaryakıt (rafineri) zinciri |
+| otomobil | çelik + plastik + makine | hanenin bölgeler arası alımı (3.3.6); makine zinciri (çelik + elektrik); az akışlarda birim seçimi (6.1.7) |
+
+**Göndermek için eksikler** (kod gerektirenler küçük, karar gerektirenler kullanıcının):
+- Kanonik iz yeniden kaydedilmeli (gönderilen tür listesi değişir).
+- Sayılar (paylar, verimler, kaynaklar) kullanıcının kararı; deney tek bir takımla yapıldı.
+- Doğu Anadolu ormanının kurtarılması (away/mixed) incelenmeli.
+- Bağımsızlar ağaçta hiç bitmiyor ve firma kasası yine büyüyor: "firmanın işsiz parası"
+  (6.1.10) yalnız biçim değiştirdi (ayda bir iş sınırı + yoksul bölge geri ödemesi).
+- Kaynak her bölgede zorunlu çarpan (3.7); "hiç demiri olmayan bölge" hâlâ yok (yoksul =
+  3.000–4.000 bps).
+- İş türleri: hepsi genel (çelik, kimya teknik olmalı; 3.6, `staff.rs` tek havuz).
+- Sayfa: ham mal grafikleri "girdisiz" türleri topluyor; girdili kaynak türleri (tarla,
+  ocaklar, pamuk) orada değil, işleme türleri arasında görünür. İz okuyucusu da girdisiz /
+  girdili ayrımını kullanıyor (gönderilen oyunda etkisiz).
+- Sepet malının kıtlığı refaha geçmez (toplum arayüzü, 6.2); deneyde kıtlık hiç olmadı.
+- Zincir 9 katman: ham petrolün etkisi gıdaya ~8 ayda ulaşır; kamçı etkisi ölçülmedi.
+
+**Doğrulanamayan.** 1.200 aylık oyun; ağaç testi yalnız baseline (deney 50 oyunu kapsar);
+orman kurtarmasının sebebi; sepet fiyatının `remaining_bps`'e geri etkisi (gözlenen: sepet
+malları talebin hep tamamı kadar satıldı); başka pay / verim takımları; firmasız kural
+takımıyla ağaç.
+
+#### Doğu ormanının kurtarılması: teşhis (s6; kod değişmedi)
+
+Karalama `s6/` (çalışma ağacının kopyası + deney anahtarları); 50 oyun × 500 ay, firmalı.
+Not: kurtarmaların 91'i Doğu orman işletmesi, patlayıcının biri Doğu, biri **Ege**
+(dev-05-away, 381. ay). Yukarıdaki tabloda ilk yazılan "hepsi Doğu Anadolu" ikinci
+patlayıcı için yanlıştı; tablo düzeltildi.
+
+**Mekanizma (dev-04-away, Doğu ormanı).** (1) *Küçük pazar:* tomruk talebi 1. ayda 2.913,
+150. ayda 1.576 birim. Talep = mobilya (5.227 → 4.679) × 0,5 kereste × 1,2 tomruk × hızarın
+yerel payı × ormanın yerel payı; iki ucuz dış alım payı da `max_cheap_bps` sınırına (%25)
+dayanıyor (kereste ve tomruk), yani 0,75 × 0,75 = %56. Kalibrasyon başlangıçta bu payları
+~%93 saydı. Nüfus sabit (~5.950 kişi). (2) *Fiyatlanmayan kadro artığı:* fiyat 110, birim
+maliyet 102 (işçilik 70,8 + dış girdi 20 + çekirdek kadro 10,8), kâr payı ayda ~126 TL.
+Gerçek kadro 17 (gereken 15,1: 13,1 üretici + 2 çekirdek); artık ~2 işçi (üretici sayısının
+yukarı yuvarlanması + 1 işlik kadro bandı) ayda ~160–170 TL. Sonuç: ayda ortalama −42 TL
+(170–240. aylar). Fiyat maliyetten kurulduğu ve stok bol (%150) olduğu için hiç yükselmez.
+(3) *Peşin üretim sarmalı:* kasa bir aylık maaşa (1.530 TL) inince dış girdi ödenemez,
+üretim 3 ayda sıfıra iner (1.488 → 1.058 → 0), kasa çöker, 12 ayda bir kurtarılır
+(~3.200–3.450 TL); kurtarmadan sonra 21–22 işe kadar alım yapıp 8–10 ayda yeniden batar.
+Seviyeler 36 → 28; kapasitenin gideri yok, sorun boy değil. Patlayıcının iki vakası aynı
+(8–10 işçi, aylık satış ~21–28 maaş).
+
+**Genel kural (ölçüldü):** 240–500. ayda zarar eden 29 tesis-oyunun (21 patlayıcı, 8 Doğu
+ormanı) hepsinin aylık satışı 30 maaşın altında; 30 maaş üstündeki 6.714 tesisin hiçbiri
+zarar etmiyor. Bugünkü gıda + tahıl tesisleri hep 50 maaşın üstünde: kurtarma 0.
+
+**Elenenler.** Yoksul verim tek başına sebep değil (aynı 4.000'lik Marmara, Ege, İç Anadolu,
+Güneydoğu ormanları kârlı; daha yüksek verim işçiyi azaltıp artığın payını büyütür).
+Göç/nüfus değil. Ücret primi hep %0. Kurtarılmasa küçük ve yaşar boy yok: kurtarma
+kapatılınca orman kadrosuz kalır ve hiç dönmez (son seviye kapanmaz).
+
+**`max_cheap_bps` aslında koruma:** %10 → kurtarma 0 (ama tahıl ticareti de değişir, iz
+değişir); %50 → 14.255 kurtarma, yoksul ham tesislerin çoğu batar; %100 → 28.079. Yoksul
+bölgenin ham tesisi ancak bu sınır sayesinde yaşıyor (Doğu tomruğu 110, dışarıdan 72).
+
+**Ölçülen düzeltmeler** (ağaç; gıda stoğu en düşük, ısınma en düşük, üç sepet malı satış ÷
+talep, en büyük firma payı en çok / ort.):
+
+| | kurtarma | gıda | ısınma | sepet | firma payı | iz (gıda + tahıl) |
+|---|---|---|---|---|---|---|
+| bugünkü kurallar | 93 | 13.096 | 12.979 | %100 | 27,8 / 20,8 | 100/100 |
+| A: dış kurtarma yok | 0 | 13.096 | 12.979 | %100 | 27,8 / 21,1 | 100/100 |
+| A + kadrosuz tesis her ay bir adım küçülür | 0 | 13.096 | 12.979 | %100 | 27,8 / 20,9 | 100/100 |
+| C: fiyat gerçek kadronun maliyetini taşır | 0 | 12.946 | 13.033 | %100 | 15,5 / 13,1 | 0/100 |
+
+A'da 500. ayda 13 tesis kadrosuz (11 Doğu ormanı, 1 Doğu petrolü, 1 Doğu patlayıcısı);
+alıcılar dışarıdan alıyor, mobilya her bölge-ayda tam satılıyor. A + küçülmede bunlar 1
+seviyeye iniyor (son seviye kapanmıyor). C zararı kökten kaldırıyor (zarar eden tesis 0)
+ama gıda fiyatını bugünkü oyunda %0,6, ağaçta %1,4 artırıyor ve ağaçta firma payını
+yarıya indiriyor (sebebi ölçülmedi). Bugünkü oyunda kurtarma 50 oyunun ikisinde de (firmalı,
+firmasız) hiç olmadığı için A ve küçülme izi değiştirmiyor (`company-trace check` 100/100).
+
+**Bölgede hiç tesis olmaması** (bu paragraf koddan önce yazıldı; uygulanan biçim
+aşağıda, "Kurtarma yok ve kaynağı olmayan bölge") Doğu ormanını kaldırır ama
+patlayıcıyı (kaynaksız işleme tesisi) çözmez. Kod ister: `catalog::yields` eksik/0 kaynağı
+kabul etmeli; `setup::open_types` türü atlamalı ve yerel alıcının girdi fiyatını ülke
+dayanağı + taşımadan almalı ("girdinin üreticisi kurulmadı" hatası); `trade` yerel satıcısı
+olmayan pazarı (bütün sipariş dış alım) bilmeli; rapor, sayfa ve iz okuyucusu bölgeden
+bölgeye farklı tesis listesini taşımalı. `Local` bunu zaten destekliyor (`position` → None).
+Oyun içinde tamamen kaybolma ise sıfır seviyeli tesis ister (3.8).
+
+**Öneri.** A (+ küçülme) şimdi: Victoria 3'e en yakın, izi değiştirmiyor, kurtarmayı
+sıfırlıyor. Kaynaksız bölge (verim 0) veri kararıyla birlikte ayrı adım. C ayrıca
+düşünülmeli (kök sebep fiyatlanmayan kadro artığı) ama firma payı etkisi anlaşılmadan değil.
+Doğrulanmayan: Victoria 3'te zarar eden binanın küçülme kuralı bu oturumda kaynaktan
+kontrol edilmedi; 1.200 ay; A'da kadrosuz kalan seviyelerin firma defterlerine etkisi.
+
+#### Kurtarma yok ve kaynağı olmayan bölge (s7; uygulandı, commit yok)
+
+Kullanıcı iki Victoria 3 kuralını onayladı; ikisi de TDD ile yazıldı. Gönderilen oyun
+(gıda + tahıl) değişmedi: `company-trace check` yeniden kayıt olmadan **100/100**, iz
+biçimi aynı. Yamalar `target/backup/step3.5.patch` (1. parça) ve `step3.6.patch`
+(birikimli, 2. parça) ile `step3.6-untracked.tgz`.
+
+**1. parça: dış kurtarma yok; durmuş tesis küçülür ve kapanır.** Kural
+`company-rivals-plan.md` "Seviyeli tek tesis" 9. kararda. Kısaca: kadrosu ve işi 0 olan
+tesis her ay bir büyüme adımı kadar tam seviye kaybeder (bugünkü kaldırma sırası; eşit
+firmalar adımı boşa çıkarırsa en az bir seviye kaldıran en küçük sayı), son seviye de
+gider ve tesis kapanır. Kapanan ay bütün kasa ay başı defterine göre ödenir, kalan mal ve
+girdiler hurdaya çıkar; kapalı tesisin işi, siparişi, satışı, alımı yoktur, fiyatı donar.
+Yeniden açılma yazılmadı (gerekenler 9. kararda).
+
+**2. parça: kaynağı olmayan bölge.**
+
+- *Veri:* bölge tablosunda kaynak yazılmamışsa ya da verimi 0 ise kaynak orada yoktur
+  (`catalog::yields`). Bir kaynağın hiçbir bölgede olmaması hatadır.
+- *Tür:* kaynağı olmayan bölgede o türün tesisi yoktur (`FacilityType::is_present`).
+  Listede kapalı tesis olarak durur: kapasite 0, seviye boyu 1, seviyesiz defter, kasa ve
+  stok 0, fiyatı ülke dayanağı. Firmalar onu alamaz ve kuramaz (kapalı tesis büyümek
+  istemez, alınacak seviyesi yok).
+- *Başlangıç fiyatı:* bölgede olmayan girdi ülke dayanağıyla fiyatlanır (fiyatı olan
+  bölgelerin en ucuz başlangıç fiyatı + bir adım taşıma). Dayanak fiyatlardan çıktığı
+  için fiyat turları dayanak değişmeyene kadar sürer; en çok tür sayısı + 1 tur, oturmazsa
+  hata.
+- *Başlangıç hataları:* girdi bölgeye ulaşamıyorsa (yerel mal, ticaret kapalı ya da
+  hiçbir yerde fiyatı yok) ya da hanelere satılan malın tesisi bölgede kurulamıyorsa
+  açık bir başlangıç hatası verilir.
+- *Başlangıç boyu:* türün olmadığı bölgelerin başlangıç talebi, türün bulunduğu
+  bölgelere kaynağın verimi oranında (aşağı yuvarlanarak) eklenir
+  (`setup::export_demands`). Üretici bölgeler böylece dışarıya satacakları kadarla
+  kurulur; ek talep zincirde aşağı iner. Bu olmadan Doğu'nun hızarı ithal tomruğu
+  bulamıyor, 24. ayda duruyordu.
+- *Ticaret:* yerel satıcısı olmayan alıcı her şeyi dışarıdan, kıtlık alımı olarak alır;
+  `max_cheap_bps` onu aç bırakmaz.
+
+**Kanıt (testler).**
+
+- `tests/tree.rs::the_tree_runs_with_absent_resources`, kaynak tablosuyla (orman Doğu ve
+  Güneydoğu'da yok; petrol yalnız Marmara ve Güneydoğu'da; demir yalnız İç Anadolu ve
+  Doğu'da; kömür yalnız Ege, Karadeniz ve İç Anadolu'da; pamuk yalnız Ege, Akdeniz ve
+  Güneydoğu'da), baseline, 7 bölge, 120 ay, firmalı:
+  - oyun başlar ve her ay bütün defterler tutar;
+  - olmayan tür kapalı kalır;
+  - her bölgede hanelere satılan beş malın her biri satılır;
+  - sayfa ve iz yazılır.
+  - Olmayan girdiyi kullananlar onu tamamen dışarıdan alır, ve daha pahalıya alır (24.
+    aydan sonra birim başına ödenen, dışarıdan / yerel, kuruş):
+
+    | Mal | Dışarıdan | Yerel |
+    |---|---|---|
+    | tomruk | 79 | 71 |
+    | petrol | 195 | 148 |
+    | demir | 214 | 163 |
+    | kömür | 218 | 167 |
+    | pamuk | 132 | 108 |
+
+- Aynı dosyada bir rastgele test (`the_game_does_not_depend_on_the_type_order`): türlerin
+  sırası karıştırılınca başlangıç ve 12. ay tesis kimliğiyle aynıdır.
+- Birim testleri `catalog`, `kinds` ve `setup` içinde.
+- Mutasyonların altısı da adı belli bir testle yakalandı.
+
+**Deney** (karalama `s7/`; ağaç `tests/tree.rs`'deki `TREE`; 50 oyun × 500 ay, firmalı;
+ölçümler 24. aydan sonra). Sütunlar:
+
+- *eski:* 1. parçadan önceki kod (HEAD + `step3.4.patch`), ağaç. Önceki s5/s6 sayılarını
+  birebir verdi.
+- *yeni:* aynı ağaç, kurtarmasız.
+- *eksik:* kaynağı eksik ağaç.
+
+| | eski | yeni | eksik |
+|---|---|---|---|
+| Başlangıç hatası | 0 | 0 | 0 |
+| Dış kurtarma | 93 | 0 | 0 |
+| Baştan kapalı tesis (oyun başına) | 0 | 0 | 20 |
+| Duran / kapanan / yeniden açılan tesis | 3 / 0 / 0 | 13 / 11 / 0 | 151 / 151 / 0 |
+| Gıda stoğu ÷ ihtiyaç, min / medyan (bps) | 13.096 / 14.393 | 13.096 / 14.392 | 13.179 / 14.472 |
+| Isınma, min / medyan; <%95 bölge-ay | 12.979 / 14.400; 0 | 12.979 / 14.400; 0 | 12.891 / 14.475; 0 |
+| Ev eşyası, satış ÷ talep min; <%95 bölge-ay | %100; 0 | %100; 0 | %90,1; 5 |
+| Giysi, satış ÷ talep min; <%95 bölge-ay | %100; 0 | %100; 0 | %90,1; 5 |
+| Mobilya, satış ÷ talep min; <%95 bölge-ay | %100; 0 | %100; 0 | %71,3; 1.371 |
+| En büyük firma payı, en çok / ort. | %27,8 / %20,8 | %27,8 / %20,9 | %26,2 / %20,8 |
+| Kazanan firma (0…4) | 46 / 3 / 1 / 0 / 0 | 46 / 3 / 1 / 0 / 0 | 45 / 4 / 1 / 0 / 0 |
+| 500. ayda 5 firmanın da seviyesi var | 50 / 50 | 50 / 50 | 50 / 50 |
+| Bağımsız payı %5'in altına inen oyun | 0 | 0 | 0 |
+| 500. ayda bağımsız seviye payı, medyan (min–maks) | %29,3 (25,5–36,7) | %29,2 (25,5–36,7) | %18,2 (13,5–24,9) |
+| Son 120 ayda firma alım + kurdurma (toplam; oyun medyanı) | 26.962; 558 | 27.018; 559 | 28.230; 592 |
+| Son ayda bir bölgede satılmayan hane malı | 0 | 0 | 0 |
+
+- *yeni*, duran ve kapanan tesisler:
+  - Doğu tomruğu: 11 oyunda durdu (168.–499. ay), 9'unda kapandı (195.–478. ay, medyan
+    203).
+  - Doğu petrolü: bir oyunda 312. ayda durdu, 323. ayda kapandı.
+  - Doğu patlayıcısı: bir oyunda 289. ayda durdu, 299. ayda kapandı.
+- *eksik*, duran ve kapanan tesisler:
+  - Marmara, Akdeniz ve Güneydoğu patlayıcı tesisleri 50 oyunun hepsinde 4. ayda durur,
+    13.–22. ayda kapanır. Bu üç bölgede ne kömür ne demir var, yani patlayıcının yerel
+    alıcısı yok. Başlangıç talebi 0'dır (patlayıcı kaynak türü olmadığı için ihracat
+    talebi almaz). Tesisin kaç işçiyle kurulduğu ölçülmedi.
+  - Karadeniz alet atölyesi bir oyunda 257. ayda durdu, 269. ayda kapandı.
+  - Hiçbir tesis yeniden açılmadı (kural yok).
+- *eksik*, sepet açığı:
+  - Mobilyanın açığı yalnız Doğu (575 bölge-ay, 25.–48. ay) ve Güneydoğu'da (791;
+    25.–51. ay). İki bölgenin tomruğu ithal; başlangıçtan sonraki ilk dört yılda hızar
+    yetmiyor, sonra tam.
+  - Karadeniz'de 5 oyunun 80. ayında üç sepet malı birlikte %90'a iniyor. Sebebi
+    ölçülmedi.
+
+Son mal fiyatı (24.–500. ay ortalaması, 50 oyunun ortalaması, kuruş), bölge sırası
+Marmara / Ege / Akdeniz / İç Anadolu / Karadeniz / Doğu / Güneydoğu:
+
+| Mal | yeni | eksik |
+|---|---|---|
+| gıda | 1.149 / 1.092 / 1.096 / 1.112 / 1.123 / 1.141 / 1.064 | 1.142 / 1.076 / 1.080 / 1.097 / 1.109 / 1.128 / 1.056 |
+| yakıt | 772 / 622 / 757 / 619 / 613 / 723 / 722 | 658 / 632 / 656 / 629 / 621 / 631 / 660 |
+| ev eşyası | 333 / 327 / 333 / 306 / 318 / 316 / 312 | 315 / 307 / 302 / 297 / 299 / 300 / 302 |
+| giysi | 474 / 409 / 400 / 450 / 454 / 447 / 401 | 442 / 415 / 403 / 415 / 429 / 416 / 403 |
+| mobilya | 240 / 230 / 198 / 220 / 195 / 220 / 225 | 238 / 228 / 196 / 222 / 196 / 207 / 210 |
+
+*Eski* bu tabloda *yeni* ile 1 kuruş içinde aynı. Girdisi ithal olan bölgede *girdi*
+pahalı (yukarıdaki test), ama son mal hep daha pahalı değil.
+
+- Kömürü olmayan dört bölgede yakıt, *yeni*nin pahalı bölgeleriyle karşılaştırınca
+  ucuzladı (Marmara 772 → 658).
+- Bölgeler arası makas daraldı (yakıt 613–772 → 621–660).
+- Sebep ölçülmedi. Aday: üretim az sayıda bölgede toplanınca kaynak tesisleri büyüyor
+  (ihracat talebi).
+
+Taşınan pay (taşınan ÷ satılan, 24+; *yeni* → *eksik*):
+
+| Mal | yeni | eksik |
+|---|---|---|
+| kömür | %13,1 | %54,1 |
+| demir | %12,7 | %67,2 |
+| petrol | %8,5 | %55,7 |
+| pamuk | %9,7 | %51,8 |
+| tomruk | %12,9 | %27,4 |
+| patlayıcı | %20,0 | %0,5 |
+| çelik | %17,1 | %7,3 |
+| alet | %17,6 | %5,6 |
+| kumaş | %14,4 | %5,6 |
+
+Gıda, yakıt ve sepet malları yerel mal (%0).
+
+#### Yeniden kuruluş, bekleyen tesis ve s8 deneyi (uygulandı; commit edildi)
+
+Kural metni `company-rivals-plan.md` "Seviyeli tek tesis", 9. kararda; burada kısa özeti,
+testleri ve deney tabloları. Gönderilen oyun (gıda + tahıl) değişmedi: `company-trace check`
+yeniden kayıt olmadan **100/100**. Önceki sürümde kırmızı kalan üç güvence testi
+(`economy::food_and_prices_recover_after_a_temporary_crisis`,
+`trade::trade_eases_a_regional_crisis_and_then_fades`,
+`trade::trade_does_not_worsen_a_crisis_in_any_region`) aşağıdaki **bekleme** kuralıyla
+yeşil; hiçbiri gevşetilmedi. Test sayısı 327, hepsi yeşil.
+
+- **Üretemeyen tesis bekler (`Decision::Idle`).** Hasat 0 ya da bir girdisinin bölgede hiç
+  stoku yoksa (`setup::Conditions::can_make`) tesis o ay hiçbir şey yapamaz. İşleri çekirdek
+  kadroya iner (en az 1 bekçi; hiç işi yoksa açmaz), **seviyelerini ve kasasını tutar**,
+  fiyatı ve beklentileri donar, **kâr payı ödemez**, büyümek istemez. Toparlanırken bir aylık
+  girdi bulduğu ay gereken işleri bir anda açar. Victoria 3'te girdisi olmayan bina
+  çalışanını çıkarır, binası durur. Eskiden hasatsız tesis bütün kadroyu ödemeye ve kâr payı
+  dağıtmaya devam ediyor, parası bitince durup kapanıyordu (Ege gıda tesisi 12 hasatsız ayda
+  kasasının tamamını maaş ve kâr payına veriyordu). Hasat düşük ama 0 değilse tesis tam
+  kadroyla az üretir; zarar ederse küçülür, parası biterse durur (yapısal sayılır).
+- **Yeniden kuruluş** (`found.rs`). Kapalı tesis, türü bölgede olan yerde, her ay şu hesapla
+  yeniden kurulabilir:
+  - *İlk adım:* bir büyüme adımı (`level_step(0)`) ya da, o adımın iş yerleri beklenen
+    dolulukta **çekirdek kadroyla bir yapanı** tutamıyorsa, tutan en küçük seviye sayısı
+    (`found::first_levels`). Ağaçtaki çoğu türün tek seviyesi çekirdek kadrodan küçük;
+    Victoria 3'te de yeni binanın ilk seviyesi çalışan bir binadır.
+  - *Satış:* bölgedeki alıcıların ayın talebi − yerelde aldıkları, ilk adımın
+    üretebileceğiyle sınırlı. *Fiyat:* birim maliyet + çekirdek kadronun bu satışa düşen
+    maaşı, normal marjla. *Kâr:* satış × fiyat − bütün açılan işlerin maaşı − girdiler − dış
+    bedel > 0; fiyat ayrıca kapalı tesisin donmuş fiyatını ve malın dışarıdan en ucuz varış
+    fiyatını aşmamalı.
+  - *Önce firmalar* (kurdurma teklifi, geri ödeme sınırlarıyla, kasası yeterse; seçilen
+    firma beklemeden kurar), *sonra bağımsızlar:* arka arkaya `found_wait_months` (6) ay
+    kârlı göründüğü hâlde kimse kurmadıysa bağımsızlar ilk adımın bedelini (yapım + açılış
+    kasası) **dışarıdan** getirir. Oyunda kalan tek dış para budur.
+  - *Denetim:* `found::check` her kuruluşu karar kodundan bağımsız (u128) yeniden hesaplar.
+- **Durmuş tesis satılmaz ve kurdurulmaz.** Kadrosu ve işi 0 olan açık tesis küçülüyor;
+  seviye satmaz, kurdurma hedefi değildir.
+- **Talebi olmayan tür kapalı başlar.** Başlangıçta bölgede alıcısı ve dışa satımı olmayan
+  tür (ağaçta, ne kömürü ne demiri olan bölgenin patlayıcı fabrikası) seviyesiz, kapalı
+  başlar; fiyatı bir birimlik tesisin fiyatıdır (yeniden kuruluşun dayanağı). Olmayan
+  alıcının girdisi yerel talebe sayılmaz. Eskiden bu tesisler 4. ayda durup 13.–22. ayda
+  kapanıyordu.
+- **Kapalı tesiste artık yok.** Kapanış ayında kâr payının yuvarlama artığı tesiste kalmaz,
+  bağımsız payı gibi dışarıdaki sahiplere gider; kapalı tesisin kasası her zaman 0.
+
+**Testler:**
+
+- `found::tests`: `the_first_step_is_priced_at_cost_plus_and_pays_all_its_jobs`,
+  `sales_are_what_local_buyers_do_not_get`, `core_crew_and_rounded_up_workers_are_real_costs`,
+  `a_dearer_new_price_is_not_founded`, `only_a_closed_present_facility_that_can_work_is_founded`,
+  `a_firm_offer_pays_back_from_the_expected_profit`, `independents_found_after_the_wait`,
+  `a_chosen_firm_offer_founds_at_once`, `the_first_step_holds_the_core_crew_and_one_maker`.
+- Bekleme: `plan::tests::a_facility_that_cannot_make_anything_keeps_only_its_core`,
+  `plan::tests::a_newly_opened_facility_opens_its_jobs_at_once`,
+  `tests/economy.rs::a_facility_that_cannot_make_anything_waits_without_paying_out`.
+- Kapanış ve yeniden kuruluş: `tests/closing.rs` (`a_stopped_facility_shrinks_and_closes_instead_of_a_rescue`,
+  `firm_levels_go_with_a_closing_facility`, `buyers_import_everything_after_their_seller_closes`:
+  Ege'de 12–72. ay hasat %10, tarla durur ve kapanır, hasat dönünce bağımsızlar yeniden kurar).
+- Diğerleri: `firm::tests::a_closing_plant_keeps_no_remainder`,
+  `purchase::tests::a_stopped_plant_offers_no_levels`,
+  `growth::tests::only_a_plant_that_wants_to_grow_is_offered`,
+  `setup::tests::an_absent_user_adds_no_local_demand_and_an_unwanted_type_starts_closed`.
+- Mutasyonlar (`target/backup/s8/mutations-p1p2.txt`): ithal fiyatı yok sayılır, bekleme
+  bir ay kısa, çekirdek kadro ödenmez, bekleme kuralı kapalı, kapanışta artık kalır, durmuş
+  tesis satılık, durmuş tesis kurdurma hedefi, olmayan alıcı sayılır, talepsiz tür açılır:
+  dokuzu adı belli bir testle yakalandı. "Bekleyen tesis kâr payı öder" o listede
+  `food_and_prices_recover_after_a_temporary_crisis` ile denenmiş ve kaçmıştı; kâr payını
+  doğrudan denetleyen test `a_facility_that_cannot_make_anything_waits_without_paying_out`.
+
+**s8 deneyi** (50 oyun × 500 ay, firmalı; ölçümler 24. aydan sonra; program
+`target/backup/s8/exp-src`, sonuçlar `target/backup/s8/new2.txt`, `food.txt`). *s7 yeni /
+eksik* yukarıdaki tablonun sütunlarıdır (kuruluş kuralı ve bekleme yokken).
+
+| | s7 yeni | s8 ağaç | s7 eksik | s8 eksik |
+|---|---|---|---|---|
+| Başlangıç hatası | 0 | 0 | 0 | 0 |
+| Baştan kapalı tesis (oyun başına) | 0 | 0 | 20 | 23 |
+| Duran / kapanan / yeniden kurulan | 13 / 11 / 0 | 14 / 12 / 0 | 151 / 151 / 0 | 3 / 3 / 0 |
+| Dış para (kuruluş) | 0 | 0 | 0 | 0 |
+| Gıda stoğu ÷ ihtiyaç, en düşük (bps) | 13.096 | 13.096 | 13.179 | 13.148 |
+| Isınma en düşük / medyan; <%95 bölge-ay | 12.979 / 14.400; 0 | 12.979 / 14.400; 0 | 12.891 / 14.475; 0 | 12.180 / 14.509; 0 |
+| Ev eşyası satış ÷ talep en düşük; <%95 bölge-ay | %100; 0 | %100; 0 | %90,1; 5 | %89,7; 7 |
+| Giysi | %100; 0 | %100; 0 | %90,1; 5 | %89,7; 7 |
+| Mobilya | %100; 0 | %100; 0 | %71,3; 1.371 | %69,8; 1.462 |
+| En büyük firma payı en çok / ort. | %27,8 / %20,9 | %27,8 / %20,8 | %26,2 / %20,8 | %25,0 / %21,1 |
+| Kazanan firma (0…4) | 46 / 3 / 1 / 0 / 0 | 44 / 5 / 1 / 0 / 0 | 45 / 4 / 1 / 0 / 0 | 40 / 10 / 0 / 0 / 0 |
+| 500. ayda 5 firmanın da seviyesi var | 50 | 50 | 50 | 50 |
+| 500. ayda bağımsız payı, medyan (min–maks) | %29,2 (25,5–36,7) | %29,2 (25,5–36,7) | %18,2 (13,5–24,9) | %18,0 (14,0–24,8) |
+| Son 120 ay firma alım + kurdurma (toplam; oyun medyanı) | 27.018; 559 | 27.013; 562 | 28.230; 592 | 28.797; 592 |
+
+- *s8 ağaç*, duran ve kapanan: Doğu tomruğu 11 oyunda durdu (168.–499. ay, medyan 177),
+  9'unda kapandı (197.–478., medyan 205); Doğu petrolü (311 → 326), Doğu patlayıcısı
+  (289 → 299), Ege patlayıcısı (386 → 398) birer oyunda.
+- *s8 eksik*: baştan kapalı 23 = kaynağı olmayan 20 + talebi olmayan 3 patlayıcı (Marmara,
+  Akdeniz, Güneydoğu; s7'de bunlar 4. ayda durup kapanıyordu, 151 kapanışın 150'si). Kalan 3
+  kapanış Karadeniz alet atölyesi (309.–405. ayda durdu, 320.–416. ayda kapandı).
+- Sepet açığı (s8 eksik): Doğu mobilya 641 bölge-ay (25.–50. ay), Güneydoğu mobilya 814
+  (25.–51.), Karadeniz'de üç sepet malı birlikte 7 bölge-ay (80.–81. ay).
+- Bekleyen (Idle) tesis-ay: ağaçta 0.
+- **Hiçbir kapalı tesis yeniden kurulmadı** (ne firmalarca ne bağımsızlarca); sebebi ayrı
+  incelendi (aşağıda, s9).
+- *Gönderilen oyun* (gıda + tahıl; firmalı ve firmasız): duran/kapanan 0, kuruluş 0, gıda
+  stoğu en düşük 12.911; firmalı: en büyük firma payı %26,1 / %22,1, kazanan 35 / 10 / 5,
+  bağımsızlar 40 oyunda %5'in altına iniyor (217.–244. ay, medyan 226), son 120 ayda 48 iş.
+
 ---
 
 ## 5. Kabul ölçütleri (şimdi yazıldı; geçsin diye sayı ayarlanmaz)
