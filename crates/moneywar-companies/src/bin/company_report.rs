@@ -8,6 +8,9 @@
 //! - `food` (varsayılan): gönderilen oyun (`scenarios/food.json`), `report.html`.
 //! - `country`: tam mal ağacı, bölge kaynakları ve beş dış pazar
 //!   (`scenarios/country.json`), `country.html`.
+//! - `site <dizin>`: web sitesinin `/sirketler/` sayfaları: ülke `index.html`,
+//!   gıda `gida.html`; başlıkları ayrı, aralarında ve canlı oyuna bağlantı var
+//!   (Docker imajı yapılırken üretilir).
 
 use std::{error::Error, fs, path::Path, process::ExitCode};
 
@@ -30,7 +33,8 @@ fn main() -> ExitCode {
     let result = match which.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] | ["food"] => generate(dir),
         ["country"] => generate_country(dir),
-        _ => Err("kullanım: company-report [food | country]".into()),
+        ["site", site] => generate_site(Path::new(site)),
+        _ => Err("kullanım: company-report [food | country | site <dizin>]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -41,8 +45,8 @@ fn main() -> ExitCode {
     }
 }
 
-fn generate(dir: &Path) -> Result<(), Box<dyn Error>> {
-    let sections = [
+fn food_sections() -> Result<[Section; 7], Box<dyn Error>> {
+    Ok([
         together()?,
         different_land()?,
         no_harvest(false)?,
@@ -50,7 +54,11 @@ fn generate(dir: &Path) -> Result<(), Box<dyn Error>> {
         worker_shortage()?,
         bad_harvest()?,
         aging()?,
-    ];
+    ])
+}
+
+fn generate(dir: &Path) -> Result<(), Box<dyn Error>> {
+    let sections = food_sections()?;
     fs::create_dir_all(dir)?;
     let path = dir.join("report.html");
     fs::write(&path, render_html(&sections))?;
@@ -66,6 +74,37 @@ fn generate_country(dir: &Path) -> Result<(), Box<dyn Error>> {
     fs::write(&path, render_html(&sections))?;
     println!("Rapor: {}", path.canonicalize()?.display());
     Ok(())
+}
+
+/// Sayfanın kütüphanedeki ortak başlığı; sitede sayfa başına değişir.
+const PAGE_TITLE: &str = "<title>Gıda ve ham madde şirketleri</title>";
+const SITE_NAV: &str = r#"<nav class="muted"><a href="/">Canlı oyun</a> · <a href="/sirketler/">Ülke senaryosu</a> · <a href="/sirketler/gida.html">Gıda senaryosu</a></nav>"#;
+
+/// Sitenin iki sayfası (`/sirketler/`): ülke `index.html`, gıda `gida.html`.
+fn generate_site(dir: &Path) -> Result<(), Box<dyn Error>> {
+    let country = render_html(&[country()?, dear_oil()?]);
+    let food = render_html(&food_sections()?);
+    fs::create_dir_all(dir)?;
+    let pages = [
+        ("index.html", "Şirket oyunu: ülke senaryosu", &country),
+        ("gida.html", "Şirket oyunu: gıda senaryosu", &food),
+    ];
+    for (name, title, html) in pages {
+        let path = dir.join(name);
+        fs::write(&path, site_page(html, title)?)?;
+        println!("Sayfa: {}", path.canonicalize()?.display());
+    }
+    Ok(())
+}
+
+/// Sayfaya kendi başlığını ve site bağlantılarını koyar.
+fn site_page(html: &str, title: &str) -> Result<String, Box<dyn Error>> {
+    if !html.contains(PAGE_TITLE) || !html.contains("<body>\n") {
+        return Err("sayfanın başlığı ya da gövdesi beklenen biçimde değil".into());
+    }
+    Ok(html
+        .replacen(PAGE_TITLE, &format!("<title>{title}</title>"), 1)
+        .replacen("<body>\n", &format!("<body>\n{SITE_NAV}\n"), 1))
 }
 
 fn country_rules() -> Result<CompanyRules, Box<dyn Error>> {
@@ -232,6 +271,16 @@ mod tests {
             6 * (7 + 2 + 2 + 2 + 1 + 2 + 1)
         );
         assert_eq!(html.matches("<svg").count(), html.matches("</svg>").count());
+    }
+
+    #[test]
+    fn a_site_page_gets_its_title_and_links() {
+        let html = format!("<html><head>{PAGE_TITLE}</head><body>\n<main></main></body>");
+        let page = site_page(&html, "Şirket oyunu: ülke senaryosu").unwrap();
+        assert!(page.contains("<title>Şirket oyunu: ülke senaryosu</title>"));
+        assert!(page.contains("<body>\n<nav") && page.contains("/sirketler/gida.html"));
+        assert!(!page.contains("<script"));
+        assert!(site_page("<html></html>", "x").is_err());
     }
 
     #[test]

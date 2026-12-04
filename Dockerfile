@@ -8,6 +8,10 @@ FROM rust:1.96-bookworm AS rust-builder
 WORKDIR /app
 COPY . .
 RUN cargo build --release -p moneywar-web
+# Şirket oyununun salt okunur sayfaları (/sirketler/): imaj yapılırken bir kez
+# üretilir, pod'da hesap yapılmaz (docs/live-and-logging-plan.md, 3.1).
+RUN cargo run --release -p moneywar-companies --bin company-report -- \
+    site /app/target/companies/sirketler
 
 # ── Stage 2: Frontend build ───────────────────────────────────────────────────
 FROM node:22-bookworm-slim AS frontend-builder
@@ -29,6 +33,7 @@ WORKDIR /app
 
 COPY --from=rust-builder /app/target/release/moneywar-web /usr/local/bin/moneywar-web
 COPY --from=frontend-builder /app/web/dist /app/web/dist
+COPY --from=rust-builder /app/target/companies/sirketler /app/web/dist/sirketler
 
 RUN mkdir -p /app/debug
 
