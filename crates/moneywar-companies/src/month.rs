@@ -492,7 +492,7 @@ fn cook(
     let allowed = market::allowed(&plant.inputs, &plant.materials)?;
     let shift = work(desk, staffing, sold, allowed, rules)?;
     let budget = shift.cash.saturating_sub(next_payroll(desk)?);
-    let expected = desk.company.expected_demand;
+    let expected = ordering_demand(&desk.company);
     let bins = inputs::bins(
         (&plant.inputs, &plant.materials),
         (shift.made, shift.missing),
@@ -500,6 +500,17 @@ fn cook(
         rules,
     )?;
     Ok(Kitchen { bins, shift })
+}
+
+/// Siparişin dayandığı talep. İş yeri olmayan tesis (kapalı ya da ilk adımı
+/// yapımda) girdi almaz: üretemeyeceği malın girdisine açılış kasasını harcamaz,
+/// kasa ilk maaşlara kalır. Açıldığı ay siparişini verir, girdisi gelince üretir.
+fn ordering_demand(company: &Company) -> u64 {
+    if company.capacity == 0 {
+        0
+    } else {
+        company.expected_demand
+    }
 }
 
 /// Gıda tesisi, sonra ham madde şirketi.
@@ -1115,6 +1126,28 @@ mod tests {
             (0, 0, None)
         );
         assert_eq!(dear.company.project, None);
+    }
+
+    /// Yapımı süren yeniden kuruluş (iş yeri yok) sipariş vermez; açılınca beklenen
+    /// talebiyle verir.
+    #[test]
+    fn a_plant_being_built_orders_nothing() {
+        let building = Company {
+            expected_demand: 500,
+            project: Some(Project {
+                places: 11,
+                months_left: 3,
+                firm: Some(2),
+            }),
+            ..founding(Some(2))
+        };
+        assert_eq!(ordering_demand(&building), 0);
+        let opened = Company {
+            capacity: 11,
+            project: None,
+            ..building
+        };
+        assert_eq!(ordering_demand(&opened), 500);
     }
 
     /// İşi olmayan açık tesis (durmuş) kâr payı ödemez.

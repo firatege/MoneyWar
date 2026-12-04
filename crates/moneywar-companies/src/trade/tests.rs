@@ -109,6 +109,21 @@ fn transport_follows_the_shortest_path() {
     assert_eq!(freights(&rules, FREIGHT).unwrap()[1][5], Some(20));
 }
 
+/// Kıtlıkta ucuz alım yalnız yerel stoğun karşıladığı kısmın fark payıdır:
+/// 1'in yerel stoğu 100, siparişi 1.000 (900 kıtlık); 0'ın malı 1'e 360'a gelir,
+/// yerel fiyat 400, fark payı %20. Eskiden pay bütün siparişten (200) alınıp
+/// yerel kısma (100) kırpılıyordu: küçük yerel satıcı %10'luk farkla bütün
+/// satışını kaybediyordu (yeniden kurulan küçük tesis böyle batıyordu).
+#[test]
+fn a_small_local_seller_loses_only_the_gap_share_in_a_shortage() {
+    let (deals, _) = settled(&[(0, seller(350, 9_000)), (1, seller(400, 100))]);
+    let deal = deals[1];
+    assert_eq!(deal.cheap, 20);
+    assert_eq!(deal.local.units, 80);
+    assert_eq!(deal.imported.units, 920);
+    assert_eq!(deal.reason, TradeReason::Shortage);
+}
+
 /// 0'ın fiyatı 350; 1'e 360'a, 3'e 380'e gelir. 4'e 390, 5'e 400'dür.
 #[test]
 fn cheap_purchases_follow_the_price_gap() {

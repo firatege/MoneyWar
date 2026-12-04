@@ -255,8 +255,10 @@ impl Market<'_> {
         Ok(claims.into_iter().flatten().flatten().collect())
     }
 
-    /// Siparişin, fiyat farkıyla orantılı kısmı. Fark küçülünce ticaret de
-    /// azalır; birden açılıp kapanmaz.
+    /// Siparişin yerel stoğun karşıladığı kısmının, fiyat farkıyla orantılı
+    /// payı. Fark küçülünce ticaret de azalır; birden açılıp kapanmaz. Kıtlıkta
+    /// pay yalnız yerel kısımdan alınır (bütün siparişten alınırsa küçük yerel
+    /// satıcı küçük bir farkla bütün satışını kaybeder).
     fn cheap_units(
         &self,
         to: usize,
@@ -271,7 +273,8 @@ impl Market<'_> {
         };
         let gap = ratio(price - best, rules.gap_use_bps.into(), price)?;
         let part = gap.min(rules.max_cheap_bps.into());
-        ratio(buyer.order.units, part, u64::from(BPS))
+        let local = buyer.order.units - self.shortage(to, buyer)?;
+        ratio(local, part, u64::from(BPS))
     }
 
     /// Paranın yettiği miktar ve bunun en yüksek bedeli.

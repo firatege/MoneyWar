@@ -17,7 +17,7 @@ use moneywar_companies::{
     Company, CompanyReport, CompanyRules, History, Section, Simulation, render_html,
     trace::trace_game,
 };
-use moneywar_society::Region;
+use moneywar_society::{Event, Region, Scenario, Supply};
 
 const MONTHS: u32 = 120;
 const SETTLED: usize = 24;
@@ -606,4 +606,39 @@ proptest::proptest! {
             proptest::prop_assert_eq!(start_by_id(&shuffled, months), start_by_id(&rules, months));
         }
     }
+}
+
+/// Ege'de 61–120. ay hasat %20, sonra normal: tarla ve bahçe kurur, kapanır ve
+/// hasat dönünce yeniden kurulur. Yapımı süren (iş yeri olmayan) tesis girdi
+/// almaz: açılış kasası ilk maaşlara kalır. Eskiden yapım sırasında açılış
+/// kasasının tamamı gübre ve alete gidiyor, tesis açıldığı ay maaş ödeyemeyip
+/// kapanıyor ve her 8 ayda bir yeniden kuruluyordu (her seferinde kuranın parası).
+#[test]
+fn a_plant_without_places_buys_no_inputs() {
+    let mut event = Event::new("kötü hasat", Some(Region::Ege), 61, 120);
+    event.supplies_bps[Supply::Food as usize] = 2_000;
+    let s = Scenario {
+        events: vec![event],
+        ..scenario("baseline")
+    };
+    let history = play(&s, &rules(), 180);
+    let mut refounds = 0;
+    for (m, report) in history.reports().iter().enumerate() {
+        refounds += report.refounds.len();
+        for region in Region::ALL {
+            let i = region.index();
+            let plants = history.worlds()[m].facilities(region).iter();
+            for (k, plant) in plants.enumerate() {
+                if plant.company.capacity > 0 {
+                    continue;
+                }
+                let bought: u64 = (report.facilities[i][k].materials.iter())
+                    .map(|x| x.bought)
+                    .sum();
+                assert_eq!(bought, 0, "ay {} {} tür {k}", m + 1, region.name());
+            }
+        }
+    }
+    assert!(refounds > 0, "Ege'de bir tesis yeniden kurulmalı");
+    assert!(refounds <= 4, "yeniden kuruluş döngüsü: {refounds}");
 }

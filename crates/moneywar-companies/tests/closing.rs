@@ -14,7 +14,7 @@ mod common;
 
 use common::{
     STEPS, Shipped, check_books, check_shrinking, closed, equal, firm_less, is_stopped,
-    kind_reports, materials, play, scenario,
+    kind_reports, materials, play, rules, scenario,
 };
 use moneywar_companies::{CompanyReport, History, Kind};
 use moneywar_society::{Event, Region, Scenario, Supply};
@@ -102,4 +102,39 @@ fn buyers_import_everything_after_their_seller_closes() {
         materials(&h, late, Region::Ege).bought > 0,
         "gıda tesisi alıyor"
     );
+}
+
+/// Geçici kötü hasat (Ege, 61–96. ay %10; sonra normal) gönderilen kurallarla:
+/// tarla kurur, durur ve kapanır; hasat dönünce gerçek bir pazarı olduğu için
+/// (gıda tesisinin bütün tahılı) önce bir firma yeniden kurar ve kurulan tesis
+/// oyunun sonuna kadar bir daha kapanmaz. Eskiden yeniden kurulan küçük tarla ~18 ay
+/// sonra yine kapanıyordu: kıtlıkta ucuz alım payı bütün siparişten alınıp
+/// yerel stoğun karşıladığı kısma kırpılıyor, %2'lik fiyat farkı küçük yerel
+/// satıcının bütün satışını götürüyordu.
+#[test]
+fn a_farm_closed_by_a_temporary_bad_harvest_is_refounded_and_stays_open() {
+    let mut event = Event::new("kötü hasat", Some(Region::Ege), 61, 96);
+    event.supplies_bps[Supply::Food as usize] = 1_000;
+    let s = Scenario {
+        events: vec![event],
+        ..scenario("baseline")
+    };
+    let h = play(&s, &rules(), STEPS);
+    check_books(&h);
+    let capacity = |m: usize| h.worlds()[m].raw_plant(Region::Ege).company.capacity;
+    let shut = (1..=STEPS as usize)
+        .find(|m| capacity(*m) == 0)
+        .expect("Ege'nin tarlası kapanmalı");
+    let refounds: Vec<_> = (h.reports().iter())
+        .flat_map(|r| r.refounds.iter())
+        .filter(|f| (f.region, f.kind) == (Region::Ege.index(), Kind::RAW))
+        .collect();
+    assert_eq!(refounds.len(), 1, "{refounds:#?}");
+    assert!(refounds[0].firm.is_some(), "önce firmalar kurar");
+    let opened = (shut..=STEPS as usize)
+        .find(|m| capacity(*m) > 0)
+        .expect("tarla yeniden açılmalı");
+    for m in opened..=STEPS as usize {
+        assert!(capacity(m) > 0, "ay {m}: yeniden kurulan tarla kapandı");
+    }
 }
