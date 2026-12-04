@@ -11,7 +11,7 @@ use crate::{FacilityMonth, GameInfo, LogError, schema};
 /// Bir veritabanı dosyası.
 #[derive(Debug)]
 pub struct Log {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 /// Sayı veritabanının tam sayısına sığmalı.

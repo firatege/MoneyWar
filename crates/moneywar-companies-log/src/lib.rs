@@ -12,6 +12,9 @@
 
 mod error;
 mod facility;
+pub mod keep;
+pub mod live;
+pub mod params;
 pub mod read;
 mod record;
 mod schema;
@@ -19,6 +22,7 @@ mod write;
 
 pub use error::LogError;
 pub use facility::{FacilityMonth, facility_months};
-pub use record::{GameInfo, Recorded, RuleSet, record_game};
+pub use record::{GameInfo, Recorded, RuleSet, record_game, record_game_with};
+pub use rusqlite::Connection;
 pub use schema::SCHEMA_VERSION;
 pub use write::Log;

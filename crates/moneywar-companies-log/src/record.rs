@@ -43,6 +43,11 @@ impl RuleSet {
             games,
         })
     }
+
+    /// Kural JSON'unun FNV-1a 64 karması (onaltılık).
+    pub fn hash(&self) -> String {
+        format!("{:016x}", fnv1a(FNV_OFFSET, self.json.as_bytes()))
+    }
 }
 
 /// Bir oyunun kimliği ve adları.
@@ -85,7 +90,7 @@ impl GameInfo {
             started_at: started_at.to_owned(),
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
             rules_set: set.name.to_owned(),
-            rules_hash: format!("{:016x}", fnv1a(FNV_OFFSET, set.json.as_bytes())),
+            rules_hash: set.hash(),
             has_firms: set.rules.firms.is_some(),
             tie_seed: set.rules.firms.as_ref().and_then(|f| f.tie_seed),
             world: game.name.clone(),
@@ -113,13 +118,24 @@ pub fn record_game(
     simulation: &Simulation,
     info: &GameInfo,
 ) -> Result<Recorded, LogError> {
+    record_game_with(log, simulation, info, &mut || {})
+}
+
+/// `record_game` gibi; `after_month` her yazılan aydan sonra çağrılır (canlı
+/// süreçte işlemciyi paylaşmak için bekleme buraya konur).
+pub fn record_game_with(
+    log: &mut Log,
+    simulation: &Simulation,
+    info: &GameInfo,
+    after_month: &mut dyn FnMut(),
+) -> Result<Recorded, LogError> {
     let game = log.start_game(info)?;
     let mut done = Recorded {
         game,
         events: 0,
         facility_rows: 0,
     };
-    let result = play(log, simulation, info.months, &mut done);
+    let result = play(log, simulation, (info.months, after_month), &mut done);
     log.finish_game(game, result.is_ok(), done.events)?;
     result.map(|()| done)
 }
@@ -127,7 +143,7 @@ pub fn record_game(
 fn play(
     log: &mut Log,
     simulation: &Simulation,
-    months: u32,
+    (months, after_month): (u32, &mut dyn FnMut()),
     done: &mut Recorded,
 ) -> Result<(), LogError> {
     let mut world = simulation.start();
@@ -141,6 +157,7 @@ fn play(
         done.facility_rows += u64::try_from(rows.len()).map_err(|_| LogError::Overflow)?;
         world = next;
         prev = Some(report);
+        after_month();
     }
     Ok(())
 }

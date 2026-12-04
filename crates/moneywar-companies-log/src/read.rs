@@ -1,9 +1,27 @@
 //! Okuyucu: süzgeçli olaylar, bir tesisin aylık geçmişi ve özet. Süzgeçlerin
 //! değerleri her zaman parametre olarak bağlanır.
 
-use rusqlite::{Connection, Row, params, params_from_iter, types::Value};
+use std::{path::Path, time::Duration};
 
-use crate::LogError;
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Row, params, params_from_iter, types::Value,
+};
+
+use crate::{LogError, schema};
+
+/// Okurun kilit beklemesi: yazıcı bir ayı yazarken kısa süre bekler.
+const READ_BUSY: Duration = Duration::from_secs(2);
+
+/// Dosyayı salt okunur açar (`query_only`), şema sürümünü denetler. Dosya
+/// yoksa hata; kurmaz.
+pub fn open_read_only(path: &Path) -> Result<Connection, LogError> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(path, flags)?;
+    conn.busy_timeout(READ_BUSY)?;
+    conn.execute_batch("PRAGMA query_only = ON;")?;
+    schema::check(&conn)?;
+    Ok(conn)
+}
 
 /// Olay süzgeci; boş alan süzmez.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -17,6 +35,8 @@ pub struct EventFilter {
     pub actor: Option<(String, Option<i64>)>,
     pub facility: Option<i64>,
     pub limit: Option<u32>,
+    /// Atlanacak satır (sayfalama).
+    pub offset: Option<u32>,
 }
 
 impl EventFilter {
@@ -123,7 +143,10 @@ fn event_row(row: &Row<'_>) -> rusqlite::Result<EventRow> {
 pub fn events(conn: &Connection, filter: &EventFilter) -> Result<Vec<EventRow>, LogError> {
     let (clause, mut values) = filter.clause();
     values.push(i64::from(filter.limit.unwrap_or(u32::MAX)).into());
-    let sql = format!("SELECT {EVENT_COLUMNS} {clause} ORDER BY e.game_id, e.month, e.seq LIMIT ?");
+    values.push(i64::from(filter.offset.unwrap_or(0)).into());
+    let sql = format!(
+        "SELECT {EVENT_COLUMNS} {clause} ORDER BY e.game_id, e.month, e.seq LIMIT ? OFFSET ?"
+    );
     let mut query = conn.prepare(&sql)?;
     let rows = query.query_map(params_from_iter(values), event_row)?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -195,21 +218,26 @@ fn facility_row(row: &Row<'_>) -> rusqlite::Result<FacilityRow> {
     })
 }
 
-/// Bir tesisin aylık geçmişi, ay sırasıyla.
+/// Bir tesisin aylık geçmişi, ay sırasıyla; `months` verilirse iki uç dahil
+/// o aralık.
 pub fn facility_history(
     conn: &Connection,
     game: i64,
-    region: i64,
-    facility: i64,
+    (region, facility): (i64, i64),
+    months: Option<(u32, u32)>,
 ) -> Result<Vec<FacilityRow>, LogError> {
+    let (from, to) = months.unwrap_or((0, u32::MAX));
     let mut query = conn.prepare(
         "SELECT month, levels, independent, places, jobs, staff, wage, premium_bps, price,
                 stock, produced, sold, sales, profit, payout, cash, decision, pay_decision
          FROM facility_months
-         WHERE game_id = ?1 AND region = ?2 AND facility = ?3
+         WHERE game_id = ?1 AND region = ?2 AND facility = ?3 AND month BETWEEN ?4 AND ?5
          ORDER BY month",
     )?;
-    let rows = query.query_map(params![game, region, facility], facility_row)?;
+    let rows = query.query_map(
+        params![game, region, facility, i64::from(from), i64::from(to)],
+        facility_row,
+    )?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -217,6 +245,8 @@ pub fn facility_history(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameRow {
     pub game: i64,
+    pub app_version: String,
+    pub rules_hash: String,
     pub rules_set: String,
     pub world: String,
     pub months: i64,
@@ -226,26 +256,76 @@ pub struct GameRow {
     pub started_at: String,
 }
 
+const GAME_COLUMNS: &str = "
+    SELECT g.game_id, g.app_version, g.rules_hash, g.rules_set, g.world, g.months, g.status,
+           g.events, (SELECT COUNT(*) FROM facility_months f WHERE f.game_id = g.game_id),
+           g.started_at
+    FROM games g";
+
+fn game_row(row: &Row<'_>) -> rusqlite::Result<GameRow> {
+    Ok(GameRow {
+        game: row.get(0)?,
+        app_version: row.get(1)?,
+        rules_hash: row.get(2)?,
+        rules_set: row.get(3)?,
+        world: row.get(4)?,
+        months: row.get(5)?,
+        status: row.get(6)?,
+        events: row.get(7)?,
+        facility_rows: row.get(8)?,
+        started_at: row.get(9)?,
+    })
+}
+
 /// Bütün oyunlar, numara sırasıyla.
 pub fn games(conn: &Connection) -> Result<Vec<GameRow>, LogError> {
-    let mut query = conn.prepare(
-        "SELECT g.game_id, g.rules_set, g.world, g.months, g.status, g.events,
-                (SELECT COUNT(*) FROM facility_months f WHERE f.game_id = g.game_id),
-                g.started_at
-         FROM games g ORDER BY g.game_id",
-    )?;
-    let rows = query.query_map([], |row| {
-        Ok(GameRow {
-            game: row.get(0)?,
-            rules_set: row.get(1)?,
-            world: row.get(2)?,
-            months: row.get(3)?,
-            status: row.get(4)?,
-            events: row.get(5)?,
-            facility_rows: row.get(6)?,
-            started_at: row.get(7)?,
+    let mut query = conn.prepare(&format!("{GAME_COLUMNS} ORDER BY g.game_id"))?;
+    let rows = query.query_map([], game_row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Tek oyun; yoksa `None`.
+pub fn game(conn: &Connection, game: i64) -> Result<Option<GameRow>, LogError> {
+    let sql = format!("{GAME_COLUMNS} WHERE g.game_id = ?1");
+    Ok(conn.query_row(&sql, [game], game_row).optional()?)
+}
+
+/// Oyundaki bir tür: numarası, tesis ve mal adı.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KindRow {
+    pub number: i64,
+    pub facility: String,
+    pub good: String,
+}
+
+/// Oyunun türleri, numara sırasıyla.
+pub fn kinds(conn: &Connection, game: i64) -> Result<Vec<KindRow>, LogError> {
+    let mut query =
+        conn.prepare("SELECT kind, facility, good FROM kinds WHERE game_id = ?1 ORDER BY kind")?;
+    let rows = query.query_map([game], |row| {
+        Ok(KindRow {
+            number: row.get(0)?,
+            facility: row.get(1)?,
+            good: row.get(2)?,
         })
     })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Oyunun dış pazarlarının adları, numara sırasıyla.
+pub fn markets(conn: &Connection, game: i64) -> Result<Vec<String>, LogError> {
+    let mut query = conn.prepare("SELECT name FROM markets WHERE game_id = ?1 ORDER BY partner")?;
+    let rows = query.query_map([game], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Oyunda olayı olan firmaların numaraları, sıralı.
+pub fn firms(conn: &Connection, game: i64) -> Result<Vec<i64>, LogError> {
+    let mut query = conn.prepare(
+        "SELECT DISTINCT actor_id FROM events
+         WHERE game_id = ?1 AND actor = 'firm' AND actor_id IS NOT NULL ORDER BY actor_id",
+    )?;
+    let rows = query.query_map([game], |row| row.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 

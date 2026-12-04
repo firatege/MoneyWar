@@ -179,7 +179,7 @@ fn the_facility_history_has_one_row_per_month() {
     let kind = read::find_kind(conn, game, "gıda tesisi").unwrap().unwrap();
     assert_eq!(kind, 0);
     assert_eq!(read::find_kind(conn, game, "tahıl").unwrap(), Some(1));
-    let rows = read::facility_history(conn, game, 1, kind).unwrap();
+    let rows = read::facility_history(conn, game, (1, kind), None).unwrap();
     assert_eq!(rows.len(), usize::try_from(MONTHS).unwrap());
     assert!(rows.windows(2).all(|w| w[1].month == w[0].month + 1));
     assert!(rows.iter().all(|r| r.levels >= r.independent));

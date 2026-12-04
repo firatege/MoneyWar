@@ -102,14 +102,27 @@ pub(crate) fn create(conn: &Connection) -> Result<(), LogError> {
             row.get(0)
         })
         .optional()?;
+    if found.is_none() {
+        conn.execute(
+            "INSERT INTO schema_version (version) VALUES (?1)",
+            [SCHEMA_VERSION],
+        )?;
+    }
+    check(conn)
+}
+
+/// Sürüm satırı bu programınkiyle aynı olmalı (salt okunur bağlantıda da).
+pub(crate) fn check(conn: &Connection) -> Result<(), LogError> {
+    let found: Option<i64> = conn
+        .query_row("SELECT version FROM schema_version LIMIT 1", [], |row| {
+            row.get(0)
+        })
+        .optional()?;
     match found {
-        None => {
-            conn.execute(
-                "INSERT INTO schema_version (version) VALUES (?1)",
-                [SCHEMA_VERSION],
-            )?;
-            Ok(())
-        }
+        None => Err(LogError::Schema {
+            found: 0,
+            expected: SCHEMA_VERSION,
+        }),
         Some(version) if version == SCHEMA_VERSION => Ok(()),
         Some(found) => Err(LogError::Schema {
             found,

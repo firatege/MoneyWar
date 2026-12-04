@@ -4,7 +4,7 @@
 //! nice -n 19 cargo run --release -j 6 -p moneywar-companies-log --bin company-log -- \
 //!     record country --games 3 --months 500
 //! company-log events   [--db P] [--game G] [--month A..B] [--kind K] [--region R]
-//!                      [--actor firm:2|independent|state|facility] [--type T] [--limit N]
+//!                      [--actor firm:2|independent|state|facility] [--type T] [--limit N] [--offset N]
 //! company-log facility [--db P] --game G --region R --type T [--month A..B]
 //! company-log summary  [--db P]
 //! ```
@@ -22,11 +22,10 @@ use std::{
 use anyhow::{Context, Result, anyhow, bail};
 use moneywar_companies::Simulation;
 use moneywar_companies_log::{
-    GameInfo, Log, RuleSet,
+    GameInfo, Log, RuleSet, params,
     read::{self, EventFilter, EventRow},
     record_game,
 };
-use moneywar_society::Region;
 
 const DEFAULT_DB: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -38,6 +37,7 @@ const USAGE: &str = "kullanım:
   company-log record <food|country> [--games N] [--months M] [--db P]
   company-log events [--db P] [--game G] [--month A..B] [--kind K] [--region R]
                      [--actor firm:F|independent|state|facility] [--type T] [--limit N]
+                     [--offset N]
   company-log facility [--db P] --game G --region R --type T [--month A..B]
   company-log summary [--db P]";
 
@@ -132,38 +132,19 @@ fn record(set: &str, options: &Options, db: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Bölge: numara ya da Türkçe adı (`Ege`, `Doğu Anadolu`).
 fn region(text: &str) -> Result<i64> {
-    if let Ok(number) = text.parse::<usize>()
-        && number < Region::COUNT
-    {
-        return i64::try_from(number).map_err(Into::into);
-    }
-    let found = (Region::ALL.iter()).position(|r| r.name().eq_ignore_ascii_case(text));
-    let at = found.ok_or_else(|| anyhow!("bölge yok: {text}"))?;
-    Ok(i64::try_from(at)?)
+    Ok(params::region(text)?)
 }
 
 fn months(options: &Options) -> Result<Option<(u32, u32)>> {
-    let Some(text) = options.get("month") else {
-        return Ok(None);
-    };
-    let (from, to) = text.split_once("..").unwrap_or((text, text));
-    let parse = |v: &str| v.parse::<u32>().map_err(|_| anyhow!("--month: {text}"));
-    Ok(Some((parse(from)?, parse(to)?)))
+    Ok(options
+        .get("month")
+        .map(|t| params::month_span(t))
+        .transpose()?)
 }
 
 fn actor(text: &str) -> Result<(String, Option<i64>)> {
-    if let Some(id) = text.strip_prefix("firm:") {
-        return Ok(("firm".to_owned(), Some(id.parse()?)));
-    }
-    match text {
-        "firm" | "independent" | "state" | "facility" => Ok((text.to_owned(), None)),
-        _ => text
-            .parse()
-            .map(|id| ("firm".to_owned(), Some(id)))
-            .map_err(|_| anyhow!("--actor: firm:F | F | independent | state | facility")),
-    }
+    Ok(params::actor(text)?)
 }
 
 fn filter(options: &Options, log: &Log) -> Result<EventFilter> {
@@ -184,13 +165,12 @@ fn filter(options: &Options, log: &Log) -> Result<EventFilter> {
         actor: options.get("actor").map(|a| actor(a)).transpose()?,
         facility,
         limit: Some(number(options, "limit")?.unwrap_or(DEFAULT_LIMIT)),
+        offset: number(options, "offset")?,
     })
 }
 
 fn region_name(index: Option<i64>) -> &'static str {
-    (index.and_then(|i| usize::try_from(i).ok()))
-        .and_then(|i| Region::ALL.get(i))
-        .map_or("-", |r| r.name())
+    index.and_then(params::region_name).unwrap_or("-")
 }
 
 fn cell<T: ToString>(value: Option<T>) -> String {
@@ -276,8 +256,7 @@ fn print_facility(options: &Options, db: &Path) -> Result<()> {
         .ok_or_else(|| anyhow!("--type gerekir"))?;
     let kind =
         read::find_kind(log.connection(), game, name)?.ok_or_else(|| anyhow!("tür yok: {name}"))?;
-    let (from, to) = months(options)?.unwrap_or((0, u32::MAX));
-    let rows = read::facility_history(log.connection(), game, place, kind)?;
+    let rows = read::facility_history(log.connection(), game, (place, kind), months(options)?)?;
     println!(
         "{:>4} {:>4} {:>4} {:>6} {:>5} {:>5} {:>7} {:>6} {:>6} {:>8} {:>7} {:>7} {:>10} {:>10} {:>8} {:>11} {:<16} {:<18}",
         "ay",
@@ -299,10 +278,7 @@ fn print_facility(options: &Options, db: &Path) -> Result<()> {
         "kadro",
         "maaş kararı"
     );
-    let shown = rows
-        .iter()
-        .filter(|r| (i64::from(from)..=i64::from(to)).contains(&r.month));
-    for r in shown {
+    for r in &rows {
         println!(
             "{:>4} {:>4} {:>4} {:>6} {:>5} {:>5} {:>7} {:>6} {:>6} {:>8} {:>7} {:>7} {:>10} {:>10} {:>8} {:>11} {:<16} {:<18}",
             r.month,
