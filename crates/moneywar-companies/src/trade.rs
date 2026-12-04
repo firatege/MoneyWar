@@ -34,6 +34,10 @@ pub(crate) type Freights = [[Option<u64>; N]; N];
 /// Bir alımın istekleri: satıcı bölge başına ve satan dış pazar başına birim.
 type Wishes = ([u64; N], Vec<u64>);
 
+/// Ayın gönderileri: yurt içi, yurt dışı ve yurt içi isteği stoğunu aşan
+/// (kesilen) satıcı bölgeler.
+type Shipped = (Vec<Route>, Vec<ForeignRoute>, [bool; N]);
+
 /// Bir gönderinin nedeni.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -277,6 +281,33 @@ impl Market<'_> {
         self.stalls[to].price.checked_sub(1)
     }
 
+    /// Bölge o ay ya alıcıdır ya satıcı (aynı malı yurt içinde hem alıp hem
+    /// satmaz). Yurt içinden en az bir birim isteyebilen bölge alıcıdır; ama
+    /// kıtlıktaki bölgelerin ondan istediği (satılabilir stoğuyla sınırlı),
+    /// kendi isteğinden büyükse o ay net
+    /// satıcıdır: küçük bir ucuz alım kıtlığa giden büyük satışı durdurmaz
+    /// (s13). Alıcı olmayan bölge yurt içinden almaz. Yurt dışı alım bu kurala
+    /// girmez. Bütün bölgeler aynı açık pazara bakar; sıra yoktur.
+    fn buyers(&self, rules: &TradeRules) -> Result<[bool; N], CompanyError> {
+        let mut wanted = [0; N];
+        let mut relief = [0; N];
+        for (to, sum) in wanted.iter_mut().enumerate() {
+            for claim in self.region_claims(to, true, rules)? {
+                *sum = add(*sum, claim.units)?;
+                if claim.kind == RouteKind::Shortage {
+                    let (home, _) = self.wishes(&claim)?;
+                    for (sum, units) in relief.iter_mut().zip(home) {
+                        *sum = add(*sum, units)?;
+                    }
+                }
+            }
+        }
+        let relief = std::array::from_fn::<u64, N, _>(|i| relief[i].min(self.offers[i]));
+        Ok(std::array::from_fn(|i| {
+            wanted[i] > 0 && wanted[i] >= relief[i]
+        }))
+    }
+
     /// Siparişin, yerel stoktan düşen payla karşılanamayan kısmı. Stok,
     /// siparişlerle orantılı bölünür.
     fn shortage(&self, to: usize, buyer: &Buyer) -> Result<u64, CompanyError> {
@@ -498,12 +529,7 @@ pub(crate) fn settle(
         buyers: [true; N],
         abroad: &[],
     };
-    // Yurt içinden en az bir birim isteyebilen bölge o ay yurt içine satmaz,
-    // diğerleri yurt içinden almaz. Yurt dışı alım bu kurala girmez.
-    let mut buyers = [false; N];
-    for (to, is_buyer) in buyers.iter_mut().enumerate() {
-        *is_buyer = !open.region_claims(to, true, rules)?.is_empty();
-    }
+    let buyers = open.buyers(rules)?;
     let sellers = match offer {
         Some(offer) => abroad::sellers(good, offer, freights)?,
         None => Vec::new(),
@@ -514,15 +540,14 @@ pub(crate) fn settle(
         abroad: &sellers,
         ..open
     };
-    let (routes, mut foreign) = ship(&market, good, rules)?;
+    let (routes, mut foreign, rationed) = ship(&market, good, rules)?;
+    // Yurt içi isteği kesilen satıcının yuvarlama artığı ihraç edilmez: yurt
+    // içi alıcı önce gelir.
+    let left = std::array::from_fn(|i| if rationed[i] { 0 } else { market.offers[i] });
     let (exports, wanted) = match offer {
-        Some(offer) => abroad::exports(
-            good,
-            (&market.offers, stalls),
-            (&routes, &foreign),
-            offer,
-            freights,
-        )?,
+        Some(offer) => {
+            abroad::exports(good, (&left, stalls), (&routes, &foreign), offer, freights)?
+        }
         None => (Vec::new(), [0; N]),
     };
     foreign.extend(exports);
@@ -536,11 +561,7 @@ pub(crate) fn settle(
 
 /// İstekler bir satıcının stoğunu (pazarın derinliğini) aşarsa hepsi aynı
 /// oranda azalır. Yurt içi alıcı olmayan bölge yalnız yurt dışından ister.
-fn ship(
-    market: &Market,
-    good: Kind,
-    rules: &TradeRules,
-) -> Result<(Vec<Route>, Vec<ForeignRoute>), CompanyError> {
+fn ship(market: &Market, good: Kind, rules: &TradeRules) -> Result<Shipped, CompanyError> {
     let mut wishes = Vec::new();
     for to in 0..N {
         let home = market.buyers[to];
@@ -552,9 +573,11 @@ fn ship(
         }
     }
     let mut routes = Vec::new();
+    let mut rationed = [false; N];
     for from in 0..N {
         let offer = market.offers[from];
         let total = (wishes.iter()).try_fold(0, |sum, (_, wish)| add(sum, wish.0[from]))?;
+        rationed[from] = total > offer;
         for (claim, (wish, _)) in &wishes {
             let units = cut(wish[from], offer, total)?;
             if let Some(freight) = market.freights[from][claim.to].filter(|_| units > 0) {
@@ -572,7 +595,7 @@ fn ship(
         }
     }
     let foreign = abroad::ship(market.abroad, good, &wishes)?;
-    Ok((routes, foreign))
+    Ok((routes, foreign, rationed))
 }
 
 /// İstek stoğu aşıyorsa orantılı kesilir.

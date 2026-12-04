@@ -88,7 +88,8 @@ pub(crate) fn closing_places(
 }
 
 /// Yedeğin üstündeki paradan: kârın bir kısmı ve bir aylık maaş giderini
-/// aşan fazlanın küçük bir kısmı.
+/// aşan fazlanın küçük bir kısmı. Zarar (ya da sıfır kâr) ayında hiç
+/// (Victoria 3: zarardaki bina kâr payı dağıtmaz, kasasından yer).
 pub(crate) fn payout(
     cash: u64,
     reserve: u64,
@@ -96,6 +97,9 @@ pub(crate) fn payout(
     profit: i64,
     rules: &CompanyRules,
 ) -> Result<u64, CompanyError> {
+    if profit <= 0 {
+        return Ok(0);
+    }
     let spare = cash.saturating_sub(reserve);
     let gain = u64::try_from(profit).unwrap_or(0);
     let regular = share(gain, rules.payout_bps)?.min(spare);
@@ -123,6 +127,18 @@ pub(crate) mod tests {
         assert_eq!(pay(290, 80), 40);
         assert_eq!(pay(290, -80), 0);
         assert_eq!(pay(540, 80), 40 + 200 / 12);
+    }
+
+    /// Zarar eden tesis birikmiş parasını dağıtmaz (s13; Victoria 3'te kâr payı
+    /// binanın kârından ödenir, zarardaki bina kasasından yer). Eskiden zarar
+    /// ayında da yedeğin üstündeki fazlanın bir kısmı ödeniyordu: uzun krizde
+    /// küçük tesisler kasalarını dağıtıp kriz bitince girdi alamıyordu.
+    #[test]
+    fn a_loss_month_pays_nothing() {
+        let pay = |cash, profit| payout(cash, 200, 100, profit, &rules()).unwrap();
+        assert_eq!(pay(5_400, -80), 0);
+        assert_eq!(pay(5_400, 0), 0);
+        assert!(pay(5_400, 1) > 0);
     }
 
     #[test]

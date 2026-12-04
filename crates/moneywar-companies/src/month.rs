@@ -1193,7 +1193,16 @@ mod tests {
             ..ready()
         };
         assert_eq!(spent(&idle, 100_000, 0, 10).payout, 0);
-        assert!(spent(&ready(), 100_000, 0, 10).payout > 0);
+        // s13: kâr payı yalnız kârlı ayda (`finance::payout`); eskiden kâr 0 iken
+        // de fazla kasadan ödeniyordu.
+        let paid = |company: &Company| {
+            let held = independent();
+            spend(company, (100_000, 0, 1_000), 1, (10, 24), &held, &rules())
+                .unwrap()
+                .payout
+        };
+        assert_eq!(paid(&idle), 0);
+        assert!(paid(&ready()) > 0);
     }
 
     /// Eski kural: dış parayla kurtarılan tesiste firmanın yapım parası bütünüyle

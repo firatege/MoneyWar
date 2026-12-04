@@ -187,14 +187,32 @@ fn a_region_does_not_buy_and_sell_in_the_same_month() {
     assert!(deals[2].imported.units > 0);
 }
 
+/// Kıtlığa satabilen bölge küçük bir ucuz alım için satışı bırakmaz (s13, ülke
+/// senaryosunda gıdanın düşmesinin sebebi): 1, 0'dan 250 birim ucuz alabilir;
+/// satılabilir stoğu 7.700, kıt 2'nin ondan istediği bundan büyük. 1 bu ay net
+/// satıcıdır: almaz, 2'ye satar. Eskiden 250 birimlik istek 1'i alıcı yapıyor,
+/// kıtlığa giden satışı kesiyordu. Kıtlık yokken 1 eskisi gibi alıcıdır.
+#[test]
+fn a_net_seller_keeps_selling_into_a_shortage() {
+    let short = Stall { stock: 0, ..CALM };
+    let (deals, _) = settled(&[(0, seller(300, 9_000)), (1, seller(360, 9_000)), (2, short)]);
+    assert_eq!((deals[1].imported.units, deals[1].cheap), (0, 0));
+    assert!(deals[1].exported.units > 0);
+    // Yuvarlamadan artan bir birim satılmaz.
+    assert_eq!(deals[2].imported.units, 999);
+    let (calm, _) = settled(&[(0, seller(300, 9_000)), (1, seller(360, 9_000))]);
+    assert_eq!((calm[1].cheap, calm[1].exported.units), (250, 0));
+}
+
 /// Parası olmayan ya da bir birim bile isteyemeyen bölge alıcı değildir;
-/// üreticisinin satışını da durdurmaz.
+/// üreticisinin satışını da durdurmaz. (s13: satılabilir stok 10, ucuz alım
+/// isteği 25; eskiden stok 9.000'di, şimdi kıt 2'ye satan net satıcı olurdu.)
 #[test]
 fn a_region_that_cannot_buy_still_sells() {
     let short = Stall { stock: 0, ..CALM };
     let sold = |units, budget| {
         let middle = Stall {
-            stock: 9_000,
+            stock: 1_310,
             order: Order { units, budget },
             ..CALM
         };
@@ -236,7 +254,8 @@ fn sellers_with_more_goods_get_more_of_an_order() {
 }
 
 /// 2 de alıcı olunca 1'in en pahalı satıcısı ucuzlar ve parası bir birime
-/// yeter. Ama 1 bu ay satıcıdır, artık alamaz.
+/// yeter. Ama 1 bu ay satıcıdır, artık alamaz. (s13: 2'nin satılabilir stoğu
+/// 100, ucuz alım isteği 250; net alıcıdır. Eskiden stok 9.000'di.)
 #[test]
 fn a_region_that_sells_cannot_start_buying() {
     let poor = Stall {
@@ -251,7 +270,7 @@ fn a_region_that_sells_cannot_start_buying() {
     let (deals, _) = settled(&[
         (0, seller(350, 9_000)),
         (1, poor),
-        (2, seller(385, 9_000)),
+        (2, seller(385, 1_400)),
         (3, short),
     ]);
     assert!(deals[2].imported.units > 0 && deals[1].exported.units > 0);

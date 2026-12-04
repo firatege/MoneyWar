@@ -204,6 +204,22 @@ fn exports_come_after_home_sales_from_the_surplus() {
     assert!(deal.exported.units + deal.abroad.units + 1_300 <= 9_000);
 }
 
+/// Yurt içi alıcının kıtlığı karşılanmadıysa aynı stok yurt dışına gitmez:
+/// 0'ın satılabilir stoğu 3, kıt 1 ve 2'nin istekleri 1.000'er; orantılı kesimde
+/// 1'er birim gider, yuvarlamadan artan 1 birim ihraç edilmez (s13).
+#[test]
+fn a_rationed_seller_exports_nothing() {
+    let mut stalls = calm_all();
+    stalls[0] = stall(400, 1_303, 800);
+    stalls[1] = stall(400, 0, 800);
+    stalls[2] = stall(400, 0, 800);
+    let buys = [quote(0, Side::Buys, (0, 600), 20_000)];
+    let settled = play(&stalls, &buys, OFFICE);
+    let home: u64 = settled.routes.iter().map(|r| r.units).sum();
+    assert_eq!(home, 2);
+    assert_eq!(settled.deals[0].abroad.units, 0);
+}
+
 /// Net fiyat (fiyat − taşımalar) marjla üreticinin fiyatını geçmezse ihracat yok:
 /// 0'da net 440 − 20 = 420, × 0,95 = 399 < 400; 443'te 401.
 #[test]
