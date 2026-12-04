@@ -740,3 +740,14 @@ bağlantı eklendi).
   `kubectl -n feb exec deploy/moneywar -- rm -rf /app/archive/companies`.
 - Kaydı kapatmak (imajı değiştirmeden): `kubectl -n feb set env deployment/moneywar COMPANY_LOG_DB=off`.
 - PVC değişmedi; geri alınacak küme nesnesi yok.
+
+## 9. Oyun artık ülke senaryosu (2026-12-04, sahibin kararı)
+
+- `company-report` argümansız çalışınca ülke sayfasını (`target/companies/country.html`)
+  yazar; `food` argümanıyla gıda sayfası (`report.html`) eskisi gibi yazılır. Sitenin
+  `index.html`'i zaten ülkeydi (7.6), değişmedi.
+- Canlı kayıt (`LivePlan`) zaten ülke senaryosunu kayıt ediyordu (8.3). `company-log record`
+  senaryoyu argümansız kabul etmez (`food | country` zorunlu); bu yüzden orada seçilecek
+  bir varsayılan yok, değişmedi.
+- Gıda senaryosu ve 100 oyunluk izi (`worlds/trace.json`) regresyon tabanı olarak
+  değişmeden kalır; `company-trace check` iki takımı da denetler.

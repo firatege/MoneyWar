@@ -2506,8 +2506,10 @@ varsayılan gümrüğü: ham %10, işlenmiş %25, çelik ve alet %30, ihracat 0)
 
 **Sayfa.** `nice -n 19 cargo run --release -j 6 -p moneywar-companies --bin company-report -- country`
 → `target/companies/country.html` (iki bölüm: `together` 500 ay; `baseline` 500 ay, petrol
-satan pazarlarda 121. aydan sonra fiyat ×4). Argümansız ya da `food` ile eski sayfa
-(`report.html`) aynen yazılır; varsayılan gıda.
+satan pazarlarda 121. aydan sonra fiyat ×4). `food` ile eski sayfa (`report.html`) aynen
+yazılır. **2026-12-04'ten beri oyun ülke senaryosudur:** argümansız çalıştırma ülke
+sayfasını yazar (önceden gıdaydı). Gıda senaryosu ve 100 oyunluk izi regresyon tabanı
+olarak değişmeden kalır.
 
 **İz.** İkinci kayıtlı takım `worlds/trace-country.json`: 10 hazır senaryo × firmalı/firmasız
 × 500 ay (20 oyun) ve hızlı alt küme (10 senaryo, firmalı, 120 ay; `tests/trace.rs`).

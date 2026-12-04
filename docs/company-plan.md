@@ -221,10 +221,11 @@ Maaş rekabetinden sonraki sonuçlar belgenin sonundadır.
 ## Rapor
 
 ```text
-cargo run --release -p moneywar-companies --bin company-report
+cargo run --release -p moneywar-companies --bin company-report -- food
 ```
 
-`target/companies/report.html` dosyasını yazar.
+`target/companies/report.html` dosyasını yazar. (2026-12-04'ten beri argümansız
+çalıştırma ülke senaryosunu, `country.html`'i yazar; gıda için `food` gerekir.)
 
 # Maaş rekabeti (plan, 2026-11-30)
 

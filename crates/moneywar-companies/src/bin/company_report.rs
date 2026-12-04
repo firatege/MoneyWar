@@ -1,13 +1,14 @@
 //! Şirket raporu: hazır senaryoları oynatır ve tek bir HTML dosyası yazar.
 //!
 //! ```text
-//! cargo run --release -p moneywar-companies --bin company-report            # gıda (varsayılan)
-//! cargo run --release -p moneywar-companies --bin company-report -- country # ülke
+//! cargo run --release -p moneywar-companies --bin company-report          # ülke (varsayılan)
+//! cargo run --release -p moneywar-companies --bin company-report -- food  # gıda
 //! ```
 //!
-//! - `food` (varsayılan): gönderilen oyun (`scenarios/food.json`), `report.html`.
-//! - `country`: tam mal ağacı, bölge kaynakları ve beş dış pazar
-//!   (`scenarios/country.json`), `country.html`.
+//! - `country` (varsayılan; oyun artık ülke senaryosu): tam mal ağacı, bölge kaynakları ve
+//!   beş dış pazar (`scenarios/country.json`), `country.html`.
+//! - `food`: eski gönderilen oyun (`scenarios/food.json`), `report.html`; iz denetiminin
+//!   regresyon tabanı olarak duruyor.
 //! - `site <dizin>`: web sitesinin `/sirketler/` sayfaları: ülke `index.html`,
 //!   gıda `gida.html`; başlıkları ayrı, aralarında ve canlı oyuna bağlantı var
 //!   (Docker imajı yapılırken üretilir).
@@ -28,13 +29,13 @@ const SEASON: u32 = 500;
 const CENTURY: u32 = 1_200;
 
 fn main() -> ExitCode {
-    let which: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let dir = Path::new(OUTPUT_DIR);
-    let result = match which.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] | ["food"] => generate(dir),
-        ["country"] => generate_country(dir),
-        ["site", site] => generate_site(Path::new(site)),
-        _ => Err("kullanım: company-report [food | country | site <dizin>]".into()),
+    let result = match command(&args) {
+        Some(Command::Country) => generate_country(dir),
+        Some(Command::Food) => generate(dir),
+        Some(Command::Site(site)) => generate_site(Path::new(site)),
+        None => Err(USAGE.into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -42,6 +43,26 @@ fn main() -> ExitCode {
             eprintln!("Hata: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+const USAGE: &str =
+    "kullanım: company-report [country | food | site <dizin>] (varsayılan: country)";
+
+/// İkilinin işi; argümansız çalıştırma ülke senaryosudur.
+#[derive(Debug, PartialEq, Eq)]
+enum Command<'a> {
+    Country,
+    Food,
+    Site(&'a str),
+}
+
+fn command(args: &[String]) -> Option<Command<'_>> {
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] | ["country"] => Some(Command::Country),
+        ["food"] => Some(Command::Food),
+        ["site", site] => Some(Command::Site(site)),
+        _ => None,
     }
 }
 
@@ -256,6 +277,18 @@ fn aging() -> Result<Section, Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_scenario_is_the_country() {
+        let args = |list: &[&str]| list.iter().map(|&a| a.to_owned()).collect::<Vec<_>>();
+        assert_eq!(command(&args(&[])), Some(Command::Country));
+        assert_eq!(command(&args(&["country"])), Some(Command::Country));
+        assert_eq!(command(&args(&["food"])), Some(Command::Food));
+        let site = args(&["site", "/tmp/x"]);
+        assert_eq!(command(&site), Some(Command::Site("/tmp/x")));
+        assert_eq!(command(&args(&["site"])), None);
+        assert_eq!(command(&args(&["gida"])), None);
+    }
 
     #[test]
     fn writes_the_whole_report() {

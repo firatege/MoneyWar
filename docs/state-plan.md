@@ -1,0 +1,486 @@
+# Devlet: bütçe, gümrük, okul, kamu tesisi, anlaşma (plan, 2026-12-04; koddan önce yazıldı)
+
+**Durum:** yalnız plan; kod yok. Sahibinin isteği: "devlet okul açacak; gümrük koyacak;
+bir mal kıtsa ithalatı, boldsa ihracatı destekleyecek; sınırlı sayıda kamu fabrikası
+açabilecek; bir devlet hazinesi olacak ama çok harcayamayacak; devletin kazandığı bir havuza
+girecek; biz (şirketler, oyuncular) devletle anlaşma yapıp ona baskı kurabileceğiz; ileride
+başka ülkelerde fabrika açıp orada satıp kârı eve getireceğiz." Daha önce devlete
+bağlananlar: askeri malların (mermi, top) alıcısı olmak ve batan bir tesisi kurtarıp
+kurtarmama kararı.
+
+Yazım kuralı öbür planlarla aynı:
+- **Doğrulandı** yazan cümleler koddan ya da ölçüm belgesinden okundu (yollar
+  `crates/moneywar-companies/` altında, başka crate ise adıyla).
+- **Öneri** yazan her sayı benim önerimdir, ölçülmedi; ölçümden sonra sahibi seçer.
+- Victoria 3 (Vic3) için yazdıklarım genel bilgidir, **kontrol edilmedi**; yalnız yön
+  göstermek için. Oyun özgündür; Vic3'ün tablosu ya da formülü kopyalanmaz.
+- Para kuruştur, tamsayıdır; oranlar baz puandır (bps, 10.000 = %100). Kayan nokta yok.
+
+---
+
+## 1. Bugün ne var, ne eksik
+
+### 1.1 Var olanlar (doğrulandı)
+
+| Parça | Nerede | Ne yapar |
+|---|---|---|
+| Dış ticaret ofisi | `src/trade/abroad.rs`, `src/foreign.rs` | Sabit kurallarla ithal ve ihraç eder; kâr etmez, stok tutmaz |
+| Gümrük oranları | `scenarios/country.json` → `foreign.tariffs` | Mal başına, yön başına **sabit**: ham mal ithalatı %10; kimyasal, gübre, patlayıcı, plastik, kumaş, kereste %25; çelik, alet %30; ihracat 0 |
+| Hazine | `World::treasury` (`src/world.rs`) | Gümrük girer, **hiç çıkmaz**. Denetim: `books/abroad.rs` (hazine sonu = başı + ithalat vergisi + ihracat vergisi) |
+| Sahiplik defteri | `Holdings` (`src/holdings.rs`) | Tesis başına: bağımsız seviye + firma başına seviye; toplam = tesisin seviyesi |
+| Kurdurma bedeli | `Company.grant`, `month.rs` | Firma yeni seviyenin parasını öder; para tesisin kasasına girer (`books.rs` gelir satırı `grant`) |
+| Yeniden kuruluş | `src/found.rs` | Kapalı tesisi önce firmalar, 6 ay sonra bağımsızlar kurar (bağımsızlar parayı **dışarıdan** getirir) |
+| Kurtarma | yok | Karar 6 ve 9 (`company-rivals-plan.md`): dış parayla kurtarma yok, durmuş tesis küçülür ve kapanır |
+| Okul (toplum) | `moneywar-society`: `education.rs`, `needs.rs`, `step.rs` | Bölge başına tek sayı `education_level_bps`; hedefi `yatırım × okul karşılaması`; ayda en çok 42 bps hareket |
+
+### 1.2 Ölçülen büyüklükler (ülke senaryosu, 50 oyun × 500 ay; `goods-chains-plan.md` §4.7)
+
+- 500. ayda hazine oyun başına **~339.000 TL**: yılda ~8.100 TL, ayda **~680 TL**.
+- Net dışarı akış satış hasılatının yılda %0,09'u (27.308 TL/yıl). Buradan hasılat yılda
+  ~30 milyon TL çıkar (hesap, ölçülmedi). Yani gümrük hasılatın ~%0,03'ü.
+- Karşılaştırma: bir firmanın başlangıç kasası 154.071 TL (`firms.start_fund`); bir gıda
+  seviyesinin tahmini fiyatı ~15.400 TL (`company-rivals-plan.md`, tahmin).
+
+**Sonuç:** gümrük tek başına devletin bütün oyun boyunca iki firma kasası kadar parası
+olmasını sağlar. "Çok harcayamasın" şartı bugünkü gelirle zaten fazlasıyla tutar. Okul ya
+da kamu tesisi anlamlı olacaksa küçük bir ikinci gelir gerekir (§2.1).
+
+### 1.3 Eksikler
+
+Devletin kendi kararları hiç yok:
+- gümrük değişmiyor;
+- harcama, vergi, kamu sahipliği, kurtarma yok;
+- askeri mal ve anlaşma yok, yurt dışında tesis yok;
+- okul yeri ve eğitim yatırımı yalnız toplum senaryosundan ve olaylardan geliyor
+  (`Event.education_bps`).
+
+---
+
+## 2. Bütçe
+
+### 2.1 Gelir
+
+**Vic3'te (genel bilgi, kontrol edilmedi):** birçok vergi (kişi başı, gelir, kâr payı,
+tüketim), gümrük ve devlet binalarının kârı; harcama tarafında borç ve altın rezervi.
+
+**Öneri: üç gelir, en az olanı.**
+
+| Gelir | Kim öder | Bugün bu para nereye gidiyor | Ekonomiye etkisi |
+|---|---|---|---|
+| Gümrük (var) | ithal eden tesis | hazine | var (bugünkü gibi) |
+| **Dışarı giden kâr payı vergisi** (yeni, öneri %10) | bağımsız sahiplerin payı + firmaların sahibine verdiği para (`to_owner`) | **oyunun dışına** | **sıfır**: yalnız dışarı çıkan paradan kesilir |
+| Kamu tesisinin kâr payı (4. aşama) | kamu seviyelerinin payı | (yoktu) | kâr payı bölünmesiyle aynı kural |
+
+**Neden kâr payı vergisi (öneri):** bugün bağımsızların ve firma sahiplerinin payı oyundan
+çıkıyor (doğrulandı: `foreign-trade-plan.md` §1.3, `holdings::split`). Vergiyi yalnız bu
+çıkan paydan almak tesislerin kasasını, firmaların kasasını, fiyatları ve kararları
+**hiç değiştirmez**. Değişen tek sayı hazinedir. Bu, "veri yokken oyun aynı" güvencesinden
+daha güçlü bir test verir: vergi açıkken de bütün iz, hazine sütunu dışında bayt bayt aynı.
+
+**Reddedilenler:**
+- *Maaş vergisi ve satış vergisi:* fiyat maliyet artıdır (`market::next_price`); vergi
+  maliyete girer, fiyata geçer, gıda ve sepet pahalanır. Toplumun güvenceleri bozulabilir.
+- *Firma kasasından vergi:* firma yatırımını yavaşlatır; kurdurma ve satın alma ölçümleri
+  (bağımsız payı, en büyük firma payı) yeniden açılır.
+- *Borç:* "çok harcayamaz" ile çelişir. İlk sürümde yok.
+
+### 2.2 Havuz
+
+Havuz bugünkü `World::treasury`'dir. Yeni olan, defterin satırlara ayrılmasıdır:
+- gelir satırları: gümrük, kâr payı vergisi, kamu kâr payı, özelleştirme bedeli,
+  anlaşma ücreti;
+- gider satırları: okul, ihracat primi, kuruluş ve kurdurma, kurtarma, askeri alım,
+  sözleşme.
+
+Rapor, her satırı aylık ve birikimli gösterir.
+
+### 2.3 Harcama kuralı ("çok harcayamaz")
+
+**Öneri, iki kural:**
+
+1. **Cari harcama tavanı.** Her yılın başında (her 12. ayda) yıllık bütçe hesaplanır:
+   `B = min(geçen 12 ayın geliri × spend_bps, hazine − taban)`. Öneriler: `spend_bps`
+   %50; taban = geçen yılın gelirinin 1 katı. Ayda en çok `B / 12` harcanır. Harcanmayan
+   havuzda kalır; sonraki yıla taşınmaz (tavan yine gelirden hesaplanır).
+2. **Sermaye harcaması** (kamu tesisi kurmak, kurtarmak) yıllık bütçeden değil havuzdan
+   yapılır. Şartları:
+   - havuz ≥ bedel + taban;
+   - en çok 60 ayda bir (öneri);
+   - aynı anda en çok bir yapım.
+
+**Borç yok:** hazine hiçbir zaman eksiye düşmez. Bu bir denetimdir, kural değil.
+
+**İlk yıl:** geçmiş gelir yoksa bütçe 0'dır. Devlet ilk 12 ay hiç harcamaz.
+
+### 2.4 Paranın yolu (her kuruş nereden gelir, nereye gider)
+
+Bugün (doğrulandı): gümrük, şirket kesiminden **çıkıp** hazinede durur; yani dolaşımdan
+çekilir. Harcama onu geri getirir. Şirket kesimi zaten açık bir sistemdir: dış girdi,
+taşıma ve sahiplere giden para her ay çıkar.
+
+| Akış | Kimden | Kime | Defter satırı |
+|---|---|---|---|
+| Gümrük | tesis (`purchases`) | hazine | var |
+| Kâr payı vergisi | dışarı giden pay | hazine | yeni; tesis ve firma defteri **değişmez**, yalnız "dışarı giden" küçülür |
+| Kamu kâr payı | tesis (`payout`) | hazine | `split`'te yeni pay |
+| Özelleştirme | firma kasası | hazine | satın alma bedeli, bağımsıza gider gibi |
+| Anlaşma ücreti | firma kasası | hazine | yeni |
+| Okul | hazine | haneler (öğretmen maaşı) | toplumun geliri; maaş gibi şirket defterinden çıkar |
+| İhracat primi | hazine | üretici tesis | yeni gelir satırı (`sales` yanında) |
+| Kuruluş, kurdurma | hazine | tesis (yapım + açılış kasası) | bugünkü `grant` ve `founding` yolu, ödeyen "devlet" |
+| Kurtarma | hazine | tesis kasası | yeni gelir satırı; karşılığında seviye (§3.3) |
+| Askeri alım | hazine | üretici tesis | satış (`sales`) |
+| İthalat sübvansiyonu | (yok, öneri) | — | ithalat desteği yalnız gümrük indirimiyle; hazineden dışarı para çıkmasın |
+
+**Denetim (yeni, `check_state`):**
+- `hazine(ay sonu) = hazine(ay başı) + Σ gelir satırı − Σ gider satırı`;
+- her satırın karşı tarafta eşit bir kaydı var;
+- cari harcama ≤ `B / 12`;
+- hazine ≥ 0.
+
+---
+
+## 3. Yetkiler
+
+Her yetki için aynı başlıklar kullanılıyor: Vic3'teki karşılığı, en basit kural, veri, maliyet,
+bozabileceği şey ve nasıl ölçüleceği. Anahtar adları öneridir; hepsi `state` anahtarı
+altındadır ve **anahtar yoksa yetki yoktur**.
+
+### 3.1 Okullar
+
+**Bugün toplumda nasıl çalışıyor (doğrulandı):**
+- Okul yeri bir **arzdır**: `Living.supplies[Supply::Learning]`, senaryodan gelir.
+- Öğrenci: 7 yaş ve üstü çocuklar ile o ay 15'ine girenler (`needs.rs:181`).
+- Eksik yer, okul arz açığıdır (`access[Learning].supply_gap`).
+- Seviye bu hedefe ayda en çok 42 bps yürür (`education::next_level`):
+  `hedef = education_investment_bps × (10.000 − açık) / 10.000`.
+- Seviye yalnız **yeni yetişkinlerin** eğitim payını değiştirir (`entrant_mix`).
+  Eğitim katılımı değiştirir; lise ve üstü teknik ve uzmanlık işlerine girer.
+- Yatırım bugün yalnız olaylarla (`Event.education_bps`) değişir. Okul refahta %10
+  ağırlıktadır.
+- Şirket crate'i arzları zaten her ay üzerine yazabiliyor (gıda ve ısınma beslemesi,
+  `setup.rs` ~992).
+- **Önemli:** ülke senaryosundaki 20 tesisin hepsi `general` iş kullanır. Eğitim
+  şirketlere bugün yalnız işgücünün büyüklüğüyle dokunur (eğitimli de genel işe girebilir,
+  `labor.rs` `WORKER_CELLS`).
+
+**Vic3:** okul kurumu ve okuma yazma oranı; parası bütçeden.
+
+**Kural (öneri):**
+- Her yıl, bütçenin okul payı (öneri %40) bölgelere **okul açığına göre** bölünür.
+- Para, okul yeri satın alır: `ek yer = pay ÷ yer bedeli`. Ek yer toplumun
+  `Supply::Learning` arzına eklenir, en çok açığı kapatacak kadar (fazlası havuzda kalır).
+- Okul açığı olmayan bölgeye para gitmez.
+- `education_investment_bps`'i yükseltmek (kalite) ikinci kaldıraçtır; ilk sürümde yok.
+
+**Veri:**
+`state.schools = { share_bps: 4000, place_cost_wage_bps: 500 }`. Bir yerin aylık bedeli,
+bölgenin genel maaşının %5'idir (öneri: 20 öğrenciye bir öğretmen).
+
+**Maliyet:** para hanelere öğretmen maaşı olarak gider. Toplum bu parayı stok olarak
+tutmaz; şirket defterinden maaş gibi çıkar.
+
+**Bozabileceği şey:**
+- Senaryolarda okul açığı yoksa hiçbir şey olmaz. **0. aşamada ölçülmeli.**
+- Eğitim katılımı artırır, işsizlik değişir. Toplum güvencesi (işsizlik ≤ kontrol + 300 bps)
+  tutmayabilir.
+- Eğitimliler teknik işlere kayar, genel iş için aday azalır, şirket kadroları dolmaz.
+
+**Ölçüm:**
+- bölge başına okul açığı (önce ve sonra) ve eğitim seviyesi;
+- genel işlerin doluluğu, işsizlik ve refah (kontrole göre);
+- okula giden TL/yıl.
+
+### 3.2 Gümrük politikası
+
+**Vic3:** ticaret politikası (korumacılık ya da serbest ticaret) ve mal başına ithalatı ya
+da ihracatı teşvik ya da engelleme. Ayrıntısı kontrol edilmedi.
+
+**Dün gecenin bulgusu (doğrulandı, `foreign-trade-plan.md` §11.3, §12.4):**
+- Ağaç + beş pazarda **gümrük, kuyuların yaşayıp yaşamayacağını belirliyor.** İthalat
+  gümrüğü 0 / %10 / %25 / %50 iken 333 / 250 / 20 / 0 yerli tesis kapanıyor. Kapanış
+  kalıcı; dış fiyat çok yükselince yeniden kuruluş geri getiriyor (`1bb0eff`).
+- Ülke senaryosunda Doğu kuyusunu ise gümrük değil, **yurt içi rakip** (Güneydoğu
+  petrolü) kapatıyordu. Gümrük %0–50 arasında hiç fark etmedi.
+- **Ders:** gümrük ancak yerli üreticiyi **ithalat** yeniyorsa koruyabilir. Kural sebebe
+  bakmazsa gümrüğü boşuna yükseltir ve alıcıları pahalandırır.
+
+**Kural (öneri; her mal için 6 ayda bir gözden geçirilir):**
+
+Sinyaller (hepsi bugünkü raporlarda var ya da onlardan hesaplanır):
+- *Kıtlık:* ülkenin karşılanmayan talebi ÷ talep (`world::shortfalls`), son 6 ay
+  ortalaması ≥ %5.
+- *İthalata yenilen yerli:* malın açık bir yerli üreticisi duruyor ya da seviye kaybediyor
+  **ve** son 6 ayda alıcıların aldığının ≥ %20'si yurt dışından **ve** varış fiyatı
+  (`trade::abroad::landed`) o üreticinin fiyatından düşük.
+- *Fazla:* üreticilerin stoğu yüksek eşikte (`high_stock_bps`), fiyat alt kâr payında,
+  ihracat isteği marj yüzünden çıkmıyor.
+
+Karar (sıra önemli; ilk tutan uygulanır):
+1. İthalata yenilen yerli var → ithalat gümrüğü bir adım **yukarı** (koruma).
+2. Kıtlık var → ithalat gümrüğü bir adım **aşağı** (ithalat desteği; para harcamaz,
+   gelirden vazgeçer).
+3. Fazla var → ihracat desteği (aşağıda).
+4. Hiçbiri yok → başlangıç değerine bir adım yaklaşır (kalıcı sürüklenme olmasın).
+
+**Sınırlar (öneri):**
+- adım 500 bps;
+- ithalat gümrüğü %0 ile %50 arasında (mal başına daraltılabilir);
+- aynı yöne art arda en çok 4 adım; yön değiştirdikten sonra 12 ay bekleme (ileri geri
+  sallanmasın).
+
+Kuyular 15. ayda durup 50–55. ayda kapanıyordu. 6 aylık incelemeyle kapanıştan önce
+2–3 adım (%10'dan %25'e) atılabilir.
+
+**İhracat desteği (öneri):** ihracat vergisi zaten 0, indirilecek bir şey yok. Destek,
+hazineden üreticiye birim başı **prim** olur. Kurallar:
+- ihracatın sınır değerinin en çok %5'i;
+- yalnız cari bütçeden ödenir;
+- **ülkenin herhangi bir bölgesinde o mal kıtsa hiç ödenmez**.
+
+Vic3'teki ihracat teşvikinin karşılığıdır. Hazineden para çıkar, ama ülkenin içindeki
+üreticiye gider.
+
+**Veri:**
+- `state.tariff_policy = { review_months: 6, step_bps: 500, min_bps: 0, max_bps: 5000,
+  scarce_bps: 500, import_share_bps: 2000, wait_months: 12, goods: { <mal>: { min_bps,
+  max_bps } } }`;
+- `state.export_support = { max_bps: 500 }`.
+
+Başlangıç oranı bugünkü `foreign.tariffs` olarak kalır. Değişen oran dünyada tutulur, veri
+değişmez.
+
+**Maliyet:** gümrük indirimi gelir kaybıdır, prim gerçek harcamadır.
+
+**Bozabileceği şey:**
+- Koruma alıcı tesisleri pahalandırır. Ham petrol → kimya → gübre → tahıl → gıda zinciri
+  gıda fiyatına kadar yürür.
+- Kural kıtlık ile koruma arasında salınabilir.
+- Gümrük tavana kilitlenebilir.
+
+**Ölçüm:**
+- kapanan ve yeniden kurulan tesis sayısı;
+- mal başına gümrüğün yolu (kaç adım, kaç yön değişimi);
+- gıda ve ısınma en düşük stoğu, sepet;
+- hazine geliri;
+- ithalat ve ihracat TL/yıl;
+- "ithalata yenilen yerli" sinyalinin kaç kez yandığı ve kaç tesisi kurtardığı.
+
+Karşılaştırma: aynı 50 oyun, sabit gümrük (bugünkü) ile otomatik gümrük.
+
+### 3.3 Kamu tesisleri, özelleştirme ve kurtarma
+
+**Vic3:** devlet binaları; kârı hazineye gider. Devletin inşaat kuyruğu; özelleştirme ve
+devletleştirme; zarar eden binaya sübvansiyon.
+
+**Sahiplik (öneri):** `Holdings`'e firmalardan ayrı bir **kamu seviyesi** sayacı eklenir.
+Böylece `toplam = bağımsız + kamu + Σ firma`.
+- Devlet bir firma numarası olmaz. Firma numarası firmanın kasasına, `keep_bps`'ine ve
+  seçimine (`entry`) bağlıdır; devlet bunların hiçbirini kullanmaz.
+- *Kâr payı bölünmesi* (`split`): kamu seviyeleri payını firmalar gibi tabandan alır ve
+  hazineye gönderir.
+- *Seviye kaldırma sırası* (karar 4): önce bağımsız; sonra kamu, "en çok seviyesi olan
+  sahip" kuralına bir sahip olarak girer.
+- *Kapanış:* kasa kâr payı olarak dağıtılırken kamu payı hazineye gider.
+
+**Nereye kurar (öneri; firmaların ve bağımsızların reddettiği yer):**
+
+Devlet ancak özel kesim kurmadığında girer. Bugün (doğrulandı, `found.rs`) kârlı görünen
+kuruluşu önce firmalar, 6 ay sonra bağımsızlar kurar. Devletin işi bu yüzden **kârlı
+görünmeyen ama gereken** yerdir:
+- **(a) Kuruluş:** kapalı bir tesisin malı ülkede 12 ay üst üste kıt (karşılanmayan talep
+  ≥ %5). Ayrıca dış alım da derinliğe takılı ya da mal hiçbir pazardan gelmiyor.
+  `found::prospect` kârı başa baş ya da en çok küçük zarar (öneri: yapım bedelinin yılda
+  %2'si kadar).
+- **(b) Kurdurma (büyüme açığı):** açık bir tesis büyümek istiyor (`wanted`), karşılanmayan
+  yerel talebi var, 12 aydır hiçbir firma kurdurmuyor (geri ödeme > 96 ay). Devlet bir
+  büyüme adımının parasını öder; yeni seviyeler kamunundur. s13'ün 2. parçası bu açığın
+  çoğunu kapattı (`stake::build_gain`), ama tamamını değil.
+
+Ek kurallar:
+- Aday çoksa en büyük karşılanmayan talep kazanır; eşitlikte FNV kurası (liste sırası değil).
+- **Sınır (öneri):** aynı anda en çok 3 kamu tesisi; yeni bir kamu yatırımı en çok 60 ayda
+  bir; bedel §2.3'teki sermaye kuralıyla.
+
+**Özelleştirme (öneri):**
+- Kamu tesisi 24 ay üst üste kâr ederse kamu seviyeleri firmalara satılık olur.
+- Fiyat bugünkü seviye satın alma formülüdür (`değer × k × 1,1 / L`, yukarı yuvarlanır).
+- Firmalar onları bağımsız seviye gibi görür (`purchase`); para hazineye girer.
+- Devlet yılda en çok bir adım kadar seviye satar.
+
+Bu döngü hazineye para geri getirir ve "devlet kurar, özel kesim büyütür" yolunu açar.
+
+**Kurtarma kararı (öneri; ayrı aşama, sahibinin kararı):**
+
+Bugün kurtarma yok (karar 6 ve 9). Devlet kurtarması seyrek ve dar olmalı. Bir tesis
+kurtarılabilir, eğer:
+- kasası bir aylık maaşa yetmiyor (durmak üzere);
+- malın ülkedeki **tek** açık üreticisi ya da ülke üretiminin ≥ %40'ı;
+- sebep geçici: kötü hasat, girdi kısıtı (`InputLimited`, `Idle`) ya da son 12 ayda kâr
+  eden tesis;
+- malın yurt dışından varışı tesisin fiyatından **ucuz değil**. Ucuzsa piyasa "kapan"
+  diyordur (dün gecenin kuyu dersi).
+
+Kurtarılan tesise en çok 3 aylık maaş verilir. Karşılığında devlet o parayla, bugünkü
+satın alma fiyatından **kamu seviyesi** alır: bağımsız seviyelerden, bağımsız yoksa en büyük
+sahipten. Kurtarma bağış değil hisse alımıdır. Yılda en çok bir kurtarma yapılır ve 3 kamu
+tesisi sınırına sayılır.
+
+**Veri:**
+- `state.public_plants = { max: 3, gap_months: 60, scarce_months: 12, max_loss_bps: 200,
+  sell_after_months: 24 }`;
+- `state.rescue = { max_wage_months: 3, min_share_bps: 4000, per_year: 1 }`.
+
+**Bozabileceği şey:**
+- Devlet özel kesimi dışlayabilir: firma payı düşer, bağımsız payı düşer.
+- Zombi tesis: zarar eden kamu tesisi kapanmaz, çünkü bekleyen kamu parası yok sayılır.
+  Önlem: kamu tesisine de aynı kapanış kuralı uygulanır; devlet zararı **kapatmaz**.
+- Hazine bir kuruluşta boşalır.
+
+**Ölçüm:**
+- kamu seviye payı (ülke ve tür başına);
+- kamu tesislerinin kârı ve kapanışı;
+- özelleştirme sayısı ve bedeli;
+- karşılanmayan talep (önce ve sonra);
+- en büyük firma payı ve bağımsız payı (bugünkü ölçütler);
+- kurtarılan tesisin 24 ay sonra açık olup olmadığı.
+
+### 3.4 Askeri mallar (sonraki aşama)
+
+**Vic3:** ordu mühimmat ve top tüketir; parası bütçeden.
+
+**Kural (öneri):**
+- İki yeni mal: mermi (çelik + patlayıcı) ve top (çelik + alet).
+  `goods-chains-plan.md`'nin ertelenen mallar tablosunda zaten yazılı.
+- Devlet tek bir bölgede (öneri İç Anadolu) bir **alıcıdır**. Aylık isteği, cari bütçenin
+  askeri payının (öneri %20) bugünkü fiyattan aldığı kadardır.
+- Bütçe azalırsa istek de azalır. Karşılanmayan askeri istek, kıtlık sayılıp fiyatı
+  sıçratmaz.
+
+**Veri:** `state.military = { share_bps: 2000, region: "ic_anadolu", goods: ["ammunition",
+"artillery"] }` ve iki yeni tesis türü.
+
+**Bozabileceği şey:**
+- Talep hazineye bağlı olunca, gümrük geliri dalgalanırsa askeri tesisler dalgalanır.
+- Çelik ve patlayıcı talebi artar, kömür ve demir madenleri onu izler.
+
+**Ölçüm:**
+- askeri tesislerin kapasite dönüşü (`check_calm`);
+- çelik fiyatı ve kıtlığı;
+- harcama ≤ pay.
+
+### 3.5 Anlaşma ve baskı
+
+**Vic3:** çıkar grupları; etkileri servet ve nüfustan gelir; lobiler.
+
+**Ne istenebilir (öneri; dört tür):**
+
+| İstek | Kim ister | Bedeli | Süresi |
+|---|---|---|---|
+| Bir malda gümrüğü bir adım yukarı ya da aşağı | malın üreticisinde ya da alıcısında seviyesi olan firma | anlaşma ücreti, hazineye | 60 ay, sonra otomatik kural devam eder |
+| Kamu sözleşmesi (devlet bir kurdurmanın parasının bir kısmını öder) | büyümek isteyen tesiste seviyesi olan firma | ücret + firma kendi payını öder | tek sefer |
+| Özelleştirme (kamu seviyesini sırası gelmeden satın almak) | herhangi bir firma | satın alma fiyatı + ücret | tek sefer |
+| İhracat primi (bir malda) | üretici firma | ücret | 60 ay |
+
+**Nasıl karar verir (öneri, çok basit):**
+- Her isteğin bir **destekçisi** ve bir **karşıtı** vardır.
+  - Gümrük yukarı isteğinde destekçi o malın üreticileri, karşıt alıcıları.
+  - Prim ve sözleşmede karşıt "hazine"dir: istek yalnız bütçede yer varsa geçer.
+- **Etki** = tarafın o maldaki tesislerinde çalışan kişi sayısı. İşçiler seviye
+  sahipliğiyle bölünür. Firma ölçeği istihdamla ölçülür, para ile değil.
+- İstek geçer, eğer: destekçinin etkisi ≥ karşıtın etkisi × 1,2 (öneri) **ve** istek §3.2
+  sınırlarının içinde **ve** malda kıtlık yok (kıtlıkta gümrük yükseltilmez).
+- Ücret (öneri) 12 aylık genel maaş × istenen adım. Para hazineye girer, yani ülkede kalır.
+
+**Otomatik firmalar (şimdi):** firma yalnız bir istek türü kullanır: üreticisi olduğu ve
+§3.2'nin "ithalata yenilen yerli" sinyali yanan malda gümrük yukarı. Yılda en çok bir istek.
+Kalan istek türleri oyuncu gelince açılır, ama kural ve veri şimdiden aynıdır.
+
+**Veri:** `state.deals = { fee_wage_months: 12, win_bps: 12000, last_months: 60,
+per_year: 1 }`.
+
+**Bozabileceği şey:**
+- Büyük firma kendi malını kalıcı korur (tekel). Önlem: 60 ay sonra biter, kıtlıkta geçmez.
+- Firma kasası ücrete gider, yatırım yavaşlar.
+
+**Ölçüm:**
+- geçen ve reddedilen istek sayısı;
+- anlaşmalı gümrüklerin otomatik kurala göre farkı;
+- en büyük firma payı;
+- anlaşmalı malın alıcılarının fiyatı.
+
+### 3.6 Yurt dışında fabrika ve kârı eve getirmek (yalnız taslak)
+
+**Vic3:** yabancı yatırım; kâr sahibinin ülkesine akar.
+
+**Taslak:**
+- Firma bir dış pazarda bir tesis kurar. O tesis pazarın derinliğinin bir kısmını
+  kendisi karşılar ya da malı bize ithal eder.
+- Kârı her ay firmanın kasasına döner. Bu, ülkeye dışarıdan para girişidir. Dönüşten küçük
+  bir vergi hazineye gider.
+- Yabancı tesis toplumun işgücünü kullanmaz. Maliyeti pazarın fiyatına göre veridir.
+
+**Bugünkü veri modelinin engellememesi gerekenler (öneri):**
+1. Yerli tesisler `[_; Region::COUNT]` dizilerindedir (doğrulandı, `firm::Owners`).
+   Yabancı tesis bu dizilere **girmemeli**. Pazar numarasına (`Quote.partner`) bağlı ayrı
+   bir liste olmalı.
+2. `Holdings` genel kalmalı: yabancı tesisin defteri de aynı türdür.
+3. Teklif (`Quote`) tek yerde üretilir (`foreign::quotes`). Yabancı tesisin satışı
+   pazarın derinliğinden orada düşülür.
+4. Firma raporunda gelir satırları genişletilebilir olmalı ("yurt dışı kâr").
+5. Kâr dönüşü ayrı bir para akışıdır. Hiçbir zaman `sales` içine karışmamalı, böylece
+   `is_cash_balanced` anlamı değişmez.
+
+---
+
+## 4. Aşamalar (yapım sırası)
+
+Her aşama:
+- küçüktür;
+- tek başına test edilir;
+- **verisi yoksa oyun bayt bayt aynıdır** (gıda izi 100/100, ülke izi 20/20; dış
+  ticaretteki gibi).
+
+Ölçümler 50 oyun × 500 ay (10 senaryo + 40 geliştirme dünyası), firmalı ve firmasız.
+
+| # | Aşama | Ne değişir | Güvence ve ölçüm |
+|---|---|---|---|
+| 0 | **Ölçüm ve defter** | Yalnız rapor: hazinenin gelir satırları; dışarı giden kâr payının aylık tutarı; bölge başına okul açığı; mal başına §3.2 sinyalleri (kaç kez yanardı). Davranış yok. | İzler aynı. Çıktı: kâr payı vergisinin %10'da yılda ne getireceği; okul açığı olan bölge sayısı; sinyallerin hangi mallarda yandığı. |
+| 1 | **Kâr payı vergisi** | `state.taxes.dividend_bps`. Hazineye ikinci gelir. | Hazine sütunu **dışında** iz bayt bayt aynı (tesis, firma, toplum sayıları değişmez). `check_state` her ay. Hazine ≥ 0. |
+| 2 | **Otomatik gümrük** | §3.2 kuralı; harcama yok (ihracat primi hariç). | Gıda en düşük stok ≥ %95 ve fiyat bandı (bugünkü güvenceler). Kapanan tesis ≤ sabit gümrüklü durum. Yön değişimi mal başına 500 ayda ≤ 10 (öneri). Gümrük sınırların içinde. Sabit ve otomatik karşılaştırma tablosu. |
+| 3 | **Bütçe kuralı + okul** — **hazinenin ilk harcadığı aşama** | §2.3 tavanı; §3.1 okul yeri. | Cari harcama ≤ B/12; hazine ≥ taban. Toplum güvenceleri (işsizlik, refah, nüfus) kontrolle. Okul açığı azalır. Eğitim seviyesinin yolu. |
+| 4 | **İhracat primi** | §3.2'nin 3. kararı. | Kıtlıkta prim 0 (test). İhraç eden bölgede o malın alıcısı kıtlık çekmez (bugünkü test genişletilir). Prim ≤ %5. |
+| 5 | **Kamu tesisi + özelleştirme** | `Holdings` kamu sayacı; §3.3 (a) ve (b); satış. | Veri yokken bütün defterler aynı. `split` toplamı tutar, kamu payı hazineye. Aynı anda ≤ 3 kamu tesisi. Bağımsız payı ve en büyük firma payı bugünkü sınırlarda. Karşılanmayan talep düşer. |
+| 6 | **Kurtarma** | §3.3 kurtarma, hisse karşılığı. | Yılda ≤ 1. Ucuz ithalatla yenilen tesis kurtarılmaz (test: kuyu düzeni). Kurtarılanın 24 ay sonra açık kalma oranı. |
+| 7 | **Anlaşma ve baskı** | §3.5; otomatik firmalar yalnız gümrük yukarı ister. | Kıtlıkta geçmez (test). Anlaşma 60 ayda biter. Ücret hazineye (defter). En büyük firma payı. |
+| 8 | **Askeri mallar** | İki mal, iki tür, devlet alıcısı. | Askeri harcama ≤ pay. `check_calm` yeni türlerde. Çelik kıtlığı ≤ bugünkü. |
+| 9 | **Yurt dışında fabrika** | §3.6; ayrı plan gerekir. | — |
+
+**Sıra neden böyle:**
+- 1. aşama ekonomiyi değiştirmeden parayı getirir.
+- 2. aşama para harcamadan devlete ilk kararını verir (dün geceki kuyu dersinin doğrudan
+  devamı).
+- 3. aşama ilk harcamadır. Okul en güvenli harcamadır: şirket fiyatlarına dokunmaz.
+- 5–6. aşamalar sahiplik defterine dokunur, en risklisidir.
+- 7. aşama oyuncu gelmeden önce son adımdır.
+
+---
+
+## 5. Sahibine sorular (her birine önerim)
+
+1. **Devlete ikinci bir gelir verelim mi: oyundan dışarı giden kâr paylarından küçük bir
+   vergi?** Öneri: evet, %10. Yalnız zaten oyundan çıkan paradan kesilir; ekonomi hiç
+   değişmez. Gümrük tek başına oyun boyunca iki firma kasası kadar para getiriyor.
+2. **Devlet bir yılda ne kadar harcayabilsin?** Öneri: geçen yılın gelirinin yarısı;
+   borç yok; havuzda hep en az bir yıllık gelir kalsın.
+3. **Gümrük kendi kendine ne kadar hızlı ve ne kadar oynasın?** Öneri: 6 ayda bir,
+   bir seferde en çok 5 puan, %0 ile %50 arasında. Yalnız yerli üreticiyi gerçekten
+   ithalat yeniyorsa yükselsin.
+4. **Kamu tesisi kaç tane olsun, satılsın mı?** Öneri: aynı anda en çok 3, 5 yılda bir
+   yenisi; 2 yıl kâr eden kamu tesisinin seviyeleri firmalara satılsın.
+5. **Devlet batan tesisi kurtarsın mı?** Öneri: evet ama dar: yalnız malın ülkedeki tek ya
+   da büyük üreticisi geçici krizdeyse ve ithal mal ondan ucuz değilse; yılda en çok bir;
+   karşılığında devlet o tesiste pay alsın.
+6. **Firmalar devlete para verip gümrük isteyebilsin mi?** Öneri: evet; ücret hazineye
+   girsin; istihdamı büyük taraf kazansın; kıtlıkta geçmesin; 5 yıl sonra kendiliğinden
+   bitsin. Şimdilik otomatik firmalar yalnız "malımı ithalattan koru" istesin.
