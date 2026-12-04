@@ -45,11 +45,12 @@ pub(crate) fn produce(
     rules: &TypeRules,
 ) -> Result<Output, CompanyError> {
     let target = target_output(company.expected_demand, i128::from(left), rules)?;
-    let full = mul(
-        staff.saturating_sub(rules.core_crew),
-        rules.output_per_worker,
-    )?;
-    let possible = ratio(full, now.harvest_bps, u64::from(BPS))?;
+    let makers = staff.saturating_sub(rules.core_crew);
+    let full = ratio(makers, per_worker(now.harvest_bps, rules)?, u64::from(BPS))?;
+    let possible = match crop(target, now.harvest_bps)? {
+        Some(crop) => full.min(crop),
+        None => full,
+    };
     // Ham madde önceden alındı; üretimde kasadan yalnız dış girdi çıkar.
     let affordable = cash.checked_div(now.outside_cost).unwrap_or(u64::MAX);
     let wanted = target.min(possible).min(affordable);
@@ -58,6 +59,29 @@ pub(crate) fn produce(
         made,
         missing: wanted - made,
     })
+}
+
+/// Bir işçinin bu ayki çıktısı × 10.000. Hasat normal ya da iyiyken verimi
+/// hasat belirler; kötü hasatta işçi verimi normaldir, ürünü toprak sınırlar
+/// (`crop`). Hasat 0 ise sıfır.
+pub(crate) fn per_worker(harvest_bps: u64, rules: &TypeRules) -> Result<u64, CompanyError> {
+    let full = u64::from(BPS);
+    match harvest_bps {
+        0 => Ok(0),
+        h if h < full => mul(rules.output_per_worker, full),
+        h => mul(rules.output_per_worker, h),
+    }
+}
+
+/// Kötü hasatta (normalin altında) toprağın verdiği ürün: bu ayın hedefi ×
+/// hasat (tesis hedefi kadar toprak eker). Hasat normal ya da iyiyken sınır yok
+/// (`None`). Victoria 3: kötü hasat binanın girdisini (ürünü) kısar; az ürünü
+/// toplamaya az el yeter ve çıktı eskisi gibi hedef × hasattır.
+pub(crate) fn crop(target: u64, harvest_bps: u64) -> Result<Option<u64>, CompanyError> {
+    if harvest_bps >= u64::from(BPS) {
+        return Ok(None);
+    }
+    Ok(Some(ratio(target, harvest_bps, u64::from(BPS))?))
 }
 
 /// Girdilerin yettiği çıktı: girdi başına `stok × 10.000 / miktar`ın en küçüğü
@@ -229,7 +253,7 @@ mod tests {
             priced_outside_cost: 328,
             harvest_bps: 10_000,
             has_materials: true,
-            can_make: true,
+            allowed: None,
         };
         let company = Company {
             cash: 0,

@@ -135,8 +135,16 @@ fn a_bad_harvest_heals() {
             let (a, b) = (staff(&shock), staff(&calm));
             assert!(a.abs_diff(b) * 10 <= b, "{name} {}: {a} {b}", region.name());
         }
-        let lost = |h: &History| food(h, END as usize, Region::Ege).opening_stock;
-        assert!(lost(&shock) < lost(&calm), "{name}: kriz etkisiz");
+        // Eski: krizin sonunda Ege'nin gıda stoğu sakin oyundakinden azdı. Yeni:
+        // kötü hasatta tarla az el çalıştırır (ürün hedef × hasat); gıda
+        // tesisinin tahıl stoğu krizi karşılar ve gıda stoğu düşmeyebilir. Kriz
+        // tarlanın üretiminde görünür.
+        let crop = |h: &History| -> u64 {
+            (121..=END as usize)
+                .map(|m| raw(h, m, Region::Ege).produced)
+                .sum()
+        };
+        assert!(crop(&shock) < crop(&calm), "{name}: kriz etkisiz");
     }
 }
 

@@ -68,7 +68,14 @@ fn a_bad_harvest_hits_raw_materials_once() {
     let calm = play(&scenario("baseline"), &closed(), 13);
     let ege = Region::Ege;
     assert!(raw(&h, 13, ege).produced * 100 <= raw(&calm, 13, ege).produced * 55);
-    assert_eq!(food(&h, 13, ege).produced, food(&calm, 13, ege).produced);
+    // Eski: gıda üretimi sakin oyundakiyle aynıydı. Yeni: kötü hasatta tarla az
+    // el çalıştırır, bırakılan işçiler aynı ay gıda tesisinin boş işlerine geçer
+    // ve üretim birkaç birim oynar; gıda yine elindeki ham maddeyle sürer.
+    let (shock, calm_food) = (food(&h, 13, ege).produced, food(&calm, 13, ege).produced);
+    assert!(
+        shock.abs_diff(calm_food) * 100 <= calm_food,
+        "{shock} {calm_food}"
+    );
     assert_eq!(raw(&h, 13, ege).harvest_bps, 5_000);
     assert_eq!(food(&h, 13, ege).harvest_bps, 10_000);
 }

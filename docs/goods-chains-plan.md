@@ -2322,6 +2322,93 @@ oyununda tesis 1 işle kalıp birikmiş kasasını kâr payı olarak dağıtıyo
   37 / 8 / 5 (crisis oyunları). Duran/kapanan 0, gıda en düşük 12.911, en büyük firma payı
   %26,1 / %22,1, bağımsızlar 40 oyunda %5'in altında, son 120 ayda 48 iş: s8 ile aynı.
 
+#### Girdinin yettiği kadar çalışma (s10; kusur N; uygulandı; commit edildi)
+
+Kural: `company-rivals-plan.md`, "Onaylanan kararlar" 10. Özet: planlanan iş = talebin
+istediği ile girdinin (kaynaklı türde kötü hasatta toprağın verdiği ürünün, hedef × hasat)
+izin verdiğinin küçüğü, çekirdek kadrodan aşağı değil; kısıtlıyken kâr payı yeniden başlama
+yedeğini aşmaz, maaş primi kıpırdamaz, büyüme/boşluk sayaçları durur; girdi dönünce kısıt
+yüzünden kapanan işler beklemeden açılır. Hiç üretemeyen tesis (`Idle`) sıfır ucudur.
+
+**Ölçülen ağır durum** (ağaç, Ege hasadı 13.–72. ay %10, 240 ay):
+
+| | önce (s9 kodu) | sonra |
+|---|---|---|
+| Ege'de kapanan tesis (kapanış ayı) | 11: gübre 44, pamuk 47, meyve 55, tahıl 64, gıda 67, kumaş 67, petrol 71, alet 86, patlayıcı 96, plastik 102, kimya 103 | 2: petrol 135, alet 194 |
+| Ege gıda tesisi | 29. ayda durdu, 67'de kapandı | hiç durmadı; kriz boyunca 95–430 iş (`InputLimited`), 84. aydan sonra talebin tamamı |
+| Ege tahıl tarlası (13. ay) | 81 iş, ~690 ürün, ayda −492 bin TL; 19. ayda kasa biter | ürünü toplayacak kadar iş; kapanmadı |
+
+Kalan iki kapanış krizden 25+ ay sonra: Ege petrolü toparlanırken iş açıyor, kasası bir aylık
+maaşa yetiyor ama üretimden önce gelecek ayın maaşı ayrıldığı için (`month::work`) dış girdiye
+para kalmıyor, hiç üretmeden kasasını eritip duruyor. Kasa sınırına gelecek ayın maaşını ve dış
+girdiyi katmak denendi (`plan`), daha kötü: ağır durumda 5 kapanış, sakin İç Anadolu demiri de
+kapanıyor; geri alındı. Açık.
+
+**Testler.**
+- Yeni birim: `plan::tests::a_plant_employs_only_as_far_as_its_inputs_allow`,
+  `a_bad_harvest_adds_no_hands`, `a_limited_month_is_counted_and_forgets_the_pay_cut`,
+  `a_limited_plant_reopens_its_jobs_as_inputs_return`,
+  `a_limited_plant_neither_grows_nor_counts_as_idle`;
+  `pay::tests::input_limited_months_do_not_move_the_pay`;
+  `month::tests::a_limited_plant_keeps_a_restart_reserve`.
+- Yeni bütünleşik: `tests/tree.rs::a_long_bad_harvest_closes_no_chain` (yukarıdaki durum;
+  120 aya kadar Ege'de kapanış yok, gıda tesisi hiç durmuyor, 84. aydan sonra satış ≥ talebin
+  %95'i).
+- Değişen (eski → yeni beklenti):
+  - `plan::tests::a_facility_that_cannot_make_anything_keeps_only_its_core`: eskiden
+    `can_make: false`; şimdi `allowed: Some(0)` ve ayrıca hasat 0 durumu.
+  - `a_plant_employs…` içindeki yarım hasat: eskiden 1.120 birimlik girdiye 80 iş (verim
+    yarıya iner, iki kat el); şimdi 40 (kötü hasatta işçi verimi normal), %20 hasatta 20 (ürün
+    sınırlar).
+  - `tests/economy.rs::a_bad_harvest_heals`: eskiden "krizin sonunda Ege'nin gıda stoğu sakin
+    oyundakinden az"; şimdi "121.–126. aylarda Ege tarlasının üretimi sakin oyundakinden az".
+    Tarla az el çalıştırınca gıda tesisinin tahıl stoğu krizi karşılıyor; gıda stoğu hatta
+    biraz artıyor (tarladan çıkan işçilerin hanesi az harcıyor).
+  - `tests/materials.rs::a_bad_harvest_hits_raw_materials_once`: eskiden gıda üretimi sakin
+    oyunla birebir aynı; şimdi en çok %1 farklı (9.723 / 9.729): tarlanın bıraktığı 15 işçi
+    aynı ay gıda tesisinin boş işlerine geçiyor.
+  - `tests/closing.rs` (dört test) ve `tests/tree.rs::a_plant_without_places_buys_no_inputs`:
+    tetik kötü hasattı; kötü hasat artık tarlayı kapatmadığı için tetik değişti. Kapanma
+    testleri Ege'de maaşların iki katına çıkmasıyla (ticaret açık; tarla ithal tahılla
+    yarışamaz, 19. ayda durur, 59'da kapanır; geçici olanda maaşlar dönünce yeniden kurulur),
+    ağaç testi 13.–90. ay hiç hasat olmamasıyla (gübre ve alet alıcısız kalıp kapanır, pamuk
+    tarlası kapanıp yeniden kurulur). Kapalı ticaretli kapanma testi açık ticarete geçti
+    (kapalı ticarette fiyat yükselir, tarla kapanmaz). Dördüncü testin adı
+    `a_farm_closed_by_a_temporary_loss_is_refounded_and_stays_open` oldu.
+- Güvenceler: `tests/common/guarantees.rs` ve üç kriz güvencesi yeşil.
+
+**Mutasyonlar** (8'i de adı geçen testle yakalandı, dosyalar bayt bayt geri döndü): girdi
+sınırı uygulanmıyor (`a_plant_employs…`); kısıtlı ay dolu sayacını sürdürüyor, eksik sayacını
+sürdürüyor (`input_limited_months…`); yeniden başlarken yedek yok (`a_limited_plant_keeps…`);
+işler beklemeden açılmıyor (`a_limited_plant_reopens…`; ayrıca kriz güvencesi kırmızı);
+kısıtlı tesis büyümek istiyor (`…neither_grows…`); kötü hasatta ürün sınırı yok
+(`a_bad_harvest_adds_no_hands`); kısıt maaş indirimini unutmuyor (`…forgets_the_pay_cut`).
+
+**İz.** Kural gönderilen oyuna da uyar (kötü hasat olayları). 100 izin **10'u** değişti:
+`crisis`, `dev-16…19-crisis` × firmalı/firmasız (bu senaryolarda Ege'de kötü hasat var);
+diğer 90 birebir aynı. İz yeniden kaydedildi.
+
+**s10 deneyi, 1. parça** (50 oyun × 500 ay; s9 ile yan yana):
+
+| | s9 ağaç | s10 ağaç | s9 eksik | s10 eksik | s9 gönd. firmalı | s10 | s9 gönd. firmasız | s10 |
+|---|---|---|---|---|---|---|---|---|
+| Duran / kapanan / yeniden kurulan / yine kapanan | 14 / 10 / 0 / 0 | 14 / 10 / 0 / 0 | 0 / 0 / 0 / 0 | aynı | 0 / 0 / 0 / 0 | aynı | 0 / 0 / 0 / 0 | aynı |
+| Yeniden kuruluşla gelen dış para | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Gıda stoğu ÷ ihtiyaç, en düşük (bps) | 13.033 | 13.033 | 13.145 | 13.183 | 12.911 | 12.960 | 12.911 | 12.960 |
+| Isınma en düşük / medyan | 12.890 / 14.400 | 12.422 / 14.400 | 12.503 / 14.509 | 11.914 / 14.509 | — | — | — | — |
+| Ev eşyası / giysi en düşük; <%95 bölge-ay | %100; 0 | %100; 0 | %89,7; 8 | %89,7; 6 | — | — | — | — |
+| Mobilya en düşük; <%95 bölge-ay | %100; 0 | %100; 0 | %68,3; 1.577 | %71,1; 1.496 | — | — | — | — |
+| En büyük firma payı en çok / ort. | %27,1 / %21,3 | %27,5 / %20,7 | %26,2 / %21,3 | %26,6 / %20,7 | %26,1 / %22,1 | aynı | — | — |
+| Kazanan (0…4) | 46/2/2/0/0 | 41/9/0/0/0 | 45/5/0/0/0 | 43/6/1/0/0 | 37/8/5/0/0 | 36/9/5/0/0 | — | — |
+| 500. ayda 5 firmanın da seviyesi var | 50 | 50 | 50 | 50 | 50 | 50 | — | — |
+| 500. ayda bağımsız payı, medyan | %29,0 | %28,9 | %18,0 | %18,1 | %0 | %0 | %100 | %100 |
+| Son 120 ay firma alım + kurdurma (toplam) | 27.378 | 27.061 | 28.666 | 28.444 | 48 | 48 | 0 | 0 |
+
+Son mal fiyatları s9 ile aynı ya da ±1 kuruş (ağaç gıda Karadeniz 1.122 → 1.123; eksik
+giysi Doğu 417 → 416, mobilya Karadeniz 195 → 196). Gönderilen oyunda gıda fiyatları birebir
+aynı (1.210 / 1.185 / 1.176 / 1.181 / 1.166 / 1.153 / 1.148). Ağaçtaki duran/kapananlar yine
+yalnız Doğu tomruğu (ithalattan pahalı; yeniden kurulmaması doğru, s9).
+
 ---
 
 ## 5. Kabul ölçütleri (şimdi yazıldı; geçsin diye sayı ayarlanmaz)

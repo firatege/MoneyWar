@@ -608,15 +608,19 @@ proptest::proptest! {
     }
 }
 
-/// Ege'de 61–120. ay hasat %20, sonra normal: tarla ve bahçe kurur, kapanır ve
-/// hasat dönünce yeniden kurulur. Yapımı süren (iş yeri olmayan) tesis girdi
-/// almaz: açılış kasası ilk maaşlara kalır. Eskiden yapım sırasında açılış
-/// kasasının tamamı gübre ve alete gidiyor, tesis açıldığı ay maaş ödeyemeyip
-/// kapanıyor ve her 8 ayda bir yeniden kuruluyordu (her seferinde kuranın parası).
+/// Ege'de 13–90. ay hiç hasat yok, sonra normal: tarlalar bekler, girdilerini
+/// satan gübre ve alet tesisleri alıcısız kalıp kapanır; hasat dönünce
+/// girdisini yeniden kuramayan pamuk tarlası durur, kapanır ve yeniden kurulur
+/// (eskiden tetik 61–120. ay %20 hasattı: tarla kuruyup kapanıyordu; girdi
+/// sınırıyla kötü hasat tarlayı artık kapatmıyor). Yapımı süren (iş yeri
+/// olmayan) tesis girdi almaz: açılış kasası ilk maaşlara kalır. Eskiden yapım
+/// sırasında açılış kasasının tamamı gübre ve alete gidiyor, tesis açıldığı ay
+/// maaş ödeyemeyip kapanıyor ve her 8 ayda bir yeniden kuruluyordu (her
+/// seferinde kuranın parası).
 #[test]
 fn a_plant_without_places_buys_no_inputs() {
-    let mut event = Event::new("kötü hasat", Some(Region::Ege), 61, 120);
-    event.supplies_bps[Supply::Food as usize] = 2_000;
+    let mut event = Event::new("hasatsız", Some(Region::Ege), 13, 90);
+    event.supplies_bps[Supply::Food as usize] = 0;
     let s = Scenario {
         events: vec![event],
         ..scenario("baseline")
@@ -641,4 +645,36 @@ fn a_plant_without_places_buys_no_inputs() {
     }
     assert!(refounds > 0, "Ege'de bir tesis yeniden kurulmalı");
     assert!(refounds <= 4, "yeniden kuruluş döngüsü: {refounds}");
+}
+
+/// Ölçülen ağır durum (2026-12 s10): Ege'de 13–72. ay hasat %10. Eskiden
+/// tarlalar düşük verimi kapatmak için bütün kadrosunu tutup kasasını eritiyor,
+/// gıda tesisi parasını kâr payına verip girdisiz kalıyordu; Ege'de 11 tesis
+/// zincirleme kapanıyordu (gübre 44, pamuk 47, meyve 55, tahıl 64, gıda 67, …).
+/// Girdi sınırıyla tarla ancak ürünü toplayacak kadar, gıda tesisi ancak girdisinin
+/// yettiği kadar çalışır; kısıtta kâr payı yeniden başlama yedeğini aşmaz. Ege'de
+/// 120. aya kadar hiçbir tesis kapanmaz, gıda tesisi hiç durmaz ve hasat
+/// dönünce talebini yeniden karşılar.
+#[test]
+fn a_long_bad_harvest_closes_no_chain() {
+    let mut event = Event::new("kötü hasat", Some(Region::Ege), 13, 72);
+    event.supplies_bps[Supply::Food as usize] = 1_000;
+    let s = Scenario {
+        events: vec![event],
+        ..scenario("baseline")
+    };
+    let history = play(&s, &rules(), MONTHS);
+    let ege = Region::Ege.index();
+    for m in 1..=MONTHS as usize {
+        let plants = history.worlds()[m].facilities(Region::Ege).iter();
+        for (k, plant) in plants.enumerate() {
+            assert!(plant.company.capacity > 0, "ay {m} tür {k} kapandı");
+        }
+        let food = &history.reports()[m - 1].facilities[ege][FOOD].company;
+        assert!(food.staff > 0, "ay {m}: gıda tesisi durdu");
+        if m >= 84 {
+            let at = (food.sold * 100, food.demand * 95);
+            assert!(at.0 >= at.1, "ay {m}: gıda {} / {}", food.sold, food.demand);
+        }
+    }
 }

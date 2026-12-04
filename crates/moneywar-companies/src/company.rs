@@ -35,9 +35,13 @@ pub(crate) struct Streaks {
     /// Kapalı tesisin yeniden kurulmasının kârlı göründüğü ve kimsenin
     /// kurmadığı aylar (`found`).
     pub waiting: u32,
-    /// Üretemediği için beklemiş tesisin, kadrosu gerekene dönene kadarki
-    /// ayları (0: toparlanmıyor). Bu sürede fazlasını dağıtmaz.
-    pub recovering: u32,
+    /// Girdisi (ya da hasadı) kısıldığı için işlerini girdinin yettiğine
+    /// indirmiş tesisin arka arkaya ayları (0: kısıtsız; `plan::input_limit`).
+    pub limited: u32,
+    /// Kısıt bittikten sonra, işleri talebin istediğine (`needed`, bant içinde)
+    /// dönene kadarki aylar (0: yeniden başlamıyor). Bu sürede de yeniden başlama
+    /// yedeği tutulur (`month::reserves`).
+    pub restarting: u32,
     /// Son "işler dolu" indirimi; kadro onun altına düşerse indirim geri alınır.
     pub cut: Option<Cut>,
 }

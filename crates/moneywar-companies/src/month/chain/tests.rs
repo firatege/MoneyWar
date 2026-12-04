@@ -105,7 +105,7 @@ fn desk(spec: &Spec, types: &Types, at: usize) -> PlantDesk {
         priced_outside_cost: 1,
         harvest_bps: 10_000,
         has_materials: true,
-        can_make: true,
+        allowed: None,
     };
     let plan = Plan {
         jobs: 10,

@@ -331,13 +331,12 @@ impl Office<'_> {
         let profit = finance::profit(shift.sale.money, costs, &stocks)?;
 
         let updated = record(company, plan, shift, profit, rules)?;
-        let payroll = next_payroll(desk)?;
-        // Üretemeyen (bekleyen) tesis bütün kasasını yeniden başlamaya ayırır:
-        // kâr payı ödemez, büyümez.
-        let reserve = if plan.decision == Decision::Idle {
-            shift.cash
+        // Hiç üretemeyen (bekleyen) tesis bütün kasasını yeniden başlamaya
+        // ayırır: kâr payı ödemez, büyümez. Kısıtın daha hafif ucu `reserves`.
+        let (reserve, payroll) = if plan.decision == Decision::Idle {
+            (shift.cash, next_payroll(desk)?)
         } else {
-            Company::reserve(plan.jobs, desk.now.wage, rules)?
+            reserves(plan, &desk.now, company.expected_demand, rules)?
         };
         let money = (shift.cash, reserve, payroll);
         let dated = (values.place, self.month);
@@ -542,6 +541,29 @@ fn sides(opening: &Opening, staff: &[u64], others: u64) -> Vec<Side> {
 
 fn next_payroll(desk: &Desk) -> Result<u64, CompanyError> {
     mul(desk.plan.jobs, desk.now.wage)
+}
+
+/// Kâr payından önce kasada kalacak yedek ve hesaptaki aylık maaş. Girdisi
+/// kısılmış ya da hiç üretemeyen tesis (`Streaks::limited`) ve kısıttan sonra
+/// kadrosu talebe dönene kadar yeniden başlayan tesis (`restarting`) yeniden başlamaya
+/// yedek tutar: talebin istediği kadronun (`needed`) `reserve_months` aylık
+/// maaşı ve beklenen talebin aynı aylar kadar girdisi; aylık maaş da o
+/// kadronunkidir. Böylece kısıt sürerken birikmiş parası dağılmaz, girdi dönünce
+/// kadrosunu ve girdisini ödeyebilir. Kısıtsız tesiste: bu ayın işlerinin
+/// `reserve_months` aylık maaşı ve bu ayın maaşı.
+fn reserves(
+    plan: &Plan,
+    now: &Conditions,
+    expected: u64,
+    rules: &CompanyRules,
+) -> Result<(u64, u64), CompanyError> {
+    if plan.streaks.limited == 0 && plan.streaks.restarting == 0 {
+        let payroll = mul(plan.jobs, now.wage)?;
+        return Ok((Company::reserve(plan.jobs, now.wage, rules)?, payroll));
+    }
+    let payroll = mul(plan.needed, now.wage)?;
+    let month = add(payroll, mul(expected, now.input_cost)?)?;
+    Ok((mul(month, u64::from(rules.reserve_months))?, payroll))
 }
 
 /// Malını tesislere satan tesisin satışı. Kıtlık için dışarıdan alınan miktar
@@ -1346,6 +1368,40 @@ mod tests {
             ..stopped(6)
         };
         assert_eq!(close(&working, &three), (0, 6));
+    }
+
+    /// Girdisi kısılmış ya da hiç üretemeyen tesis yeniden başlamaya yedek tutar:
+    /// talebin istediği kadronun `reserve_months` aylık maaşı ve beklenen talebin
+    /// aynı ayları kadar girdisi; kâr payındaki aylık maaş da o kadronunkidir.
+    /// Kısıtsız tesiste yedek bu ayın işlerinin maaşıdır (eski kural).
+    #[test]
+    fn a_limited_plant_keeps_a_restart_reserve() {
+        let now = Conditions {
+            wage: 9_500,
+            other_wage: 9_500,
+            input_cost: 730,
+            outside_cost: 328,
+            priced_outside_cost: 328,
+            harvest_bps: 10_000,
+            has_materials: false,
+            allowed: Some(1_120),
+        };
+        let at = |limited, restarting| {
+            let plan = Plan {
+                jobs: 40,
+                needed: 100,
+                decision: Decision::InputLimited,
+                streaks: Streaks {
+                    limited,
+                    restarting,
+                    ..Streaks::default()
+                },
+            };
+            reserves(&plan, &now, 2_800, &rules()).unwrap()
+        };
+        assert_eq!(at(1, 0), (2 * (100 * 9_500 + 2_800 * 730), 100 * 9_500));
+        assert_eq!(at(0, 1), at(1, 0), "yeniden başlarken de");
+        assert_eq!(at(0, 0), (2 * 40 * 9_500, 40 * 9_500));
     }
 
     /// Kapanan tesisin kalan malı hurdaya çıkar; satış ve kasa değişmez.

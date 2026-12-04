@@ -127,9 +127,11 @@ pub(crate) struct Conditions {
     pub harvest_bps: u64,
     /// Her girdiden en az bir aylık stok var mı? Girdisiz türde hep evet.
     pub has_materials: bool,
-    /// Bu ay bir şey üretilebilir mi: hasat var ve her girdiden ay başında
-    /// biraz stok var. Üretemeyen tesis yalnız çekirdek kadroyu tutar.
-    pub can_make: bool,
+    /// Girdilerin ay başı stoğunun bu ay yettiği çıktı (`market::allowed`;
+    /// alınan girdi ay sonunda gelir, bu ayın üretimine katılmaz). Girdisiz türde
+    /// sınır yoktur (`None`). Tesis yalnız bunun ve hasadın izin verdiği kadar
+    /// işçi tutar (`plan::input_limit`).
+    pub allowed: Option<u64>,
 }
 
 /// Bölgenin ilk ayı. `scenario` kuruş cinsindendir; `first`, toplumun olaysız
@@ -858,7 +860,7 @@ fn raw_conditions(
         priced_outside_cost,
         harvest_bps,
         has_materials: true,
-        can_make: harvest_bps > 0,
+        allowed: None,
     })
 }
 
@@ -881,12 +883,10 @@ fn plant_conditions(
     let priced_outside_cost = share(outside_cost, plant.base_input_bps)?;
     let mut input_cost = priced_outside_cost;
     let mut has_materials = true;
-    let mut has_some = true;
     for (input, own) in inputs.iter().zip(materials) {
         let needed = input.scale(demand)?;
         input_cost = add(input_cost, input.scale(own.cost)?)?;
         has_materials &= own.stock >= needed;
-        has_some &= own.stock > 0;
     }
     Ok(Conditions {
         wage,
@@ -896,7 +896,7 @@ fn plant_conditions(
         priced_outside_cost,
         harvest_bps,
         has_materials,
-        can_make: harvest_bps > 0 && has_some,
+        allowed: Some(market::allowed(inputs, materials)?),
     })
 }
 

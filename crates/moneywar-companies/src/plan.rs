@@ -39,7 +39,10 @@ pub enum Decision {
     /// Kasadaki para daha fazla maaşa yetmiyor.
     CashLimit,
     /// Bu ay üretemiyor (hasat ya da girdi yok): yalnız çekirdek kadro kalır.
+    /// Girdi sınırının sıfır ucu.
     Idle,
+    /// Girdisi kısıldı: yalnız girdinin bu ay yettiği kadar iş tutar.
+    InputLimited,
     /// Tesis kapalı: seviyesi yok, iş açmaz.
     Closed,
 }
@@ -49,6 +52,7 @@ impl Decision {
         match self {
             Self::Steady => "kadro yeterli",
             Self::Idle => "üretemiyor, yalnız çekirdek kadro",
+            Self::InputLimited => "girdinin yettiği kadar çalışıyor",
             Self::NoWorkers => "işçi bulunamıyor",
             Self::Waiting => "bekliyor",
             Self::Hiring => "iş açıyor",
@@ -116,7 +120,8 @@ pub(crate) fn plan(
     if output == 0 {
         return Err(CompanyError::Inconsistent("beklenen verim sıfır"));
     }
-    let makers = mul(target_output(expected, left, rules)?, u64::from(BPS))?.div_ceil(output);
+    let target = target_output(expected, left, rules)?;
+    let makers = mul(target, u64::from(BPS))?.div_ceil(output);
     let workers = add(makers, rules.core_crew)?;
     let needed = jobs_for(workers, company.expected_fill_bps)?;
     let band = step_size(company.jobs, rules.staff_band_bps)?;
@@ -132,16 +137,16 @@ pub(crate) fn plan(
         ..company.streaks
     };
     let (wanted, decision) = choose(company, now, rules, needed, &streaks)?;
-    // Bekleyen tesis, kadrosu gerekene dönene kadar toparlanıyor sayılır.
-    let recovering = match decision {
-        Decision::Idle => streaks.recovering.saturating_add(1),
-        _ if streaks.recovering > 0 && company.jobs < needed => {
-            streaks.recovering.saturating_add(1)
-        }
-        _ => 0,
-    };
+    let (wanted, decision) = limited(company, now, rules, target, (wanted, decision))?;
+    // Kısıtlı ay sayılır; girdi yüzünden kapanan işler son maaş indiriminin
+    // hafızasını geçersiz kılar (kadro maaş yüzünden düşmedi).
+    let is_limited = matches!(decision, Decision::Idle | Decision::InputLimited);
+    let was_limited = streaks.limited > 0 || streaks.restarting > 0;
+    let is_short = add(wanted, band)? < needed;
     let streaks = Streaks {
-        recovering,
+        limited: count(is_limited, streaks.limited),
+        restarting: count(!is_limited && was_limited && is_short, streaks.restarting),
+        cut: streaks.cut.filter(|_| !is_limited),
         ..streaks
     };
     let affordable = company.cash.checked_div(now.wage).unwrap_or(u64::MAX);
@@ -178,17 +183,14 @@ fn choose(
     if jobs == 0 && company.staff == 0 && company.capacity > 0 {
         return Ok((needed.min(company.capacity), Decision::Hiring));
     }
-    // Üretemeyen tesis (hasat ya da girdi yok) işçi tutmaz; yalnız çekirdek
-    // kadroyu (en az bir kişi) tutar: kasası ve seviyeleri bekler.
-    let keep = jobs_for(rules.core_crew, company.expected_fill_bps)?.max(1);
-    if !now.can_make {
-        return Ok((keep.min(jobs), Decision::Idle));
-    }
-    // Bekledikten sonra yeniden üretebilen tesis (bir aylık girdisi de varsa)
-    // işlerini yeni açılan tesis gibi bir kerede açar.
-    if streaks.recovering > 0 && now.has_materials && needed > jobs {
+    // Girdi kısıtı yüzünden kapanan işler girdi döndükçe beklemeden yeniden
+    // açılır (yeni işe alma değil; işçiler iş piyasasından gelir). Sınırı
+    // girdinin yettiği (`limited`) ve iş yerleri çizer.
+    let was_limited = streaks.limited > 0 || streaks.restarting > 0;
+    if was_limited && needed > jobs {
         return Ok((needed.min(company.capacity), Decision::Hiring));
     }
+    let keep = core_jobs(company, rules)?;
     if streaks.loss >= rules.loss_months && (is_short_of_cash || !now.has_materials) {
         // Zarar kesintisi çekirdek kadronun altına inmez (tesis durmaz).
         let cut = step_size(jobs, rules.staff_step_bps)?;
@@ -224,8 +226,71 @@ fn choose(
     Ok((jobs, decision))
 }
 
+/// Çekirdek kadronun işleri, beklenen dolulukla; en az bir (bekçi).
+fn core_jobs(company: &Company, rules: &TypeRules) -> Result<u64, CompanyError> {
+    Ok(jobs_for(rules.core_crew, company.expected_fill_bps)?.max(1))
+}
+
+/// Girdilerin ve hasadın bu ay izin verdiği iş ve hiç üretemiyor mu. İş:
+/// çekirdek kadro + izin verilen çıktıyı yapan işçiler, beklenen dolulukla
+/// (yukarı); en az çekirdek kadro (en az bir). İzin verilen çıktı iki sınırın
+/// küçüğüdür:
+/// - *girdi:* girdilerin ay başı stoğunun yettiği (`Conditions::allowed`;
+///   girdisiz türde sınır yok);
+/// - *hasat:* kötü hasatta (normalin altında) toprağın verdiği ürün,
+///   hedef × hasat (`market::crop`). Kötü hasatta işçi verimi normaldir ama
+///   ürün azdır: fazla el daha çok ürün getirmez (Victoria 3: kıt girdi
+///   istihdamı düşürür). Hasat 0 ise hiç üretemez.
+pub(crate) fn input_limit(
+    company: &Company,
+    now: &Conditions,
+    rules: &TypeRules,
+    target: u64,
+) -> Result<(u64, bool), CompanyError> {
+    let keep = core_jobs(company, rules)?;
+    let per_worker = crate::market::per_worker(now.harvest_bps, rules)?;
+    if per_worker == 0 {
+        return Ok((keep, true));
+    }
+    let crop = crate::market::crop(target, now.harvest_bps)?
+        .map(|crop| crop.div_ceil(rules.output_per_worker));
+    let input = match now.allowed {
+        None => None,
+        Some(allowed) => {
+            let makers = (u128::from(allowed) * u128::from(BPS)).div_ceil(u128::from(per_worker));
+            Some(u64::try_from(makers).map_err(|_| CompanyError::Overflow)?)
+        }
+    };
+    let Some(makers) = crop.into_iter().chain(input).min() else {
+        return Ok((u64::MAX, false));
+    };
+    let jobs = jobs_for(add(makers, rules.core_crew)?, company.expected_fill_bps)?;
+    Ok((jobs.max(keep), input == Some(0)))
+}
+
+/// Kadro kararının girdi sınırı (Victoria 3: bina girdisinin izin verdiği kadar
+/// çalıştırır; girdi kıtlığı üretimi ve istihdamı düşürür, bina yaşar). Hiç
+/// üretemeyen tesis çekirdek kadroya iner ama işini artırmaz (`Idle`); girdisi
+/// ya da hasadı kısılan tesisin işleri izin verilene iner (`InputLimited`).
+/// Girdi dönünce kısıt yüzünden kapanan işler yeniden açılır (`choose`).
+fn limited(
+    company: &Company,
+    now: &Conditions,
+    rules: &TypeRules,
+    target: u64,
+    (wanted, decision): (u64, Decision),
+) -> Result<(u64, Decision), CompanyError> {
+    Ok(match input_limit(company, now, rules, target)? {
+        (limit, true) => (wanted.min(limit), Decision::Idle),
+        (limit, false) if limit < wanted => (limit, Decision::InputLimited),
+        _ => (wanted, decision),
+    })
+}
+
 /// Kadronun, kapasitenin ne kadarını istediğine göre büyüme ve küçülme sayaçları.
-/// Kapalı tesiste (iş yeri ve yapımı yok) sayaçlar değişmez.
+/// Kapalı tesiste (iş yeri ve yapımı yok) sayaçlar değişmez. Girdisi kısılmış
+/// tesis büyümek istemez (dolu sayacı sıfırlanır) ve boş kapasitesi kaldırılacak
+/// boşluk sayılmaz (boşluk sayacı durur): talebi var, girdisi yok.
 pub(crate) fn capacity_streaks(
     company: &Company,
     needed: u64,
@@ -235,6 +300,12 @@ pub(crate) fn capacity_streaks(
     let capacity = company.planned_capacity()?;
     if capacity == 0 {
         return Ok(*streaks);
+    }
+    if streaks.limited > 0 {
+        return Ok(Streaks {
+            busy: 0,
+            ..*streaks
+        });
     }
     let used = ratio(needed, u64::from(BPS), capacity)?;
     Ok(Streaks {
@@ -265,7 +336,7 @@ mod tests {
         priced_outside_cost: 328,
         harvest_bps: 10_000,
         has_materials: true,
-        can_make: true,
+        allowed: None,
     };
 
     /// Çekirdek kadro iş açar, mal üretmez ve az satan tesisin malını
@@ -374,11 +445,13 @@ mod tests {
     }
 
     /// Üretemeyen tesis (hasat ya da girdi yok) yalnız çekirdek kadroyu (en az
-    /// bir kişi) tutar; üretim dönünce boşalmış şirket gibi iş açar.
+    /// bir kişi) tutar: girdi sınırının sıfır ucu. Eski metin: "üretim dönünce
+    /// boşalmış şirket gibi iş açar"; yeni kural: normal hızla açar
+    /// (`a_limited_plant_rehires_at_the_normal_speed`).
     #[test]
     fn a_facility_that_cannot_make_anything_keeps_only_its_core() {
         let idle_now = Conditions {
-            can_make: false,
+            allowed: Some(0),
             ..NOW
         };
         let idle = |company: &Company, rules: &TypeRules| {
@@ -397,6 +470,171 @@ mod tests {
             ..company()
         };
         assert_eq!(idle(&tiny, &core), (3, Decision::Idle), "artmaz");
+        let barren = Conditions {
+            harvest_bps: 0,
+            ..NOW
+        };
+        let p = plan(&company(), &barren, &core).unwrap();
+        assert_eq!((p.jobs, p.decision), (6, Decision::Idle), "hasat yok");
+    }
+
+    /// Girdisi kısılan tesis yalnız girdisinin bu ay yettiği kadar iş tutar:
+    /// çekirdek kadro + girdinin yettiği çıktıyı bu ayın hasadıyla yapan
+    /// işçiler, beklenen dolulukla (yukarı). Girdisi yetiyorsa karar değişmez.
+    #[test]
+    fn a_plant_employs_only_as_far_as_its_inputs_allow() {
+        let with = |company: &Company, now: Conditions, rules: &TypeRules| {
+            let p = plan(company, &now, rules).unwrap();
+            (p.jobs, p.decision)
+        };
+        let allowed = |units| Conditions {
+            allowed: Some(units),
+            ..NOW
+        };
+        let limited = Decision::InputLimited;
+        assert_eq!(with(&company(), allowed(1_120), &rules()), (40, limited));
+        assert_eq!(with(&company(), allowed(1_121), &rules()), (41, limited));
+        assert_eq!(
+            with(&company(), allowed(2_800), &rules()),
+            (100, Decision::Steady)
+        );
+        let core = TypeRules {
+            core_crew: 6,
+            ..rules()
+        };
+        assert_eq!(with(&company(), allowed(1_120), &core), (46, limited));
+        let half = Conditions {
+            harvest_bps: 5_000,
+            ..allowed(1_120)
+        };
+        assert_eq!(
+            with(&company(), half, &rules()),
+            (40, limited),
+            "verim normal"
+        );
+        let poor = Conditions {
+            harvest_bps: 2_000,
+            ..allowed(1_120)
+        };
+        assert_eq!(
+            with(&company(), poor, &rules()),
+            (20, limited),
+            "ürün sınırlar"
+        );
+        let unfilled = Company {
+            expected_fill_bps: 8_000,
+            ..company()
+        };
+        assert_eq!(with(&unfilled, allowed(1_120), &rules()), (50, limited));
+    }
+
+    /// Kötü hasatta tesis eksik verimi daha çok işçiyle kapatmaya çalışmaz:
+    /// işi, hedef × hasat kadar ürünü normal verimle toplayan işçidir (yarım
+    /// hasatta hedefin yarısı); hasat normalken karar değişmez.
+    #[test]
+    fn a_bad_harvest_adds_no_hands() {
+        let farm = |yield_bps| Company {
+            capacity: 300,
+            price: 3_000,
+            expected_yield_bps: yield_bps,
+            streaks: Streaks {
+                short_staff: 5,
+                ..Streaks::default()
+            },
+            ..short(5)
+        };
+        let half = Conditions {
+            harvest_bps: 5_000,
+            ..NOW
+        };
+        let decide = |company: &Company, now: &Conditions| {
+            let p = plan(company, now, &rules()).unwrap();
+            (p.jobs, p.decision, p.needed)
+        };
+        let crop = (55, Decision::InputLimited, 220);
+        assert_eq!(decide(&farm(5_000), &half), crop);
+        let normal = (110, Decision::Hiring, 110);
+        assert_eq!(decide(&farm(10_000), &NOW), normal);
+    }
+
+    /// Kısıt ayı sayılır ve son "işler dolu" indirimi unutulur: girdi yüzünden
+    /// kapanan işler maaşın geri alınmasını tetiklemez.
+    #[test]
+    fn a_limited_month_is_counted_and_forgets_the_pay_cut() {
+        let cut = crate::company::Cut {
+            staff: 95,
+            from_bps: 600,
+            undone: false,
+        };
+        let remembered = Company {
+            streaks: Streaks {
+                cut: Some(cut),
+                ..Streaks::default()
+            },
+            ..company()
+        };
+        let limited = Conditions {
+            allowed: Some(1_120),
+            ..NOW
+        };
+        let p = plan(&remembered, &limited, &rules()).unwrap();
+        assert_eq!((p.streaks.limited, p.streaks.cut), (1, None));
+        let p = plan(&remembered, &NOW, &rules()).unwrap();
+        assert_eq!((p.streaks.limited, p.streaks.cut), (0, Some(cut)));
+    }
+
+    /// Girdi dönünce kısıt yüzünden kapanan işler beklemeden, girdinin yettiği
+    /// kadar yeniden açılır (iş yerleriyle sınırlı); kısıtı hiç olmamış tesis
+    /// normal hızla açar.
+    #[test]
+    fn a_limited_plant_reopens_its_jobs_as_inputs_return() {
+        let limited = Company {
+            jobs: 40,
+            staff: 40,
+            streaks: Streaks {
+                short_staff: 5,
+                limited: 5,
+                ..Streaks::default()
+            },
+            ..company()
+        };
+        let p = plan(&limited, &NOW, &rules()).unwrap();
+        assert_eq!(
+            (p.jobs, p.decision, p.streaks.limited),
+            (100, Decision::Hiring, 0)
+        );
+        let partly = Conditions {
+            allowed: Some(1_960),
+            ..NOW
+        };
+        let p = plan(&limited, &partly, &rules()).unwrap();
+        assert_eq!((p.jobs, p.decision), (70, Decision::InputLimited));
+        let small = Company {
+            capacity: 60,
+            ..limited.clone()
+        };
+        let p = plan(&small, &NOW, &rules()).unwrap();
+        assert_eq!((p.jobs, p.streaks.restarting), (60, 1), "iş yeri yetmiyor");
+        let restarting = Company {
+            streaks: Streaks {
+                short_staff: 5,
+                restarting: 2,
+                ..Streaks::default()
+            },
+            ..limited.clone()
+        };
+        let p = plan(&restarting, &NOW, &rules()).unwrap();
+        assert_eq!((p.jobs, p.streaks.restarting), (100, 0));
+        let never = Company {
+            streaks: Streaks {
+                short_staff: 5,
+                ..Streaks::default()
+            },
+            ..limited
+        };
+        let p = plan(&never, &NOW, &rules()).unwrap();
+        assert_eq!((p.jobs, p.decision), (46, Decision::Hiring), "normal hız");
+        assert_eq!(p.streaks.restarting, 0, "kısıtı olmamış");
     }
 
     #[test]
@@ -450,7 +688,6 @@ mod tests {
     fn hiring_needs_materials() {
         let now = Conditions {
             has_materials: false,
-            can_make: true,
             ..NOW
         };
         let plan = plan(&short(1), &now, &rules()).unwrap();
@@ -473,6 +710,29 @@ mod tests {
         assert_eq!(with(1, 1), (100, Decision::SavingCash));
         assert_eq!(with(3, 1), (95, Decision::CuttingLosses));
         assert_eq!(with(3, 2), (106, Decision::Hiring));
+    }
+
+    /// Girdisi kısılmış tesis büyümek istemez (dolu sayılmaz) ve boş kapasitesi
+    /// kaldırılacak boşluk sayılmaz (boşluk sayacı durur).
+    #[test]
+    fn a_limited_plant_neither_grows_nor_counts_as_idle() {
+        let before = Streaks {
+            busy: 5,
+            idle: 7,
+            ..Streaks::default()
+        };
+        let limited = Streaks {
+            limited: 1,
+            ..before
+        };
+        let at = |needed, streaks: &Streaks| {
+            let s = capacity_streaks(&company(), needed, streaks, &rules()).unwrap();
+            (s.busy, s.idle)
+        };
+        assert_eq!(at(115, &before), (6, 0));
+        assert_eq!(at(115, &limited), (0, 7));
+        assert_eq!(at(10, &before), (0, 8));
+        assert_eq!(at(10, &limited), (0, 7));
     }
 
     /// Yapımı süren iş yerleri sayılmazsa şirket gereğinden fazla büyür.
@@ -521,7 +781,6 @@ mod tests {
             company.streaks.loss = loss;
             let now = Conditions {
                 has_materials,
-                can_make: true,
                 ..NOW
             };
             let plan = plan(&company, &now, &rules()).unwrap();

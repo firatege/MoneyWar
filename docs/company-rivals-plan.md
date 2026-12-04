@@ -1351,8 +1351,9 @@ tesis vardır, firmalar o tesisin parçalarını (seviyelerini) alır ya da kura
      çok sahip sayısından az kuruş dışarı çıkar. Kapalı tesisin kasası her zaman 0'dır; defter denetimi
      (`books::are_levels_whole`) ve test kontrolü (`tests/common` `check_shrinking`) bunu
      ister. Test `firm::tests::a_closing_plant_keeps_no_remainder`.
-   - *Üretemeyen tesis bekler (Idle; 2026-12-03, s8).* Hasat 0 ya da bir girdisinin
-     bölgede hiç stoku yoksa (`setup::Conditions::can_make`) tesis o ay hiçbir şey
+   - *Üretemeyen tesis bekler (Idle; 2026-12-03, s8; s10'da 10. kararın sıfır ucu oldu).*
+     Hasat 0 ya da girdilerin ay başı stoğu hiç çıktıya yetmiyorsa
+     (`setup::Conditions::allowed` = 0; eskiden `can_make`) tesis o ay hiçbir şey
      yapamaz. Eskiden bütün kadroyu ödemeye devam eder, kâr payı dağıtır, parası bitince
      durur ve kapanırdı; kriz bitince geri gelemezdi (üç güvence testi kırmızıydı). Yeni
      kural (Victoria 3'te girdisi olmayan bina çalışanını çıkarır, seviyelerini tutar):
@@ -1360,16 +1361,15 @@ tesis vardır, firmalar o tesisin parçalarını (seviyelerini) alır ya da kura
        yoksa açmaz), seviyelerini ve kasasını tutar;
      - fiyatı ve beklentileri donar (satış yokluğunu talep yokluğu sanmaz), kâr payı
        ödemez (bütün kasa yedek), büyümek istemez;
-     - toparlanırken (`Streaks::recovering`: bekleme bitti ama işler henüz
-       gerekenin altında) bir aylık girdi bulduğu ay gereken işleri bir anda açar
-       (`plan::choose`). (Toparlanırken ek kâr payını kesen bir kural da denendi; hiçbir
-       test ona bağlı çıkmadı, mutasyonu yakalanmadı, kaldırıldı.)
+     - toparlanma s10'da 10. karara geçti (`Streaks::recovering` yerine `limited` ve
+       `restarting`): kısıt yüzünden kapanan işler girdi döndükçe bir anda yeniden
+       açılır.
      Testler `plan::tests::a_facility_that_cannot_make_anything_keeps_only_its_core`,
      `plan::tests::a_newly_opened_facility_opens_its_jobs_at_once`,
      `tests/economy.rs::a_facility_that_cannot_make_anything_waits_without_paying_out`.
      Durmuş (kadrosu ve işi 0) tesis bundan farklıdır: parası bir maaşa yetmemiştir ve
-     küçülür. Hasat çok düşük ama 0 değilse (kötü hasat) tesis tam kadroyla az üretir;
-     zarar ederse küçülür, parası biterse durur: bu yapısal sayılır.
+     küçülür. (Eski metin: "Hasat çok düşük ama 0 değilse tesis tam kadroyla az üretir;
+     zarar ederse küçülür, parası biterse durur." s10'da 10. kararla değişti.)
      Neden küçülme hızı değil: geçici krizde (12 ay hasat 0) tesisi hiçbir küçülme hızı
      kurtarmıyordu; parayı yiyen, iş yokken ödenen maaşlar ve kâr payıydı. Ölçüldü (s8
      `tr` izi): Ege gıda tesisi hasatsız 12 ayda kasasının tamamını maaş ve kâr payına
@@ -1425,6 +1425,51 @@ tesis vardır, firmalar o tesisin parçalarını (seviyelerini) alır ya da kura
      `setup::tests::an_absent_user_adds_no_local_demand_and_an_unwanted_type_starts_closed`.
    - Testlerin tam listesi, sonuçlar ve deney tablosu: `goods-chains-plan.md` §4.6,
      "Yeniden kuruluş, bekleyen tesis ve s8 deneyi".
+
+10. **Girdinin yettiği kadar çalışma (kusur N; 2026-12-04, s10; kod `plan::input_limit`,
+    `plan::limited`, `market::crop`, `month::reserves`, `pay::review`).** Victoria 3'te
+    bina girdisinin izin verdiği kadar çalışır; girdi kıtlığı üretimi ve istihdamı
+    düşürür, bina yaşar. Eskiden girdisi kesilen tesis bütün kadrosunu tutup kasasını
+    eritiyor, bekleyen tesis birikmiş kasasını kâr payıyla dağıtıyordu.
+    - *İş:* planlanan iş = talebin istediği ile girdinin izin verdiğinin küçüğü; açık
+      tesiste çekirdek kadronun (en az 1) altına inmez. İzin verilen çıktı iki sınırın
+      küçüğüdür: girdilerin ay başı stoğunun yettiği (`Conditions::allowed`; bu ay gelen
+      alım gelecek ay kullanılır) ve kaynaklı türde kötü hasatta (normalin altında)
+      toprağın verdiği ürün, **hedef × hasat** (`market::crop`). Kötü hasatta işçi verimi
+      normaldir, ürün azdır: fazla el daha çok ürün getirmez. Çıktı eskisi gibi hedef ×
+      hasattır, ama tarla bunu hasat kadar elle toplar. (Eskiden hasat verimdi: tarla düşük
+      verimi kapatmak için daha çok işçi istiyor, %10 hasatta 80 kişiyle 10 kişinin işini
+      yapıp ayda ~500 bin TL kaybediyordu.) İyi hasat (normalin üstü) eskisi gibi verimdir.
+      Karar `Decision::InputLimited`; hiç üretemeyen tesis bunun sıfır ucudur
+      (`Decision::Idle`).
+    - *Sayaçlar:* `Streaks::limited` art arda kısıtlı aylar, `Streaks::restarting`
+      kısıttan sonra işler talebin istediğine (bant içinde) dönene kadarki aylar. Kısıtlı
+      tesis büyümek istemez (dolu sayacı 0) ve boş kapasitesi kaldırılacak boşluk sayılmaz
+      (boşluk sayacı durur): talebi var, girdisi yok.
+    - *Kâr payı:* kısıtlı ya da yeniden başlayan tesis kâr payından önce **yeniden başlama
+      yedeği** tutar: talebin istediği kadronun (`needed`) `reserve_months` aylık maaşı +
+      beklenen talebin aynı aylar kadar girdisi (`input_cost`); kâr payındaki aylık maaş da
+      o kadronunkidir. En basit sağlam yedek budur: girdi dönünce tesis tam kadrosunu ve
+      girdisini normal yedek süresince ödeyebilir; kısıtsız tesisin yedek kuralının
+      (`reserve_months` × maaş) aynısı, bugünkü işler yerine gereken işlerle. Hiç
+      üretemeyen (Idle) tesis eskisi gibi bütün kasasını tutar (kâr payı 0; güvence testi).
+    - *Maaş:* kısıtlı ayda işlerin dolu ya da boş olması maaş hakkında bilgi değildir:
+      dolu ve eksik sayaçları durur, prim ne artar ne iner (`pay::review`). Kısıt yüzünden
+      kapanan işler son "işler dolu" indiriminin hafızasını (kural E, `Streaks::cut`)
+      siler: kadro maaş yüzünden düşmedi, geri alma tetiklenmez.
+    - *Girdi dönünce:* kısıt yüzünden kapanan işler **beklemeden** yeniden açılır (iş yeri
+      ve girdinin yettiğiyle sınırlı; `plan::choose`). Görevde "normal hızla" yazıyordu;
+      denendi: 12 aylık hasatsızlıktan sonra (kapalı ticaret) Ege'nin gıda stoğu 108. ayda
+      güvence sınırının altında kalıyor (`food_and_prices_recover_after_a_temporary_crisis`
+      kırmızı). Bunlar yeni iş değil, girdi yüzünden boşalan işlerdir; işçiyi yine iş
+      piyasası verir (dolmayan iş boş kalır). Kısıtı hiç olmamış tesis normal hızla açar.
+    - *Etkileşimler:* geri ödeme (`stake`) ve yeniden kuruluş (`found`) değişmedi; kuruluş
+      denetimi kötü hasadı hâlâ verim sayar (yeni tesis kötü hasatta pahalı görünür,
+      kurulmaz). Tesisin maliyet fiyatı da beklenen verimi (`expected_yield_bps`) kullanır:
+      kötü hasatta fiyat eskisi gibi yükselir; tarla artık az elle çalıştığı için bu
+      kâra döner (kapalı ticarette %10 hasat: fiyat 402 → 2.181, ayda ~1,9 milyon TL kâr).
+      Bilinçli bırakıldı (kıtlıkta fiyat yükselir); ayrı karar.
+    - Testler ve ölçüm: `goods-chains-plan.md` §4.6, "Girdinin yettiği kadar çalışma (s10)".
 
 ### Önerilen hesaplar (kâr payının bölünmesi 4. adımda yazıldı; satın alma fiyatı 5. adımda)
 

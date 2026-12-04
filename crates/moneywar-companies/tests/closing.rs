@@ -13,20 +13,24 @@
 mod common;
 
 use common::{
-    STEPS, Shipped, check_books, check_shrinking, closed, equal, firm_less, is_stopped,
-    kind_reports, materials, play, rules, scenario,
+    STEPS, Shipped, check_books, check_shrinking, equal, firm_less, is_stopped, kind_reports,
+    materials, play, rules, scenario,
 };
 use moneywar_companies::{CompanyReport, History, Kind};
-use moneywar_society::{Event, Region, Scenario, Supply};
+use moneywar_society::{Event, Region, Scenario};
 
 const MONTHS: u32 = 240;
 
-/// `region`'da 13–72. aylar hasat %10. Hiç hasat yoksa tesis üretemez ve
-/// bekler (yalnız çekirdek kadro, kasası durur); çok kötü hasatta ise bütün
-/// kadrosuyla az üretir, kasası erir ve durur.
-fn barren(region: Region) -> Scenario {
-    let mut event = Event::new("kötü hasat", Some(region), 13, 72);
-    event.supplies_bps[Supply::Food as usize] = 1_000;
+/// `region`'da `from`–`to`. aylar maaşlar iki katı; ticaret açıkken bölgenin
+/// tarlası ithal tahılla yarışamaz, zarar eder, kasası erir ve durur.
+///
+/// Eskiden bu testler kötü hasatla (13–72. ay %10) tarlayı kurutuyordu: tarla
+/// bütün kadrosuyla az üretip kasasını eritiyordu. Girdi sınırıyla (kötü hasatta
+/// tarla ancak ürünü toplayacak kadar el çalıştırır) kötü hasat tarlayı artık
+/// kapatmaz; durma ve kapanma bugün gerçek zararla gelir.
+fn dear(region: Region, from: u32, to: u32) -> Scenario {
+    let mut event = Event::new("pahalı emek", Some(region), from, to);
+    event.wages_bps = 20_000;
     Scenario {
         events: vec![event],
         ..scenario("baseline")
@@ -43,7 +47,7 @@ fn month(h: &History, m: usize, region: Region, kind: Kind) -> &CompanyReport {
 /// kapanır; hesaplar her ay tutar; başka bölgede tesis durmaz.
 #[test]
 fn a_stopped_facility_shrinks_and_closes_instead_of_a_rescue() {
-    let h = play(&barren(Region::Ege), &firm_less(closed()), MONTHS);
+    let h = play(&dear(Region::Ege, 13, MONTHS), &firm_less(equal()), MONTHS);
     check_books(&h);
     let mut closures = 0;
     for kind in [Kind::FOOD, Kind::RAW] {
@@ -65,7 +69,7 @@ fn a_stopped_facility_shrinks_and_closes_instead_of_a_rescue() {
 /// (firma hesabı her ay tutar, `check_books`).
 #[test]
 fn firm_levels_go_with_a_closing_facility() {
-    let h = play(&barren(Region::Ege), &closed(), MONTHS);
+    let h = play(&dear(Region::Ege, 13, MONTHS), &equal(), MONTHS);
     check_books(&h);
     let last = h.last();
     let closed: Vec<Kind> = [Kind::FOOD, Kind::RAW]
@@ -80,17 +84,20 @@ fn firm_levels_go_with_a_closing_facility() {
 
 /// Ticaret açıkken Ege'nin tarlası kapalıyken gıda tesisi bütün tahılını
 /// dışarıdan, kıtlık alımı olarak alır (yerel satıcı yok; ucuz alım sınırı
-/// uygulanmaz); kapalı tarla satmaz. Hasat dönünce tarla yeniden kurulur.
+/// uygulanmaz); kapalı tarla satmaz. Maaşlar dönünce tarla yeniden kurulur.
 #[test]
 fn buyers_import_everything_after_their_seller_closes() {
-    let h = play(&barren(Region::Ege), &firm_less(equal()), STEPS);
+    let h = play(&dear(Region::Ege, 13, 72), &firm_less(equal()), STEPS);
     check_books(&h);
     let is_shut = |m: usize| h.worlds()[m].raw_plant(Region::Ege).company.capacity == 0;
     let shut = (1..=STEPS as usize)
         .find(|m| is_shut(*m))
         .expect("Ege'nin tarlası kapanmalı");
     let refounded = (shut..=STEPS as usize).find(|m| !is_shut(*m));
-    assert!(refounded.is_some(), "hasat dönünce tarla yeniden kurulmalı");
+    assert!(
+        refounded.is_some(),
+        "maaşlar dönünce tarla yeniden kurulmalı"
+    );
     for m in (shut + 1..=STEPS as usize).filter(|m| is_shut(*m - 1) && is_shut(*m)) {
         let bin = materials(&h, m, Region::Ege);
         assert_eq!((bin.imported, bin.cheap), (bin.bought, 0), "ay {m}");
@@ -104,21 +111,17 @@ fn buyers_import_everything_after_their_seller_closes() {
     );
 }
 
-/// Geçici kötü hasat (Ege, 61–96. ay %10; sonra normal) gönderilen kurallarla:
-/// tarla kurur, durur ve kapanır; hasat dönünce gerçek bir pazarı olduğu için
-/// (gıda tesisinin bütün tahılı) önce bir firma yeniden kurar ve kurulan tesis
-/// oyunun sonuna kadar bir daha kapanmaz. Eskiden yeniden kurulan küçük tarla ~18 ay
-/// sonra yine kapanıyordu: kıtlıkta ucuz alım payı bütün siparişten alınıp
-/// yerel stoğun karşıladığı kısma kırpılıyor, %2'lik fiyat farkı küçük yerel
+/// Geçici pahalı emek (Ege, 61–96. ay maaşlar iki katı; sonra normal; eskiden
+/// geçici kötü hasat, bkz. `dear`) gönderilen kurallarla: tarla zarar eder, durur
+/// ve kapanır; maaşlar dönünce gerçek bir pazarı olduğu için (gıda tesisinin
+/// bütün tahılı) önce bir firma yeniden kurar ve kurulan tesis oyunun sonuna
+/// kadar bir daha kapanmaz. Eskiden yeniden kurulan küçük tarla ~18 ay sonra
+/// yine kapanıyordu: kıtlıkta ucuz alım payı bütün siparişten alınıp yerel
+/// stoğun karşıladığı kısma kırpılıyor, %2'lik fiyat farkı küçük yerel
 /// satıcının bütün satışını götürüyordu.
 #[test]
-fn a_farm_closed_by_a_temporary_bad_harvest_is_refounded_and_stays_open() {
-    let mut event = Event::new("kötü hasat", Some(Region::Ege), 61, 96);
-    event.supplies_bps[Supply::Food as usize] = 1_000;
-    let s = Scenario {
-        events: vec![event],
-        ..scenario("baseline")
-    };
+fn a_farm_closed_by_a_temporary_loss_is_refounded_and_stays_open() {
+    let s = dear(Region::Ege, 61, 96);
     let h = play(&s, &rules(), STEPS);
     check_books(&h);
     let capacity = |m: usize| h.worlds()[m].raw_plant(Region::Ege).company.capacity;

@@ -90,9 +90,19 @@ pub(crate) fn review(
     // tesis yoksa primini hiç indiremez, pahalı kaldıkça daha çok küçülürdü.
     let is_shrinking = company.streaks.extra_staff > 0;
     let is_full = fill.is_some() && !is_below(rules.pay_high_fill_bps);
-    let filled = match (is_full, is_shrinking) {
-        (true, true) => company.streaks.filled,
-        (is_full, _) => count(is_full, company.streaks.filled),
+    // Girdisi kısılmış tesiste (geçen ay) dolu ya da boş işler maaş hakkında
+    // bilgi değildir: işler girdi yüzünden kapandı ya da açılamadı. İki sayaç da
+    // durur; prim kısıt yüzünden ne artar ne iner.
+    let is_limited = company.streaks.limited > 0;
+    let filled = if is_limited || (is_full && is_shrinking) {
+        company.streaks.filled
+    } else {
+        count(is_full, company.streaks.filled)
+    };
+    let unfilled = if is_limited {
+        company.streaks.unfilled
+    } else {
+        count(is_below(rules.pay_low_fill_bps), company.streaks.unfilled)
     };
     // Geri alınmış indirimin yasağı, kadro indirimdeki sayıya dönünce kalkar.
     let cut = company
@@ -100,7 +110,7 @@ pub(crate) fn review(
         .cut
         .filter(|cut| !(cut.undone && company.staff >= cut.staff));
     let streaks = Streaks {
-        unfilled: count(is_below(rules.pay_low_fill_bps), company.streaks.unfilled),
+        unfilled,
         filled,
         cut,
         ..company.streaks
@@ -319,7 +329,7 @@ mod tests {
             priced_outside_cost: 328,
             harvest_bps: 10_000,
             has_materials: true,
-            can_make: true,
+            allowed: None,
         }
     }
 
@@ -598,6 +608,52 @@ mod tests {
         let (next, decision) = review(&fewer, &conditions(), &rules(), 4).unwrap();
         assert_ne!(decision, PayDecision::Restored);
         assert_eq!(next.premium_bps, 600);
+    }
+
+    /// Girdisi kısılmış tesiste (geçen ay kısıtlı) işlerin dolu ya da boş olması
+    /// maaş hakkında bilgi değildir: iki sayaç da durur, prim ne artar ne iner.
+    #[test]
+    fn input_limited_months_do_not_move_the_pay() {
+        let limited = |filled, unfilled, limited| Streaks {
+            unfilled,
+            filled,
+            limited,
+            ..Streaks::default()
+        };
+        let (next, decision) = review(
+            &company(100, 600, limited(11, 0, 1)),
+            &conditions(),
+            &rules(),
+            3,
+        )
+        .unwrap();
+        assert_eq!((next.premium_bps, decision), (600, PayDecision::Steady));
+        assert_eq!(next.streaks.filled, 11);
+        let (next, decision) = review(
+            &company(100, 600, limited(11, 0, 0)),
+            &conditions(),
+            &rules(),
+            3,
+        )
+        .unwrap();
+        assert_eq!((next.premium_bps, decision), (400, PayDecision::Lowered));
+        let (next, decision) = review(
+            &company(80, 0, limited(0, 2, 1)),
+            &conditions(),
+            &rules(),
+            3,
+        )
+        .unwrap();
+        assert_eq!((next.premium_bps, decision), (0, PayDecision::Waiting));
+        assert_eq!(next.streaks.unfilled, 2);
+        let (next, decision) = review(
+            &company(80, 0, limited(0, 2, 0)),
+            &conditions(),
+            &rules(),
+            3,
+        )
+        .unwrap();
+        assert_eq!((next.premium_bps, decision), (200, PayDecision::Raised));
     }
 
     #[test]
