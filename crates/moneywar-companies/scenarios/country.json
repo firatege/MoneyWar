@@ -136,8 +136,7 @@
     "ic_anadolu": { "grain": { "yield_bps": 13000 }, "iron": { "yield_bps": 20000 } },
     "karadeniz": { "grain": { "yield_bps": 8000 }, "fruit": { "yield_bps": 10000 },
       "coal": { "yield_bps": 25000 }, "timber": { "yield_bps": 18000 } },
-    "dogu_anadolu": { "grain": { "yield_bps": 8000 }, "iron": { "yield_bps": 20000 },
-      "oil": { "yield_bps": 3000 } },
+    "dogu_anadolu": { "grain": { "yield_bps": 8000 }, "iron": { "yield_bps": 20000 } },
     "guneydogu_anadolu": { "grain": { "yield_bps": 12000 }, "oil": { "yield_bps": 20000 },
       "cotton": { "yield_bps": 15000 } }
   },

@@ -6,21 +6,21 @@
 //! gönderilen oyuna özgü olduğu için burada yok; kodun aylık hesap kontrolleri her
 //! ay çalışır.
 //!
-//! **Tutmayan iki güvence** (test olarak eklenmedi, gevşetilmedi; ayrıntı
-//! `docs/goods-chains-plan.md` §4.7):
+//! **Tutmayan güvence** (test olarak eklenmedi, gevşetilmedi; ayrıntı
+//! `docs/goods-chains-plan.md` §4.7 ve s13):
 //!
-//! - `check_never_stopped` (durmuş tesis küçülmez): Doğu'nun petrol kuyusu 50
-//!   oyunun hepsinde 13.–16. ayda durur, 44.–55. ayda kapanır; ithal ham petrol
-//!   ondan ucuz (Doğu'nun verimi %30). Kapanış kuralın kendisi (kurtarma yok).
-//! - `check_society` (işsizlik en çok +300 bps, nüfus): `baseline` Doğu işsizliği
-//!   1.120 / şirketsiz 746; `together` Doğu nüfusu 5.135 / 5.473 (baş 6.000,
-//!   değişim 1,25 katı aşıyor). Kaynağı eksik ağaçta (s11 düzeni) da `baseline`
-//!   Doğu işsizliği 1.081: ülke senaryosuna özgü değil.
+//! - `check_society` (işsizlik en çok +300 bps, nüfus): `together` Doğu nüfusu
+//!   5.226 / şirketsiz 5.473 (baş 6.000; değişim 1,25 katı aşıyor). `baseline`
+//!   Doğu işsizliği 966 / 746 ile artık geçiyor. s13'ten önce: işsizlik 1.120,
+//!   nüfus 5.135 (Doğu'nun %30 verimli petrol kuyusu her oyunda kapanıyordu).
+//!
+//! `check_never_stopped` s13'te Doğu'dan petrol kaldırılınca geçti
+//! (`no_facility_stops`).
 
 mod common;
 
 use common::guarantees::{check_calm, check_prices};
-use common::{SETTLED, STEPS, coverage, play, scenario};
+use common::{SETTLED, STEPS, check_never_stopped, coverage, play, scenario};
 use moneywar_companies::{CompanyRules, History, Kind, Simulation};
 use moneywar_society::Region;
 
@@ -43,7 +43,7 @@ fn the_country_starts_with_its_resource_table() {
     let present: [(usize, &[Region]); 6] = [
         (4, &[Region::Karadeniz]),
         (5, &[Region::IcAnadolu, Region::DoguAnadolu]),
-        (6, &[Region::DoguAnadolu, Region::GuneydoguAnadolu]),
+        (6, &[Region::GuneydoguAnadolu]),
         (
             14,
             &[Region::Ege, Region::Akdeniz, Region::GuneydoguAnadolu],
@@ -106,5 +106,14 @@ fn prices_stay_near_cost_and_move_slowly() {
 fn staffing_is_calm_and_waves_do_not_grow() {
     for name in SCENARIOS {
         check_calm(name, &play(&scenario(name), &country(), STEPS));
+    }
+}
+
+/// Durmuş tesis yok (s13: Doğu'da petrol yok; eskiden %30 verimli kuyu her oyunda
+/// duruyordu).
+#[test]
+fn no_facility_stops() {
+    for name in SCENARIOS {
+        check_never_stopped(name, &play(&scenario(name), &country(), STEPS));
     }
 }
