@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 
 use common::{play, scenario};
 use moneywar_companies::{
-    CompanyRules, Direction, ForeignRules, History, Simulation, TradeReason, trace::trace_game,
+    CompanyRules, Direction, ForeignRules, History, Section, Simulation, TradeReason, render_html,
+    trace::trace_game,
 };
 use moneywar_society::Region;
 
@@ -354,4 +355,30 @@ fn a_gate_price_follows_its_own_region_s_basket() {
         }
     }
     assert!(checked > 0);
+}
+
+/// Sayfa: dış pazar varken "Dış ticaret" bölümü pazar ve mal adlarını veriden
+/// yazar; yoksa bölüm yoktur.
+#[test]
+fn the_page_shows_foreign_trade_only_when_there_is_some() {
+    let page = |rules: CompanyRules| {
+        let simulation = Simulation::new(&scenario("baseline"), &rules).unwrap();
+        let section = Section {
+            title: "dış ticaret",
+            text: "",
+            regions: vec![Region::Marmara],
+            names: rules.names(),
+            history: simulation.run(24).unwrap(),
+            control: simulation.control(24).unwrap(),
+        };
+        render_html(&[section])
+    };
+    let mut renamed = markets();
+    renamed.markets[0].name = "Avrupa <&> pazarı".to_owned();
+    let with = page(with_foreign(tree(), renamed));
+    assert!(with.contains("Dış ticaret, bütün oyun"));
+    assert!(with.contains("Avrupa &lt;&amp;> pazarı") && with.contains("Rusya"));
+    assert!(with.contains("ithalat") && with.contains("hazine"));
+    let without = page(tree());
+    assert!(!without.contains("Dış ticaret, bütün oyun"));
 }

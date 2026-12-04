@@ -5,7 +5,8 @@ use std::fmt::Write as _;
 use moneywar_society::{History as SocietyHistory, Region};
 
 use crate::{
-    CompanyReport, FacilityReport, History, Holdings, Kind, MarketReport, MonthReport, Names,
+    CompanyReport, Direction, FacilityReport, History, Holdings, Kind, MarketReport, MonthReport,
+    Names,
     chart::{Line, Unit, line_chart},
 };
 
@@ -99,12 +100,76 @@ fn render_section(section: &Section) -> String {
         .map(|region| render_region(&section.history, &section.names, *region))
         .collect();
     format!(
-        r#"<section><h2>{}</h2><p>{}</p>{}<div class="regions">{regions}</div>{}{}</section>"#,
+        r#"<section><h2>{}</h2><p>{}</p>{}<div class="regions">{regions}</div>{}{}{}</section>"#,
         escape(section.title),
         escape(section.text),
         render_facts(&section.history),
         render_table(section),
         render_owners(section),
+        render_foreign(section),
+    )
+}
+
+/// Kuruşu "1.234,56 TL" biçiminde yazar.
+fn show_lira(kurus: u128) -> String {
+    let lira = (kurus / 100).to_string();
+    let mut grouped = String::new();
+    for (at, digit) in lira.chars().enumerate() {
+        if at > 0 && (lira.len() - at).is_multiple_of(3) {
+            grouped.push('.');
+        }
+        grouped.push(digit);
+    }
+    format!("{grouped},{:02} TL", kurus % 100)
+}
+
+/// Dış ticaret, bütün oyun: pazar × mal × yön başına birim ve değer, gümrük,
+/// son ay hazine. Kurallarda dış pazar yoksa bölüm yoktur. Adlar veriden.
+fn render_foreign(section: &Section) -> String {
+    let reports = section.history.reports();
+    let all: Vec<_> = reports.iter().filter_map(|r| r.foreign.as_ref()).collect();
+    let Some(last) = all.last() else {
+        return String::new();
+    };
+    let mut flows = std::collections::BTreeMap::<(usize, Kind, bool), (u128, u128)>::new();
+    for route in all.iter().flat_map(|f| &f.routes) {
+        let out = route.direction == Direction::Export;
+        let unit = match route.direction {
+            Direction::Import => u128::from(route.price) + u128::from(route.sea_freight),
+            Direction::Export => u128::from(route.price),
+        };
+        let entry = flows.entry((route.partner, route.good, out)).or_default();
+        *entry = (
+            entry.0 + u128::from(route.units),
+            entry.1 + u128::from(route.units) * unit,
+        );
+    }
+    let rows = flows.iter().fold(String::new(), |mut html, ((partner, good, out), (units, value))| {
+        let _ = write!(
+            html,
+            r#"<tr><th scope="row">{}</th><td>{}</td><td>{}</td><td>{units}</td><td>{}</td></tr>"#,
+            escape(section.names.market(*partner)),
+            escape(section.names.good(*good)),
+            if *out { "ihracat" } else { "ithalat" },
+            show_lira(*value),
+        );
+        html
+    });
+    let total = |f: fn(&crate::ForeignReport) -> u64| -> u128 {
+        all.iter().map(|r| u128::from(f(r))).sum()
+    };
+    let spent = |d: Direction| -> u128 { all.iter().map(|r| r.value(d).1).sum() };
+    format!(
+        r#"<div class="scroll" tabindex="0" role="region" aria-label="Dış ticaret: {title}"><table>
+<caption>Dış ticaret, bütün oyun (yedi bölge). Ticareti devletin ofisi yapar; üretici kendi fiyatını alır, gümrük hazineye gider. İthalatın değeri sınırdadır (pazar fiyatı ve dış taşıma). İthalat {}, ihracat {}; ithalat gümrüğü {}, ihracat vergisi {}; son ay hazine {}.</caption>
+<thead><tr><th scope="col">Pazar</th><th scope="col">Mal</th><th scope="col">Yön</th><th scope="col">Birim</th><th scope="col">Değer</th></tr></thead>
+<tbody>{rows}</tbody></table></div>"#,
+        show_lira(spent(Direction::Import)),
+        show_lira(spent(Direction::Export)),
+        show_lira(total(|r| r.import_tariffs)),
+        show_lira(total(|r| r.export_tariffs)),
+        show_lira(u128::from(last.treasury)),
+        title = escape(section.title),
     )
 }
 

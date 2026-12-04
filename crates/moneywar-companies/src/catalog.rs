@@ -164,6 +164,8 @@ pub struct FacilityRules {
 pub struct Names {
     facilities: Vec<String>,
     goods: Vec<String>,
+    /// Dış pazarların adları, veri sırasıyla (yoksa boş).
+    markets: Vec<String>,
 }
 
 impl Names {
@@ -178,6 +180,12 @@ impl Names {
     pub fn good(&self, kind: Kind) -> &str {
         (self.goods.get(kind.index())).map_or("?", String::as_str)
     }
+
+    /// `partner` numaralı dış pazarın adı (`foreign.markets[].name`).
+    #[must_use]
+    pub fn market(&self, partner: usize) -> &str {
+        (self.markets.get(partner)).map_or("?", String::as_str)
+    }
 }
 
 impl CompanyRules {
@@ -190,6 +198,9 @@ impl CompanyRules {
         Names {
             facilities: self.facilities.iter().map(|f| f.name.clone()).collect(),
             goods: self.facilities.iter().map(|f| good(&f.output)).collect(),
+            markets: (self.foreign.iter().flat_map(|f| &f.markets))
+                .map(|m| m.name.clone())
+                .collect(),
         }
     }
 }
