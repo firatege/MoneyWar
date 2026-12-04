@@ -2222,10 +2222,105 @@ eksik* yukarıdaki tablonun sütunlarıdır (kuruluş kuralı ve bekleme yokken)
   (25.–51.), Karadeniz'de üç sepet malı birlikte 7 bölge-ay (80.–81. ay).
 - Bekleyen (Idle) tesis-ay: ağaçta 0.
 - **Hiçbir kapalı tesis yeniden kurulmadı** (ne firmalarca ne bağımsızlarca); sebebi ayrı
-  incelendi (aşağıda, s9).
+  incelendi (aşağıda, s9: ret doğru).
 - *Gönderilen oyun* (gıda + tahıl; firmalı ve firmasız): duran/kapanan 0, kuruluş 0, gıda
   stoğu en düşük 12.911; firmalı: en büyük firma payı %26,1 / %22,1, kazanan 35 / 10 / 5,
   bağımsızlar 40 oyunda %5'in altına iniyor (217.–244. ay, medyan 226), son 120 ayda 48 iş.
+
+#### Yeniden kuruluş neden olmuyor, iki düzeltme ve sepet açıkları (s9; uygulandı; commit edildi)
+
+**Neden ağaçta hiçbir tesis yeniden kurulmuyor?** Kuruluş denetimindeki (`found::prospect`)
+her reddin sebebi 50 oyunda sayıldı (s8 sayıları birebir tekrarlandı):
+
+| Deney | Kapalı tesis-ay | Ret sebebi |
+|---|---|---|
+| Ağaç | 2.887 | hepsi "ilk adımın fiyatı donmuş fiyattan da dış fiyattan da yüksek": Doğu tomruğu 2.407, Doğu patlayıcısı 202, Doğu petrolü 175, Ege patlayıcısı 103 |
+| Eksik kaynak | 575.434 | 500.000 "bölgede tür yok", 75.000 "açık yok" (talebi olmayan patlayıcı), 434 fiyat (Karadeniz aleti) |
+
+Örnek, Doğu tomruğu: ilk adımın maliyet + kâr fiyatı 253, kapanırken donan fiyat 110, dışarıdan
+getirilenin bedeli 72. Tesisi bütün açığa göre (2.089 birim) boyutlasak bile fiyat 108; kârsız
+maliyet ~99. Yani yerel üretim taşınan maldan pahalı. **Ret doğru** (Victoria 3: bina kârlıysa
+kurulur; ithalat ucuzsa kurulmaz). Bekleme (`found_wait_months`) ya da firma teklifi hiç
+devreye girmedi, çünkü hiçbir aday kârlı değildi. Kod değişmedi.
+
+**Gerçekten olması gereken yerde oluyor mu?** Gönderilen kurallarda Ege'de geçici kötü hasat
+(61.–96. ay %10): tarla kurur, 108. ayda kapanır, aynı ay bir firma yeniden kurar (1 seviye,
+4.275 TL). Ama kurulan tarla 126. ayda **yine kapanıyordu** → kusur T.
+
+**Kusur T (ticaret, düzeltildi).** Kıtlıkta (alıcının siparişi yerel stoktan büyük) ucuz alım
+payı bütün siparişten hesaplanıp sonra yerel kısma kırpılıyordu: 9.397 birimlik siparişte pay
+315, yerel stok 4; küçük yerel satıcı %2'lik fiyat farkıyla bütün satışını kaybediyordu. Pay
+artık yalnız yerel stoğun karşıladığı kısımdan alınır (`trade.rs`, `cheap_units`). Victoria 3:
+ucuz mal pahalı pazara akar ama kıtlıktaki yerel satıcının malı da satılır.
+- Testler: `a_small_local_seller_loses_only_the_gap_share_in_a_shortage` (birim; önce 100 ≠ 20
+  ile kırmızıydı), `a_farm_closed_by_a_temporary_bad_harvest_is_refounded_and_stays_open`
+  (`tests/closing.rs`; önce 126. ayda kapanıyordu).
+- İz: 100 oyunun **20'si değişti** (10 senaryo × firmalı/firmasız): `crisis`, `dev-16…19-crisis`,
+  `price_crisis`, `dev-32…35-price_crisis`. Bu oyunlarda tam olarak kıtlık ile ucuz alımın aynı
+  ayda olduğu tesis-aylar var (crisis'te 4, 64. aydan; price_crisis'te 6, 80. aydan); diğer 80
+  oyunda hiç yok. Kural gönderilen oyuna da uyduğu için iz yeniden kaydedildi
+  (`company-trace record`; kontrol 100/100).
+
+**Kusur F (yapım sırasında girdi, düzeltildi).** Ağaçta yeniden kurulan tarla, yapım sürerken
+(iş yeri 0) açılış kasasının tamamını gübre ve alete harcıyordu (bütçe = kasa − gelecek maaş,
+maaş da 0). Açıldığı ay maaş ödeyemeyip kapanıyor, 8 ayda bir yeniden kuruluyordu (her seferinde
+kuranın 171.000 kuruşu). Artık iş yeri olmayan tesis sipariş vermez (`month.rs`,
+`ordering_demand`). İz değişmedi (gönderilen oyunda yapımdaki tesis yok).
+- Testler: `a_plant_being_built_orders_nothing` (birim), `a_plant_without_places_buys_no_inputs`
+  (`tests/tree.rs`; önce 123. ayda 24 birim alım ile kırmızıydı).
+
+**Mutasyonlar** (9'u da yakalandı, dosyalar bayt bayt geri döndü): T için pay yine bütün
+siparişten (birim + `closing` testi), kıtlık iki kez düşülür, pay tavanı kalkar (ticaret
+testleri); F için koşul hiç tutmaz (birim + `tree` testi), yalnız yapımı yoksa kes (birim + `tree`),
+açılınca talebin yarısı.
+
+**Açık kalan (kusur N, tasarım ister).** Girdisi kısılan tesis bütün kadrosunu tutup kasasını
+yakıyor: ağaçta Ege %10 hasat (13.–72.) → Ege gıda tesisi 375 işle 1.300–2.400 üretiyor, kasa
+28. ayda biter, 68'de kapanır ve zincirleme kapanışlar başlar. Girdisiz (ticaretsiz) gıda
+oyununda tesis 1 işle kalıp birikmiş kasasını kâr payı olarak dağıtıyor. Victoria 3'teki karşılığı
+"işçi girdinin izin verdiği kadar"; kadro kuralına dokunduğu için kullanıcı kararı.
+
+**Sepet açıkları (eksik kaynak deneyi).**
+- *Doğu/Güneydoğu mobilya (~%70, 25.–55. ay):* Doğu kereste atölyesi istediği tomruğun ~%65'ini
+  alıyor; kıtlık alımları yalnız Akdeniz ve Karadeniz ormanlarından (fiyat 43–46 + taşıma), ikisi
+  de 12. aydan beri tam kapasite, normal %5 adımlarla büyüyor. Pahalı ormanlar (Marmara, Ege, İç
+  Anadolu; 112–114) başlangıçta dış talep payıyla boyutlandı, stok tutup kadro küçültüyor ama
+  taşınmış bedelleri (142–174) atölyenin kıtlık sınırının (~125) üstünde. Sebep başlangıç
+  ayarı (`setup::export_demands` olmayan bölgenin talebini verime göre bölüyor, ticaret ise yalnız
+  en ucuzdan alıyor) + kıtlıkta fiyatın yükselmemesi. Geçici (ihracatçılar büyüyor, talep düşüyor);
+  düzeltilmedi. Victoria 3'e en yakın çözüm kıtlıkta fiyatın yükselmesi (gönderilen oyunu da
+  değiştirir) ya da maliyete göre ayar: kullanıcı kararı.
+- *Karadeniz üç sepet malı (~%90, 80.–81. ay):* yalnız `price_crisis` oyunlarında; fiyat krizi
+  (61.–72.) ve toparlanmadan sonra talep 8.724 → 9.030 sıçrıyor, beklenen talep ve kadro geride
+  kalıyor, stok 11.716 → 8.100 eriyor, 83. ayda tam. Girdi eksiği yok, bekleme yok, ticaret
+  zamanlaması değil: senaryo şokundan sonraki meşru geçiş; üç tesis aynı talebe aynı boyutta
+  olduğu için üçü birlikte. Düzeltilmedi.
+
+**s9 deneyi** (T + F; s8 ile yan yana):
+
+| | s8 ağaç | s9 ağaç | s8 eksik | s9 eksik |
+|---|---|---|---|---|
+| Duran / kapanan / yeniden kurulan | 14 / 12 / 0 | 14 / 10 / 0 | 3 / 3 / 0 | 0 / 0 / 0 |
+| Yeniden kurulup yine kapanan; dış para | 0; 0 | 0; 0 | 0; 0 | 0; 0 |
+| Gıda stoğu ÷ ihtiyaç, en düşük (bps) | 13.096 | 13.033 | 13.148 | 13.145 |
+| Isınma en düşük / medyan; <%95 bölge-ay | 12.979 / 14.400; 0 | 12.890 / 14.400; 0 | 12.180 / 14.509; 0 | 12.503 / 14.509; 0 |
+| Ev eşyası en düşük; <%95 bölge-ay | %100; 0 | %100; 0 | %89,7; 7 | %89,7; 8 |
+| Giysi | %100; 0 | %100; 0 | %89,7; 7 | %89,7; 8 |
+| Mobilya | %100; 0 | %100; 0 | %69,8; 1.462 | %68,3; 1.577 |
+| En büyük firma payı en çok / ort. | %27,8 / %20,8 | %27,1 / %21,3 | %25,0 / %21,1 | %26,2 / %21,3 |
+| Kazanan firma (0…4) | 44 / 5 / 1 / 0 / 0 | 46 / 2 / 2 / 0 / 0 | 40 / 10 / 0 / 0 / 0 | 45 / 5 / 0 / 0 / 0 |
+| 500. ayda 5 firmanın da seviyesi var | 50 | 50 | 50 | 50 |
+| 500. ayda bağımsız payı, medyan (min–maks) | %29,2 (25,5–36,7) | %29,0 (25,2–37,0) | %18,0 (14,0–24,8) | %18,0 (13,8–25,3) |
+| Son 120 ay firma alım + kurdurma (toplam; medyan) | 27.013; 562 | 27.378; 562 | 28.797; 592 | 28.666; 592 |
+
+- s9 ağaçta duran/kapananların hepsi Doğu tomruğu (166.–500. ayda durdu, 193.–210.'da kapandı);
+  s8'deki Doğu petrolü, Doğu ve Ege patlayıcısı kapanışları T ile kalktı (küçük yerel satıcı
+  satışını tutuyor). Eksikte Karadeniz aleti de artık kapanmıyor.
+- Mobilya açığı biraz büyüdü (1.462 → 1.577 bölge-ay; Doğu 682, Güneydoğu 887, 25.–55. ay):
+  aynı başlangıç ayarı geçişi; sebep yukarıda.
+- *Gönderilen oyun*: firmasız birebir aynı; firmalıda yalnız kazanan dağılımı 35 / 10 / 5 →
+  37 / 8 / 5 (crisis oyunları). Duran/kapanan 0, gıda en düşük 12.911, en büyük firma payı
+  %26,1 / %22,1, bağımsızlar 40 oyunda %5'in altında, son 120 ayda 48 iş: s8 ile aynı.
 
 ---
 
