@@ -141,9 +141,7 @@
       "cotton": { "yield_bps": 15000 } }
   },
   "state": {
-    "taxes": { "dividend_bps": 1000 },
-    "tariff_policy": { "review_months": 6, "step_bps": 500, "min_bps": 0, "max_bps": 5000,
-      "scarce_bps": 500, "import_share_bps": 2000, "wait_months": 12, "max_run": 4 }
+    "taxes": { "dividend_bps": 1000 }
   },
   "foreign": {
     "gateways": ["marmara", "ege", "akdeniz", "karadeniz", "dogu_anadolu", "guneydogu_anadolu"],
