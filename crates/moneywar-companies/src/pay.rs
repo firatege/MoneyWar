@@ -342,6 +342,8 @@ mod tests {
         Conditions {
             wage: 9_500,
             other_wage: 9_500,
+            labor_wage: 9_500,
+            skilled_wages: [0, 0],
             input_cost: 730,
             outside_cost: 328,
             priced_outside_cost: 328,

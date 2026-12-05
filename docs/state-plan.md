@@ -1471,7 +1471,7 @@ Sonuç: **bütünüyle yapılabilir**, toplumda değişiklik gerekmedi. Zanaat (
   nitelikli iş; boş nitelikli işi genel işçi tutamaz. Beklenen doluluk (`learn`) bütün
   çalışanlardan öğrenildiği için tesis açığı daha çok iş açarak kısmen kapatır (ölçüldü:
   toplam çalışan aynı kaldı). Prim kararı yalnız genel işlerin doluluğuna bakar.
-- **Maaş:** tesis nitelikli işçiye de kendi (genel + prim) maaşını öder; toplumun ödediği
+- **Maaş** (§6.13'te değişti: artık tesis toplumun nitelikli maaşını öder)**:** tesis nitelikli işçiye de kendi (genel + prim) maaşını öder; toplumun ödediği
   teknik/uzmanlık maaşının kalanı, senaryonun diğer nitelikli işleri gibi dışarıdandır.
   Defter: `wages = (genel + nitelikli) × maaş`; tesisin genel işi + diğer genel iş = toplumun
   genel işi; nitelikli dolu ≤ iş; dolu = bölgenin çalışanlarının payı (`skills::check`).
@@ -1600,3 +1600,109 @@ izi farklı, beklenen) ve sayı koşullarını tutuyor (kapanış 0, sepet 0, i�
 ama kazancın çoğu kalite kuralını kapatmaktan, okul ancak ~267. aydan sonra açılıyor.
 Karar kuralı karışımlı anahtar için yazıldığından tek başına açılmadı; sahibin kararı. (3) Tesisin nitelikli işçiye teknik maaşı ödemesi (dış para kaynağı yerine)
 ayrı bir karar.
+
+### 6.13 Doğu kuyusu testi, nitelikli işçiye tam maaş; karışım ve eğitim talebi ülkede açık (2026-12-05)
+
+Düzenek `target/backup/s25` (`exp/src/main.rs`: `well`, `forest`, `run`; `analyze25.py`;
+çıktılar `out/`). Sayılar ölçüm; "çıkarım" yazanlar ölçülmedi.
+
+#### Neden `a_well_beaten_by_a_domestic_rival_is_not_protected` karışımla tutmuyordu
+
+Testin kurulumu (ülke, `baseline`, Doğu petrol verimi 3.000, gümrük kuralı, 120 ay), ay ay
+Doğu ve Güneydoğu kuyusu ile Doğu kimya tesisi (`well`). Eski kod (tesis nitelikli işçiye
+kendi maaşını öder):
+
+| | karışımsız (c1) | karışımlı, eski maaş |
+|---|---|---|
+| Güneydoğu kuyusu birim maliyet / fiyat | 133 / 144 | 133 / 144 |
+| Doğu kuyusu birim maliyet / fiyat (1–24. ay) | 325 / 345 | 325 / 345 |
+| Doğu satışı, 25–36. ay ort. | 975 | 1.594 |
+| Doğu kârı, 25–36. ay toplam (kuruş) | −1.482.554 | +171.340 |
+| zarar ayı (120 ayda) | 22 | 12 |
+| Doğu kuyusu kapanışı | 72. ay | kapanmadı (120. ayda 56 yer; 500 ayda da 42 yer) |
+
+**Mekanizma.** Kuyu iki koşuda da yeniliyor (birim maliyet 325'e karşı 133 + 30 taşıma) ama
+maliyet-artı fiyatla (345–357) zararda değil: ticaret kuralı ucuz alımı siparişin en çok
+`max_cheap_bps` %25'iyle sınırlıyor, Doğu'nun alıcıları petrolün ~%75'ini yerelden alıyor
+(testin yorumundaki "çoğunu Güneydoğu'dan alıyor" kuyu durmadan önce iki koşuda da doğru
+değil). Karışımsız oyunda kuyu bir **talep şokuyla** kapanıyor: 24. ayda Doğu kimya tesisinin
+stoku siparişleri aşınca (kıtlık bitti) alıcılarının kimyasalı %25 tavanla Akdeniz ve
+Karadeniz'den almaya başlıyor; kimya talebi 1.860 → 1.387, Doğu'nun petrol siparişi 2.296 →
+1.727; fazla kadrolu, stoklu kuyu 12 ay zarar ediyor, kasası 761 bin → 2 bin kuruş, kasa
+sınırı (`CashLimit`) kadroyu sıfırlıyor, durmuş tesis ayda bir adım küçülüp 72. ayda kapanıyor.
+Karışımlı oyunda (eski maaş) kimya pazarındaki bu geçiş 120 ayda olmuyor (alıcılar Güneydoğu'dan
+ayda ~13–28 birim ucuz alıyor; Akdeniz/Karadeniz satıcı olmuyor), kuyunun talebi düşmüyor,
+kâr ayda ~+20 bin. Kapanış kuralı aynı yoldan çalışıyor, atlanmıyor.
+
+**Hüküm: (b), hata değil.** Testin öncülü ("yenilen kuyu kapanır") karışımsız oyunda da kuralın
+yapısal sonucu değil, bir talep şokunun sonucuydu; karışım iz yolunu değiştirince şok olmadı.
+Eski maaşla öncülün yeniden tutması için kurulumun kuyuyu gerçekten zarara sokması gerekirdi:
+ölçülen iki yol (test değiştirilmedi, düzenekte): pazar fiyatı (`market_price`, `mp=2500`)
+açıkken kuyu karışımlı da karışımsız da 48. ayda kapanıyor, gümrük hiç yükselmiyor; ya da Doğu
+verimi 1.500 (karışımlı 76. ayda kapanıyor; 2.000 ve 2.500'de kapanmıyor, yani eski maaşla
+kırılgan).
+
+**Tam maaşla (aşağıda) öncül yeniden tutuyor:** kuyunun işi karışımla pahalı (iş başı
+10.625 kuruş), birim maliyet 347; başlangıçtaki zarar ayları (her koşuda var) kasayı 14. ayda
+bitiriyor, kuyu 50. ayda kapanıyor; gümrük hiç yükselmiyor, `is_beaten` hiç doğru değil.
+Verim 1.500/2.000/2.500/3.000/3.500 ile: karışımsız 61/63/73/72/65, karışımlı tam maaş
+50/49/55/50/45. ayda kapanıyor (hepsinde gümrük sabit). Test değiştirilmedi.
+
+#### Nitelikli işçiye tam maaş (yazıldı)
+
+- Tesis genel işçisine kendi (genel + prim) maaşını, nitelikli işçisine **toplumun o ayki
+  teknik/uzmanlık maaşını** öder (`Conditions.skilled_wages`, ülkede 130 / 180 TL). Hanelerin
+  aldığı nitelikli maaşın tesislere düşeni artık tesislerin kasasından; dışarıdan para gelmez.
+- Kadro, kasa sınırı, yedek, gelecek ayın maaşı ve birim maliyet "işin maaşı"yla
+  (`labor_wage`): payların ağırlığıyla genel maaş ve nitelikli maaşlar (her biri en az tesisin
+  maaşı), yukarı yuvarlanır; böylece işlerin gerçek maaşı hiçbir zaman `iş × işin maaşı`'nı
+  aşmaz (kasa sınırı tutar). Karışımsız türde `labor_wage = wage`: anahtarsız oyun bit bit
+  aynı (iz 100/100, ülke izi kayıttan önce 20/20).
+- Kayıt: tesis kaydında `skilled_wages` (karışımsız türde yok); defter denetimi
+  `maaş = genel × maaş + Σ nitelikli × nitelikli maaş`.
+- **Sahip adına verilen kararlar:** (1) nitelikli işçi primsiz, tam toplum maaşı alır (hane
+  ne alıyorsa tesis onu öder; prim yalnız genel işlerin doluluğuna bağlı kalır). (2) Birim
+  maliyet ve kasa sınırında nitelikli maaş tesisin maaşından düşükse tesisin maaşı sayılır
+  (güvenli üst sınır). (3) Kapalı tesisin yeniden kuruluş hesabı (`found::Seen`) ve prim
+  artırma kararındaki maliyet hâlâ genel maaşla; karışımlı türde kârı biraz iyimser görür
+  (ölçülmedi, sonraki iş).
+
+Ölçüm (ülke, 50 × 500, standart tablo; c1 = `b5322f0` `country.json`; `skO`/`skedO` eski
+maaş, `skF`/`skedF` tam maaş; `sked` = karışım + eğitim talebi 12/500/2000/1500; eski
+sütunlar aynı düzenekle eski kodla yeniden üretildi, `skedO` s24 `sked` ile bayt bayt aynı):
+
+| ölçü | c1 | skO | skF | skedO | skedF |
+|---|---|---|---|---|---|
+| işsiz kişi (son 60) | 2.325 | 2.246 | 2.320 | 2.039 | 2.060 |
+| işsizlik bps | 829 | 801 | 825 | 736 | 744 |
+| boş iş (bütün türler) | 1.754 | 1.789 | 1.761 | 1.928 | 1.916 |
+| işgücü − iş | 580 | 466 | 567 | 120 | 153 |
+| eğitimli işsiz (lise + yüksek) | 1.244 | 1.206 | 1.254 | 1.044 | 1.048 |
+| tesis çalışanı (genel + dolu nitelikli) | 6.558 | 6.566 | 6.529 | 6.566 | 6.535 |
+| hane geliri M TL/yıl | 47,28 | 47,69 | 47,69 | 47,53 | 47,51 |
+| tesis satışı M TL/yıl (261–500) | 34,39 | 34,47 | 35,25 | 34,50 | 35,30 |
+| sepet <%95 bölge-ay (toplam) | 0 | 0 | 0 | 0 | 0 |
+| gıda / ısınma min bps | 13.692 / 13.423 | 13.462 / 13.792 | 13.504 / 13.847 | 13.492 / 13.745 | 13.601 / 13.859 |
+| kapanan tesis /oyun | 0 | 0 | 0 | 0 | 0 |
+| zarar ayı (tesis-ay, 24+) /oyun | 623 | 402 | 165 | 402 | 157 |
+| 12+ ay üst üste zarar eden yuva /oyun | 2,66 | 2,44 | 2,30 | 2,48 | 2,28 |
+| eğitim harcaması TL/yıl | 94.330 | 95.411 | 105.011 | 36.452 | 36.893 |
+| hazine 500. ay M TL ort. / en düşük | 4,47 / 4,03 | 4,51 / 4,04 | 4,90 / 4,31 | 6,99 / 5,24 | 7,86 / 5,61 |
+| lise okulu açılışı (adım/oyun) | 0 | 0 | 0 | 5,26 | 5,66 |
+
+Eşli işsizlik (− c1): `skF` −4,0 bps (17 oyunda arttı, en kötü +6,2), `skedF` −84,8 bps (0
+oyunda arttı). **Okuma:** hane geliri aynı kalıyor (hanenin nitelikli maaşı zaten tam idi);
+fark fiyata geçiyor: tesis satışı +0,8 M TL/yıl (maliyet-artı fiyat yüksek maaşı taşıyor),
+yani dışarıdan gelen para artık hanenin kendi alımından. Zarar ayları azaldı (402 → 165;
+sebebi ölçülmedi). Genel işsizlik eski maaşa göre
++8–24 bps, kontrolün altında. Açıkça kötüleşme yok: tam maaş tutuldu.
+
+#### Ülkede açıldı
+
+Koşullar (`skedF`, karışım + eğitim talebi, tam maaş): bütün güvence testleri dokunulmadan
+geçti (ülke izi dışında hepsi; Doğu kuyusu dahil); kapanış 0 ≤ 0,5; sepet <%95 0 ≤ 0;
+gıda min 13.601 ≥ 9.500; işsizlik 744 ≤ 829 bps. `country.json`'a §6.12'deki karışım tablosu
+(`facilities[].skills`) ve `state.education_demand { need_months 12, step_bps 500, max_bps
+2000, cost_wage_bps 1500 }` yazıldı (kalite kuralı `education` anahtarı yerinde; talep kuralı
+varken harcamaz). Ülke izi yeniden kaydedildi; iz 100/100, ülke izi 20/20.
+

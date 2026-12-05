@@ -23,6 +23,27 @@ fn the_mix_splits_the_jobs() {
     );
 }
 
+/// Bir işin maaşı karışımla: nitelikli işler toplumun maaşı (en az tesisinki),
+/// yukarı yuvarlanır; işlerin gerçek maaşı `jobs × bu`'yu aşmaz. Karışımsız
+/// türde tesisin maaşı.
+#[test]
+fn a_job_costs_the_mix_of_wages() {
+    let steel = skills(2_500, 500);
+    let society = [13_000, 18_000];
+    // 9.500 × 0,70 + 13.000 × 0,25 + 18.000 × 0,05 = 10.800
+    assert_eq!(steel.labor_wage(9_500, society).unwrap(), 10_800);
+    // Tesisin maaşı nitelikli maaşı aşınca nitelikli iş de en az onunla sayılır.
+    assert_eq!(steel.labor_wage(20_000, society).unwrap(), 20_000);
+    assert_eq!(skills(0, 0).labor_wage(9_500, society).unwrap(), 9_500);
+    assert_eq!(skills(1, 0).labor_wage(9_500, society).unwrap(), 9_501);
+    for jobs in [1, 7, 33, 100] {
+        let [t, p] = steel.posts(jobs).unwrap();
+        let general = steel.general(jobs).unwrap();
+        let paid = general * 9_500 + Skills::skilled_pay([t, p], society).unwrap();
+        assert!(paid <= jobs * steel.labor_wage(9_500, society).unwrap());
+    }
+}
+
 /// Paylar toplamı en çok %50.
 #[test]
 fn the_mix_is_bounded() {
@@ -78,7 +99,8 @@ fn country_with_skills() -> crate::CompanyRules {
 
 /// Tesisin işleri karışımla bölünür: nitelikli payı toplumun teknik ve uzmanlık
 /// işlerine, senaryonun sabit işlerinin üstüne yazılır; dolu nitelikli iş işi
-/// aşmaz; tesisin maaşı bütün çalışanlarınadır (defterler koşuda denetlenir).
+/// aşmaz; tesis genel işçisine kendi maaşını, nitelikli işçisine toplumun o
+/// işteki maaşını öder (defterler koşuda denetlenir).
 #[test]
 fn plants_post_skilled_jobs_on_top_of_the_scenario() {
     let rules = country_with_skills();
@@ -104,7 +126,12 @@ fn plants_post_skilled_jobs_on_top_of_the_scenario() {
             for f in plants {
                 let c = &f.company;
                 assert!(c.skilled[0] <= c.skilled_posts[0] && c.skilled[1] <= c.skilled_posts[1]);
-                assert_eq!(c.wages, (c.staff + c.skilled[0] + c.skilled[1]) * c.wage);
+                let society = SKILLED.map(|job| input.regions[i].economy.wages[job as usize] * 100);
+                if c.skilled != [0, 0] {
+                    assert_eq!(c.skilled_wages, society);
+                }
+                let skilled = c.skilled[0] * c.skilled_wages[0] + c.skilled[1] * c.skilled_wages[1];
+                assert_eq!(c.wages, c.staff * c.wage + skilled);
                 filled += c.skilled[0] + c.skilled[1];
             }
         }

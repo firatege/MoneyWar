@@ -10,8 +10,10 @@
 //!   işlerindedir).
 //! - Dolmayan nitelikli iş üretmez (orantılı kesinti): tesisin çalışanı, genel
 //!   işçileri + dolu nitelikli işleridir; boş nitelikli işi genel işçi tutamaz.
-//! - Tesis nitelikli işçiye de kendi maaşını öder; toplumun ödediği nitelikli
-//!   maaşın kalanı, senaryonun diğer nitelikli işleri gibi dışarıdandır.
+//! - Tesis nitelikli işçiye toplumun o işteki maaşını öder (Victoria 3: bina
+//!   her işçisinin maaşını kendisi öder); hanelerin aldığı nitelikli maaşın
+//!   tesislere düşen kısmı tesislerin kasasındandır, dışarıdan para gelmez.
+//!   Kadro, kasa sınırı ve birim maliyet karışımın maaşıyla (`labor_wage`).
 //!
 //! Karışımı yazılmayan tür bütünüyle genel iştir: oyun anahtarsız oyunla aynıdır.
 
@@ -20,7 +22,7 @@ use serde::Deserialize;
 
 use crate::{
     CompanyError, CompanyReport,
-    math::{BPS, add, ratio, share},
+    math::{BPS, add, mul, ratio, share},
 };
 
 /// Nitelikli iş türleri, sırasıyla: teknik (lise), uzmanlık (yükseköğretim).
@@ -65,6 +67,36 @@ impl Skills {
     pub(crate) fn general(self, jobs: u64) -> Result<u64, CompanyError> {
         let [t, p] = self.posts(jobs)?;
         Ok(jobs - t - p)
+    }
+
+    /// Bir işin maaşı: genel işler `wage`, nitelikli işler toplumun o işteki
+    /// maaşı (en az `wage`), payların ağırlığıyla, yukarı yuvarlanır. İşlerin
+    /// maaşı hiçbir zaman `jobs × bu`'yu aşmaz (nitelikli işler aşağı
+    /// yuvarlanır). Karışımsız türde `wage`.
+    pub(crate) fn labor_wage(
+        self,
+        wage: u64,
+        skilled_wages: [u64; 2],
+    ) -> Result<u64, CompanyError> {
+        if self.0 == [0, 0] {
+            return Ok(wage);
+        }
+        let [t, p] = self.0.map(u64::from);
+        let general = mul(wage, u64::from(BPS) - t - p)?;
+        let technical = mul(skilled_wages[0].max(wage), t)?;
+        let professional = mul(skilled_wages[1].max(wage), p)?;
+        Ok(add(add(general, technical)?, professional)?.div_ceil(u64::from(BPS)))
+    }
+
+    /// Dolu nitelikli işlerin maaşı: toplumun o işteki maaşı.
+    pub(crate) fn skilled_pay(
+        filled: [u64; 2],
+        skilled_wages: [u64; 2],
+    ) -> Result<u64, CompanyError> {
+        add(
+            mul(filled[0], skilled_wages[0])?,
+            mul(filled[1], skilled_wages[1])?,
+        )
     }
 }
 

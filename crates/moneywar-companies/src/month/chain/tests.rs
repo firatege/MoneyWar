@@ -100,6 +100,8 @@ fn desk(spec: &Spec, types: &Types, at: usize) -> PlantDesk {
     let now = Conditions {
         wage: 100,
         other_wage: 100,
+        labor_wage: 100,
+        skilled_wages: [0, 0],
         input_cost: 1,
         outside_cost: 1,
         priced_outside_cost: 1,

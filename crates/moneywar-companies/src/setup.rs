@@ -118,6 +118,14 @@ pub(crate) struct Shared {
 pub(crate) struct Conditions {
     pub wage: u64,
     pub other_wage: u64,
+    /// Bir işin maaşı, tesisin iş karışımıyla (`skills`): genel işler tesisin
+    /// maaşı, nitelikli işler toplumun o işteki maaşı (tesisinkinden düşükse
+    /// tesisinki). Kadro, kasa sınırı ve birim maliyet bununla hesaplanır;
+    /// karışımsız türde `wage`'dir.
+    pub labor_wage: u64,
+    /// Toplumun bu ayki teknik ve uzmanlık maaşı: tesis nitelikli işçisine
+    /// bunu öder.
+    pub skilled_wages: [u64; 2],
     /// Bir birim malın fiyata giren bütün girdisi; girdi malları dahil
     /// (`Σ miktar_i × maliyet_i`, girdi başına yukarı yuvarlanır). Dış
     /// girdi burada tesisin kendi bedeliyledir (`priced_outside_cost`): firma
@@ -981,12 +989,17 @@ impl Setup {
                 let kind = types.get(plant.kind)?;
                 let inputs = &kind.inputs;
                 let harvest_bps = harvest(kind.yield_from, (input, calm))?;
-                if inputs.is_empty() {
-                    return raw_conditions(plant, (outside_cost, wage), harvest_bps);
-                }
-                plant_conditions(plant, (outside_cost, wage), harvest_bps, inputs)
+                let now = if inputs.is_empty() {
+                    raw_conditions(plant, (outside_cost, wage), harvest_bps)?
+                } else {
+                    plant_conditions(plant, (outside_cost, wage), harvest_bps, inputs)?
+                };
+                Ok(Conditions {
+                    skilled_wages: SKILLED.map(|job| economy.wages[job as usize]),
+                    ..now
+                })
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<_, CompanyError>>()?;
         Ok((shared, facilities))
     }
 }
@@ -1019,6 +1032,8 @@ fn raw_conditions(
     Ok(Conditions {
         wage,
         other_wage: wage,
+        labor_wage: wage,
+        skilled_wages: [0, 0],
         input_cost: priced_outside_cost,
         outside_cost: share(outside_cost, raw.input_bps)?,
         priced_outside_cost,
@@ -1055,6 +1070,8 @@ fn plant_conditions(
     Ok(Conditions {
         wage,
         other_wage: wage,
+        labor_wage: wage,
+        skilled_wages: [0, 0],
         input_cost,
         outside_cost: share(outside_cost, plant.input_bps)?,
         priced_outside_cost,

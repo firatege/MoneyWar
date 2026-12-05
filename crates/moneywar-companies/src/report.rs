@@ -23,6 +23,10 @@ pub struct CompanyReport {
     pub skilled_posts: [u64; 2],
     #[serde(skip_serializing_if = "is_none_pair")]
     pub skilled: [u64; 2],
+    /// Nitelikli işçiye ödenen, toplumun teknik ve uzmanlık maaşı (karışımsız
+    /// türde yok).
+    #[serde(skip_serializing_if = "is_none_pair")]
+    pub skilled_wages: [u64; 2],
     /// Üretim hedefi için gereken iş sayısı.
     pub needed_jobs: u64,
 

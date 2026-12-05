@@ -153,7 +153,7 @@ pub(crate) fn plan(
         cut: streaks.cut.filter(|_| !is_limited),
         ..streaks
     };
-    let affordable = company.cash.checked_div(now.wage).unwrap_or(u64::MAX);
+    let affordable = company.cash.checked_div(now.labor_wage).unwrap_or(u64::MAX);
     let (jobs, decision) = if affordable < wanted {
         (affordable, Decision::CashLimit)
     } else {
@@ -181,7 +181,7 @@ fn choose(
 ) -> Result<(u64, Decision), CompanyError> {
     let jobs = company.jobs;
     let step = step_size(jobs, rules.staff_step_bps)?.min(jobs.abs_diff(needed));
-    let is_short_of_cash = company.is_short_of_cash(now.wage, rules)?;
+    let is_short_of_cash = company.is_short_of_cash(now.labor_wage, rules)?;
     // İşi ve işçisi olmayan açık tesis (yeni açılan) işlerini oyun başındaki
     // gibi bir kerede açar; parası yetmezse (durmuş tesis) kasa sınırı keser.
     if jobs == 0 && company.staff == 0 && company.capacity > 0 {
@@ -222,7 +222,12 @@ fn choose(
         };
         return Ok((jobs, decision));
     }
-    let cost = unit_cost(now.wage, now.input_cost, company.expected_yield_bps, rules)?;
+    let cost = unit_cost(
+        now.labor_wage,
+        now.input_cost,
+        company.expected_yield_bps,
+        rules,
+    )?;
     let decision = if !now.has_materials {
         Decision::NoMaterials
     } else if cost >= company.price {
@@ -250,7 +255,12 @@ fn is_below_cost(
     if rules.market_price.is_none() {
         return Ok(false);
     }
-    let cost = unit_cost(now.wage, now.input_cost, company.expected_yield_bps, rules)?;
+    let cost = unit_cost(
+        now.labor_wage,
+        now.input_cost,
+        company.expected_yield_bps,
+        rules,
+    )?;
     Ok(company.price < cost)
 }
 
@@ -359,6 +369,8 @@ mod tests {
     const NOW: Conditions = Conditions {
         wage: 9_500,
         other_wage: 9_500,
+        labor_wage: 9_500,
+        skilled_wages: [0, 0],
         input_cost: 730,
         outside_cost: 328,
         priced_outside_cost: 328,

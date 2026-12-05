@@ -187,12 +187,12 @@ pub(crate) fn learn(
     let workers = company.staff.saturating_add(company.skilled);
     let fill = fill_rate(workers, company.jobs, rules)?;
     let demand = approach(company.expected_demand, demand, speed)?;
-    let made = unit_cost(now.wage, now.input_cost, yield_bps, rules)?;
+    let made = unit_cost(now.labor_wage, now.input_cost, yield_bps, rules)?;
     Ok(Outlook {
         fill_bps: approach(company.expected_fill_bps, fill, speed)?,
         demand,
         yield_bps,
-        unit_cost: add(made, core_cost(now.wage, demand, rules)?)?,
+        unit_cost: add(made, core_cost(now.labor_wage, demand, rules)?)?,
     })
 }
 
@@ -249,6 +249,8 @@ mod tests {
         let now = Conditions {
             wage: 9_500,
             other_wage: 9_500,
+            labor_wage: 9_500,
+            skilled_wages: [0, 0],
             input_cost: 730,
             outside_cost: 328,
             priced_outside_cost: 328,

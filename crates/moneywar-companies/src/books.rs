@@ -589,7 +589,10 @@ fn is_cash_balanced(old: &Company, new: &Company, r: &CompanyReport) -> bool {
         && (r.founding > 0 || r.founding_firm.is_none())
         && new.grant.is_none()
         && new.founding.is_none()
-        && u128::from(r.wages) == product(new.staff.saturating_add(new.skilled), r.wage)
+        && u128::from(r.wages)
+            == product(new.staff, r.wage)
+                + product(r.skilled[0], r.skilled_wages[0])
+                + product(r.skilled[1], r.skilled_wages[1])
         && r.closing_cash == new.cash
         && income == sum(&paid) + u128::from(new.cash)
 }

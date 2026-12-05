@@ -177,8 +177,10 @@ impl Office<'_> {
         rules: &TypeRules,
     ) -> Result<Desk, CompanyError> {
         let (company, pay_decision) = pay::review(old, &now, rules, self.month)?;
+        let wage = pay::company_wage(now.other_wage, company.premium_bps)?;
         let now = Conditions {
-            wage: pay::company_wage(now.other_wage, company.premium_bps)?,
+            wage,
+            labor_wage: rules.skills.labor_wage(wage, now.skilled_wages)?,
             ..now
         };
         let plan = plan::plan(&company, &now, rules)?;
@@ -440,9 +442,13 @@ impl Office<'_> {
         if !has_yield {
             return Ok(None);
         }
-        let made =
-            crate::company::unit_cost(now.wage, now.input_cost, company.expected_yield_bps, rules)?;
-        let core = crate::company::core_cost(now.wage, demand, rules)?;
+        let made = crate::company::unit_cost(
+            now.labor_wage,
+            now.input_cost,
+            company.expected_yield_bps,
+            rules,
+        )?;
+        let core = crate::company::core_cost(now.labor_wage, demand, rules)?;
         add(made, core).map(Some)
     }
 
@@ -709,7 +715,7 @@ fn sides(opening: &Opening, staff: &[u64], others: u64) -> Vec<Side> {
 }
 
 fn next_payroll(desk: &Desk) -> Result<u64, CompanyError> {
-    mul(desk.plan.jobs, desk.now.wage)
+    mul(desk.plan.jobs, desk.now.labor_wage)
 }
 
 /// Kâr payından önce kasada kalacak yedek ve hesaptaki aylık maaş. Girdisi
@@ -727,10 +733,10 @@ fn reserves(
     rules: &CompanyRules,
 ) -> Result<(u64, u64), CompanyError> {
     if plan.streaks.limited == 0 && plan.streaks.restarting == 0 {
-        let payroll = mul(plan.jobs, now.wage)?;
-        return Ok((Company::reserve(plan.jobs, now.wage, rules)?, payroll));
+        let payroll = mul(plan.jobs, now.labor_wage)?;
+        return Ok((Company::reserve(plan.jobs, now.labor_wage, rules)?, payroll));
     }
-    let payroll = mul(plan.needed, now.wage)?;
+    let payroll = mul(plan.needed, now.labor_wage)?;
     let month = add(payroll, mul(expected, now.input_cost)?)?;
     Ok((mul(month, u64::from(rules.reserve_months))?, payroll))
 }
@@ -882,9 +888,10 @@ fn work(
 ) -> Result<Shift, CompanyError> {
     let Desk { company, now, .. } = desk;
     let Sold { needed, sale, .. } = sold;
-    // Nitelikli işçiye de tesisin maaşı ödenir (`skills`).
+    // Nitelikli işçiye toplumun o işteki maaşı ödenir (`skills`).
     let workers = staffing.workers()?;
-    let wages = mul(workers, now.wage)?;
+    let skilled = Skills::skilled_pay(staffing.skilled, now.skilled_wages)?;
+    let wages = add(mul(staffing.staff, now.wage)?, skilled)?;
     // İş sayısı kasaya göre sınırlı olduğu için maaş her zaman ödenir.
     let cash = add(company.cash, sale.money)?
         .checked_sub(wages)
@@ -1170,11 +1177,15 @@ fn idle_cost(company: &Company, now: &Conditions, rules: &TypeRules) -> Result<u
     if rules.market_price.is_none() {
         return Ok(0);
     }
-    let made =
-        crate::company::unit_cost(now.wage, now.input_cost, company.expected_yield_bps, rules)?;
+    let made = crate::company::unit_cost(
+        now.labor_wage,
+        now.input_cost,
+        company.expected_yield_bps,
+        rules,
+    )?;
     add(
         made,
-        crate::company::core_cost(now.wage, company.expected_demand, rules)?,
+        crate::company::core_cost(now.labor_wage, company.expected_demand, rules)?,
     )
 }
 
@@ -1233,6 +1244,11 @@ fn describe(desk: &Desk, shift: &Shift, (values, skills): (Values, Skills)) -> C
         staff: shift.staffing.staff,
         skilled_posts: skills.posts(plan.jobs).unwrap_or_default(),
         skilled: shift.staffing.skilled,
+        skilled_wages: if skills == Skills::default() {
+            [0, 0]
+        } else {
+            now.skilled_wages
+        },
         needed_jobs: plan.needed,
         moved: shift.staffing.moved,
         needed: shift.needed,
@@ -1635,6 +1651,8 @@ mod tests {
         let now = Conditions {
             wage: 9_500,
             other_wage: 9_500,
+            labor_wage: 9_500,
+            skilled_wages: [0, 0],
             input_cost: 730,
             outside_cost: 328,
             priced_outside_cost: 328,

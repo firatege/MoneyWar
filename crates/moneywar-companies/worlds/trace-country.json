@@ -1,96 +1,96 @@
 {
   "games": [
     {
-      "firm_less": "fbaa89a8f907aa7a",
-      "firms": "32a57ee7cbed057e",
+      "firm_less": "6b8354bd4a83b119",
+      "firms": "3904417dee429f07",
       "name": "aging"
     },
     {
-      "firm_less": "94e78a3e0579ffa7",
-      "firms": "aa5fdceae8fb50ef",
+      "firm_less": "6e58711dff4e3f66",
+      "firms": "358999bbdb7827ee",
       "name": "away"
     },
     {
-      "firm_less": "8b17421fac3590b5",
-      "firms": "44ce62145ccb9acb",
+      "firm_less": "32adeaa2f3b114ac",
+      "firms": "b38806eb909c7e50",
       "name": "baseline"
     },
     {
-      "firm_less": "a6b51c65cfcc51ac",
-      "firms": "3b5c9074f4324297",
+      "firm_less": "94edddeea8981bc4",
+      "firms": "b72ab9288d937a56",
       "name": "craft"
     },
     {
-      "firm_less": "38421f9d29747380",
-      "firms": "2d37fc310fe1ea9d",
+      "firm_less": "0af857d2bb94975c",
+      "firms": "0b54c087a0c8f7c0",
       "name": "crisis"
     },
     {
-      "firm_less": "1810cd8cbcdaad2d",
-      "firms": "0a3390b800dc0ead",
+      "firm_less": "5e64112d3e745aa7",
+      "firms": "4a22b45ff58a7e09",
       "name": "growing"
     },
     {
-      "firm_less": "f8c9613687c84172",
-      "firms": "e02d37e11d698e71",
+      "firm_less": "7e5d2c7ca7ff11e0",
+      "firms": "25cd32200dd06574",
       "name": "migration"
     },
     {
-      "firm_less": "bd3cd2af2e2740dd",
-      "firms": "268282dfd95b2e21",
+      "firm_less": "18a11c0d5d7638fb",
+      "firms": "ac4560ff563d1152",
       "name": "mixed"
     },
     {
-      "firm_less": "3a6d1deb667178a4",
-      "firms": "8f07a49223e3bff1",
+      "firm_less": "ee8c4b7704d8f276",
+      "firms": "5e0efa82c1903d85",
       "name": "price_crisis"
     },
     {
-      "firm_less": "f3bdc3f3bf9e1772",
-      "firms": "c5448fe37e29901d",
+      "firm_less": "d5bb813f8cd6e9c5",
+      "firms": "5d2e65e23f77d49b",
       "name": "together"
     }
   ],
   "months": 500,
   "quick": [
     {
-      "firms": "ea41de8b6f6073ed",
+      "firms": "3abf41406f317eb0",
       "name": "aging"
     },
     {
-      "firms": "7b90d416df93900a",
+      "firms": "e76591f1fd5df51f",
       "name": "away"
     },
     {
-      "firms": "49925245dd84d023",
+      "firms": "2c37fa8f610edddf",
       "name": "baseline"
     },
     {
-      "firms": "1d53f1fbd76db260",
+      "firms": "df622a23174cabc6",
       "name": "craft"
     },
     {
-      "firms": "82ced972ff0bdaa6",
+      "firms": "e2fbdc9def100caa",
       "name": "crisis"
     },
     {
-      "firms": "9db2fceaa71fcc68",
+      "firms": "7ad380be795ea4e8",
       "name": "growing"
     },
     {
-      "firms": "5f65624898c74180",
+      "firms": "5cb0baffa667a902",
       "name": "migration"
     },
     {
-      "firms": "2cf2ac11468c2df7",
+      "firms": "2ac280569637c81b",
       "name": "mixed"
     },
     {
-      "firms": "fbf66276df0e4690",
+      "firms": "a16326dab8ce2808",
       "name": "price_crisis"
     },
     {
-      "firms": "bcd1b6f4c3c39ad6",
+      "firms": "d1a48be4a786702d",
       "name": "together"
     }
   ],
