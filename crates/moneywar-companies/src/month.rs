@@ -246,7 +246,8 @@ impl Office<'_> {
         })
     }
 
-    /// Hanelerin bu maldan ek alımı (`extra`): temel alımdan artan stoktan.
+    /// Hanelerin bu maldan ek alımı (`extra`): temel alımdan ve temel sepetin
+    /// yedeğinden artan stoktan.
     fn extra_sale(
         &self,
         plant: &PlantDesk,
@@ -260,7 +261,7 @@ impl Office<'_> {
         extra.sale(
             (plant.kind.index(), budget),
             (sold.needed, company.price),
-            (company.stock, sold.sale.sold),
+            (company.stock, (sold.sale.demand, sold.sale.sold)),
         )
     }
 

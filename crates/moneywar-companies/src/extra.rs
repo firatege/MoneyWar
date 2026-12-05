@@ -4,7 +4,9 @@
 //! hanelere satılan mallara harcar. Bütçe mallara gelir esnekliklerine
 //! (`elasticity`) göre bölünür; her malda para fiyata bölünerek birime çevrilir
 //! ve temel ihtiyacın `max_extra_bps` katıyla sınırlanır. Stok kıtsa önce temel
-//! sepet alınır, ek tüketim artan stoktan. Geliri sepetin altındaki gruplar ek
+//! sepet alınır; ek tüketim yalnız temel alımdan ve temel sepetin yedeğinden
+//! (temel talebin `spare_stock_bps`'i, gelecek ayın temel alımına) artan
+//! stoktan. Tesisin üretim ve stok hedefi temel + ek talebe göredir. Geliri sepetin altındaki gruplar ek
 //! almaz; refah ve sepet karşılama oranları temel sepete göre kalır (toplum
 //! değişmez, girdisi de). Ek harcamanın parası, bugün harcanmadan ay sonunda yok
 //! olan hane gelirindendir; harcanmayan kısmı yine yok olur.
@@ -45,6 +47,8 @@ pub(crate) struct Extra {
     /// Tür sırasıyla esneklik (ek almayan türde 0) ve toplamı.
     weights: Vec<u32>,
     total: u64,
+    /// Temel sepet için tutulan yedek, temel talebe göre (`spare_stock_bps`).
+    spare_bps: u32,
 }
 
 /// Bir malın bu ayki ek alımı.
@@ -97,6 +101,7 @@ pub(crate) fn resolve(rules: &CompanyRules, types: &Types) -> Result<Option<Extr
         max_bps: demand.max_extra_bps,
         total: weights.iter().map(|w| u64::from(*w)).sum(),
         weights,
+        spare_bps: rules.spare_stock_bps,
     }))
 }
 
@@ -115,32 +120,54 @@ impl Extra {
     }
 
     /// `kind` malının ek alımı: bütçenin malın esneklik payı fiyata bölünür,
-    /// temel ihtiyacın `max_extra_bps` katını aşmaz; temel alımdan artan
-    /// stoktan satılır (`(stock, basic)`).
+    /// temel ihtiyacın `max_extra_bps` katını aşmaz; temel alımdan ve temel
+    /// sepetin yedeğinden artan stoktan satılır (`(stock, (temel talep, temel
+    /// alım))`).
     pub(crate) fn sale(
         &self,
         (kind, budget): (usize, u64),
         (needed, price): (u64, u64),
-        (stock, basic): (u64, u64),
+        (stock, basic): (u64, (u64, u64)),
     ) -> Result<ExtraSale, CompanyError> {
-        let weight = u64::from(self.weights.get(kind).copied().unwrap_or(0));
-        if weight == 0 || price == 0 {
+        let demand = self.wanted((kind, budget), (needed, price))?;
+        if demand == 0 {
             return Ok(ExtraSale::default());
         }
-        let money = ratio(budget, weight, self.total)?;
-        let demand = (money / price).min(share(needed, self.max_bps)?);
-        let sold = demand.min(stock.saturating_sub(basic));
+        let free = (stock.saturating_sub(basic.1)).saturating_sub(self.reserve(basic.0)?);
+        let sold = demand.min(free);
         Ok(ExtraSale {
             demand,
             sold,
             paid: mul(sold, price)?,
         })
     }
+
+    /// `kind` malının ek isteği: bütçenin malın esneklik payı fiyata bölünür,
+    /// temel ihtiyacın `max_extra_bps` katını aşmaz. Esnekliksiz ya da fiyatsız
+    /// malda sıfır.
+    pub(crate) fn wanted(
+        &self,
+        (kind, budget): (usize, u64),
+        (needed, price): (u64, u64),
+    ) -> Result<u64, CompanyError> {
+        let weight = u64::from(self.weights.get(kind).copied().unwrap_or(0));
+        if weight == 0 || price == 0 {
+            return Ok(0);
+        }
+        let money = ratio(budget, weight, self.total)?;
+        Ok((money / price).min(share(needed, self.max_bps)?))
+    }
+
+    /// Temel sepet için ayrılan yedek: temel talebin `spare_stock_bps`'i.
+    fn reserve(&self, basic_demand: u64) -> Result<u64, CompanyError> {
+        share(basic_demand, self.spare_bps)
+    }
 }
 
 /// Defter denetimi: bütçe sepeti aşan gelirin payıdır; her malın ek alımı kendi
-/// bütçe payını ve tavanını aşmaz, temel alımdan artan stoktan satılır ve
-/// fiyatla ödenir; toplam ödenen bütçeyi aşmaz. Kural yoksa hepsi sıfırdır.
+/// bütçe payını ve tavanını aşmaz, temel alımdan ve temel sepetin yedeğinden
+/// artan stoktan satılır ve fiyatla ödenir; toplam ödenen bütçeyi aşmaz. Kural
+/// yoksa hepsi sıfırdır.
 pub(crate) fn is_right(
     extra: Option<&Extra>,
     region: &RegionReport,
@@ -168,7 +195,8 @@ pub(crate) fn is_right(
                 .get(kind.index())
                 .map_or(0, |w| u128::from(*w));
             let (demand, price) = (u128::from(m.extra_demand), u128::from(m.price));
-            let left = m.available.saturating_sub(m.sold);
+            let reserve = extra.reserve(m.demand).unwrap_or(u64::MAX);
+            let left = (m.available.saturating_sub(m.sold)).saturating_sub(reserve);
             m.good == *kind
                 && u128::from(m.extra_paid) == u128::from(m.extra_sold) * price
                 && m.extra_sold == m.extra_demand.min(left)

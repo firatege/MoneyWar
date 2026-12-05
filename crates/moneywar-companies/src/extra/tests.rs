@@ -22,6 +22,7 @@ fn extra(spend: u32, max: u32, weights: Vec<u32>) -> Extra {
         max_bps: max,
         total: weights.iter().map(|w| u64::from(*w)).sum(),
         weights,
+        spare_bps: 0,
     }
 }
 
@@ -45,7 +46,7 @@ fn only_income_above_the_basket_is_spent() {
 fn extra_demand_is_money_over_price_within_the_cap() {
     let e = extra(BPS, 5_000, vec![1_000, 3_000, 0]);
     let at = |kind, price, needed, stock, basic| {
-        e.sale((kind, 40_000), (needed, price), (stock, basic))
+        e.sale((kind, 40_000), (needed, price), (stock, (basic, basic)))
             .unwrap()
     };
     // Malın payı 40.000 × 3/4 = 30.000; fiyat 100 → 300 birim.
@@ -73,6 +74,28 @@ fn extra_demand_is_money_over_price_within_the_cap() {
     // Esnekliği olmayan mal ve fiyatsız mal ek almaz.
     assert_eq!(at(2, 100, 1_000, 2_000, 0), ExtraSale::default());
     assert_eq!(at(0, 0, 1_000, 2_000, 0), ExtraSale::default());
+}
+
+/// Ek alım temel sepetin yedeğine dokunmaz: temel talebin `spare_stock_bps`'i
+/// gelecek ayın temel alımına kalır; ek tüketim yalnız onun üstündeki stoktan.
+#[test]
+fn extra_sales_leave_the_basic_reserve() {
+    let e = Extra {
+        spare_bps: 5_000,
+        ..extra(BPS, BPS, vec![1])
+    };
+    let at = |stock, demand, sold| {
+        e.sale((0, 1_000_000), (1_000, 100), (stock, (demand, sold)))
+            .unwrap()
+    };
+    // Temel talep 800, hepsi alındı; yedek 400; stok 1.500 → ek en çok 300.
+    assert_eq!(at(1_500, 800, 800).sold, 300);
+    assert_eq!(at(1_500, 800, 800).paid, 30_000);
+    // Stok yalnız temel + yedek kadar: ek alım yok, istek yine yazılır.
+    assert_eq!(at(1_200, 800, 800).sold, 0);
+    assert_eq!(at(1_200, 800, 800).demand, 1_000);
+    // Temel alım kıt: ek alım yok.
+    assert_eq!(at(700, 800, 700).sold, 0);
 }
 
 /// Esneklik yalnız hanelere satılan malda olur; paylar sınırlıdır.
@@ -127,21 +150,22 @@ fn households_with_spare_income_buy_more() {
         sim.step(&sim.start()).unwrap(),
         plain.step(&plain.start()).unwrap(),
     );
-    let mut bought = 0;
+    // Temel pazar anahtarsızla aynı ihtiyaç ve talep, eksiksiz alım.
     for (a, b) in with.regions.iter().zip(&without.regions) {
         let (m, n) = (&a.markets[0], &b.markets[0]);
-        assert_eq!(
-            (m.needed, m.demand, m.sold, m.paid),
-            (n.needed, n.demand, n.sold, n.paid)
-        );
+        assert_eq!((m.needed, m.demand, m.sold), (n.needed, n.demand, n.sold));
+        assert!(m.extra_demand > 0);
         assert!(m.extra_paid <= a.extra_budget);
-        bought += m.extra_sold;
     }
+    // Tesisin satışı temel + ektir.
+    let history = sim.run(36).unwrap();
+    let last = history.reports().last().unwrap();
+    let bought: u64 = last.regions.iter().map(|r| r.markets[0].extra_sold).sum();
     assert!(bought > 0);
-    let food_plant = |r: &crate::MonthReport, i: usize| r.facilities[i][0].company.sold;
-    let extra = |i: usize| with.regions[i].markets[0].extra_sold;
-    let basic = |i: usize| without.regions[i].markets[0].sold;
-    assert!((0..7).all(|i| food_plant(&with, i) == basic(i) + extra(i)));
+    assert!((0..7).all(|i| {
+        let m = &last.regions[i].markets[0];
+        last.facilities[i][0].company.sold == m.sold + m.extra_sold
+    }));
     assert!(sim.run(60).is_ok());
 }
 
@@ -164,4 +188,56 @@ fn the_books_catch_a_forged_extra_sale() {
     assert!(!forge(&|r| r.extra_budget += 1));
     assert!(!forge(&|r| r.markets[0].extra_paid += 1));
     assert!(!forge(&|r| r.markets[0].extra_demand += 1));
+}
+
+/// Kural varsa tesisler ilk aydan ek talebe göre kurulur (ülke; başlangıç payı
+/// olan sepet mallarında): talep beklentisi temel + ek, stok onun yedeğiyle; ek
+/// tüketimin işleri senaryonun genel işlerinin üstüne biner (tesis dışındaki
+/// genel işler anahtarsızdakinden az olmaz, toplam iş artar). İlk ay temel
+/// sepet eksiksiz alınır.
+#[test]
+fn plants_start_sized_for_the_extra_demand() {
+    let [country, _] = crate::trace::country_rule_sets().unwrap();
+    let keyed = CompanyRules {
+        household_demand: Some(demand(2_500, BPS, &[("furniture", 15_000)])),
+        ..country.clone()
+    };
+    let plain = CompanyRules {
+        household_demand: None,
+        ..country
+    };
+    let game = &crate::trace::country_games().unwrap()[0];
+    let run = |rules: &CompanyRules| {
+        let sim = crate::Simulation::new(&game.scenario, rules).unwrap();
+        let start = sim.start();
+        let (_, report) = sim.step(&start).unwrap();
+        (start, report)
+    };
+    let ((start, with), (plain_start, without)) = (run(&keyed), run(&plain));
+    let furniture = (with.regions[0].markets.iter())
+        .position(|m| m.extra_demand > 0)
+        .unwrap();
+    for region in moneywar_society::Region::ALL {
+        let i = region.index();
+        let kind = with.regions[i].markets[furniture].good;
+        let (keyed, plain) = (
+            &start.facility(region, kind).unwrap().company,
+            &plain_start.facility(region, kind).unwrap().company,
+        );
+        if plain.capacity == 0 {
+            continue;
+        }
+        assert!(keyed.expected_demand > plain.expected_demand);
+        assert!(keyed.stock > plain.stock);
+        let (now, then) = (&with.regions[i], &without.regions[i]);
+        // Temel işlerin payı aşağı yuvarlanır: diğer işler azalmaz.
+        assert!(now.other_posts >= then.other_posts);
+        let jobs = |rep: &crate::MonthReport| -> u64 {
+            rep.facilities[i].iter().map(|f| f.company.jobs).sum()
+        };
+        assert!(now.other_posts + jobs(&with) > then.other_posts + jobs(&without));
+        let market = &now.markets[furniture];
+        assert!(market.extra_sold > 0);
+        assert_eq!(market.sold, market.demand);
+    }
 }

@@ -145,13 +145,21 @@ pub(crate) struct Conditions {
 /// bedeli bu bölgede paydan kurulur (`calibrate`); dönen kurallar bunu taşır.
 /// `refs`, girdilerin ülke dayanağıdır (`country_prices`, tür numarasıyla):
 /// kalibrasyon girdiyi yerel fiyatla ve dayanakla ölçer, küçüğünü alır.
+/// `exports` dışarıya satılan başlangıç talebidir: `(bütün, temel)`; ikincisi
+/// ek hane talebi (`extra`) sayılmadan (kural yoksa ikisi aynı).
+///
+/// Tesisler temel + ek talebe göre kurulur; senaryonun genel işleri temel
+/// tüketimin işleridir. Bu yüzden tesislerin dışındaki genel işler, tesis
+/// işlerinin temel talebe düşen kısmı (`basic_jobs`) düşülerek bulunur: ek
+/// tüketimin işleri senaryonun genel işlerinin üstüne biner (kural yoksa
+/// bütün işler).
 pub(crate) fn start_local(
     scenario: &Scenario,
     state: &State,
     region: Region,
     first: &StepReport,
     (rules, types): (&Rulebook, &Types),
-    (refs, exports): (&[Option<u64>], &[u64]),
+    (refs, (exports, basic)): (&[Option<u64>], StartExports<'_>),
 ) -> Result<(Setup, Local, Rulebook), CompanyError> {
     let error = |reason| CompanyError::InvalidStart {
         region: region.name(),
@@ -170,8 +178,11 @@ pub(crate) fn start_local(
             .into_iter()
             .unzip();
     let jobs: Vec<u64> = opened.iter().map(|o| o.plant.company.jobs).collect();
-    let other_posts = (jobs.iter())
-        .try_fold(0, |sum, jobs| add(sum, *jobs))
+    let plain = Ground {
+        demands: start_demands(types, first, (region, None), basic)?,
+        ..ground.clone()
+    };
+    let other_posts = basic_jobs(&jobs, (&plain.demands, &ground.demands))
         .map(|jobs| general_posts.checked_sub(jobs))?
         .ok_or_else(|| error("şirketlerin işleri genel işlerden fazla"))?;
     // Hanelerin aldığı malların kişi başı bedeli (fiyat × kişi başı ihtiyaç),
@@ -215,7 +226,33 @@ pub(crate) fn start_local(
     Ok((setup, local, book))
 }
 
+/// Dışarıya satılan başlangıç talebi: `(bütün, ek hane talebi sayılmadan)`.
+pub(crate) type StartExports<'a> = (&'a [u64], &'a [u64]);
+
+/// Tesis işlerinin temel talebe düşen kısmı: her türde işler × temel talep ÷
+/// bütün talep (talebi olmayan türde bütün işler). Ek talep yoksa iki talep
+/// aynıdır, toplam bütün işlerdir.
+fn basic_jobs(jobs: &[u64], (basic, all): (&[u64], &[u64])) -> Result<u64, CompanyError> {
+    (jobs.iter().zip(basic.iter().zip(all))).try_fold(0, |sum, (jobs, (basic, all))| {
+        let part = if *all == 0 || basic >= all {
+            *jobs
+        } else {
+            ratio(*jobs, *basic, *all)?
+        };
+        add(sum, part)
+    })
+}
+
+/// Kural varsa başlangıç boyutlamasının ek talebi.
+pub(crate) fn start_extra_of<'a>(
+    scenario: &'a Scenario,
+    rules: &'a Rulebook,
+) -> Option<StartExtra<'a>> {
+    (rules.extra.as_ref()).map(|extra| StartExtra { extra, scenario })
+}
+
 /// Bir bölgenin, türlerin kurulmasına yeten başlangıç değerleri.
+#[derive(Clone)]
 struct Ground {
     region: Region,
     wage: u64,
@@ -246,7 +283,12 @@ impl Ground {
             fill: fill_rate(workers, general_posts, &rules.common)?,
             essentials: economy.essentials_cost,
             basket: economy.basket,
-            demands: start_demands(types, first, region, exports)?,
+            demands: start_demands(
+                types,
+                first,
+                (region, start_extra_of(scenario, rules)),
+                exports,
+            )?,
         })
     }
 }
@@ -544,11 +586,13 @@ struct Opened {
 /// kişiler × kalan paranın yetme oranı (hane alıcısı olmayan malda sıfır);
 /// diğer mallarda, malı kullanan türlerin talebi × girdi miktarı, artı bu
 /// bölgenin türün olmadığı bölgelere sattığı (`exports`, `export_demands`).
+/// Gelirle esneyen hane talebi (`extra`) varsa hanelere satılan malın talebine
+/// ilk ayın ek talebi eklenir (`StartExtra`); tesisler ve zincir onunla kurulur.
 /// Katmanlar sırasıyla hesaplanır: kullanıcının katmanı daha küçüktür.
 pub(crate) fn start_demands(
     types: &Types,
     first: &StepReport,
-    region: Region,
+    (region, extra): (Region, Option<StartExtra<'_>>),
     exports: &[u64],
 ) -> Result<Vec<u64>, CompanyError> {
     let i = region.index();
@@ -559,11 +603,13 @@ pub(crate) fn start_demands(
         let demand = match t.households() {
             Households::Need(feed) => {
                 let needed = needs[feed.need() as usize].needed;
-                market::demand(needed, first.income[i].essentials_bps)?
+                let basic = market::demand(needed, first.income[i].essentials_bps)?;
+                add(basic, start_extra(extra, t, (first, region), needed)?)?
             }
             Households::Basket => {
                 let people = needs[Feed::Food.need() as usize].needed;
-                market::demand(people, first.income[i].remaining_bps)?
+                let basic = market::demand(people, first.income[i].remaining_bps)?;
+                add(basic, start_extra(extra, t, (first, region), people)?)?
             }
             // Bölgede olmayan kullanıcının talebi üretici bölgelere dışa satım
             // olarak yazılır; girdisi burada ikinci kez sayılmaz.
@@ -578,6 +624,44 @@ pub(crate) fn start_demands(
         demands[kind.index()] = add(demand, sent)?;
     }
     Ok(demands)
+}
+
+/// Başlangıç boyutlamasının gördüğü ek hane talebi (`extra`): kural ve
+/// senaryo (kuruş). Oyunda ek talep ilk aydan gelir; tesisler yalnız temel
+/// talebe göre kurulsa ilk yıllar zincir boyunca girdi kıtlığıyla geçer.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct StartExtra<'a> {
+    pub extra: &'a crate::extra::Extra,
+    pub scenario: &'a Scenario,
+}
+
+/// Hanelere satılan `t` malının ilk ayki ek talebi: bölgenin ilk ay ek bütçesi
+/// (senaryonun sepetiyle), malın başlangıç payından çıkan birim fiyatı
+/// (`StartShare`; payı olmayan malda ek talep sayılmaz). Kural yoksa sıfır.
+fn start_extra(
+    extra: Option<StartExtra<'_>>,
+    t: &FacilityType,
+    (first, region): (&StepReport, Region),
+    needed: u64,
+) -> Result<u64, CompanyError> {
+    let Some(StartExtra { extra, scenario }) = extra else {
+        return Ok(0);
+    };
+    let place = scenario.region(region);
+    let (essentials, basket) = (place.economy.essentials_cost, place.economy.basket);
+    let price = match (t.start_share(), t.households()) {
+        (Some(StartShare::Essentials(bps)), Households::Need(feed)) => {
+            let per_person = feed.per_person_bps(place.living.cold_bps);
+            share(essentials, bps)?
+                .checked_mul(u64::from(BPS))
+                .and_then(|v| v.checked_div(per_person))
+                .unwrap_or(0)
+        }
+        (Some(StartShare::Basket(bps)), _) => share(basket.saturating_sub(essentials), bps)?,
+        _ => 0,
+    };
+    let budget = extra.budget(&first.income[region.index()].groups, basket)?;
+    extra.wanted((t.kind.index(), budget), (needed, price))
 }
 
 /// Başlangıç fiyatları (bölge sırasıyla, tür numarasıyla; `start_prices`) ve
@@ -598,13 +682,14 @@ pub(crate) type Landing<'a> = (&'a [Vec<Option<u64>>], &'a [Freights]);
 /// Paylar aşağı yuvarlanır; en çok bölge sayısından az birim kimseye yazılmaz.
 pub(crate) fn export_demands(
     types: &Types,
-    first: &StepReport,
+    (first, extra): (&StepReport, Option<StartExtra<'_>>),
     landing: Option<Landing<'_>>,
 ) -> Result<[Vec<u64>; Region::COUNT], CompanyError> {
     let mut exports: [Vec<u64>; Region::COUNT] = std::array::from_fn(|_| vec![0; types.len()]);
     for layer in types.work_order()? {
-        let demands =
-            try_regions(|region| start_demands(types, first, region, &exports[region.index()]))?;
+        let demands = try_regions(|region| {
+            start_demands(types, first, (region, extra), &exports[region.index()])
+        })?;
         for kind in layer {
             let t = types.get(kind)?;
             let Some(land) = t.land_bps else {
@@ -1050,10 +1135,10 @@ mod tests {
         let i = Region::Ege.index();
         let needed = first.wellbeing[i].needs[Need::Food as usize].needed;
         let bread = market::demand(needed, first.income[i].essentials_bps).unwrap();
-        let demands = start_demands(&bakery_chain(true), &first, Region::Ege, &[]).unwrap();
+        let demands = start_demands(&bakery_chain(true), &first, (Region::Ege, None), &[]).unwrap();
         let salt = bread.div_ceil(2) + bread.div_ceil(5);
         assert_eq!(demands, [bread, bread, salt, 2 * bread]);
-        let none = start_demands(&bakery_chain(false), &first, Region::Ege, &[]).unwrap();
+        let none = start_demands(&bakery_chain(false), &first, (Region::Ege, None), &[]).unwrap();
         assert_eq!(none, [0; 4]);
     }
 
@@ -1074,7 +1159,7 @@ mod tests {
                 Region::Ege,
                 &first,
                 (&book, &types),
-                (&[], &[]),
+                (&[], (&[], &[])),
             )
             .unwrap();
             (setup, local)
@@ -1134,7 +1219,7 @@ mod tests {
             region,
             &first,
             (&book, types),
-            (refs, &[]),
+            (refs, (&[], &[])),
         )
     }
 
@@ -1233,8 +1318,8 @@ mod tests {
     fn an_absent_region_s_demand_is_served_by_the_producing_regions() {
         let (_, _, first) = baseline();
         let types = saltless(Region::Ege);
-        let salt = start_demands(&types, &first, Region::Ege, &[]).unwrap()[2];
-        let exports = export_demands(&types, &first, None).unwrap();
+        let salt = start_demands(&types, &first, (Region::Ege, None), &[]).unwrap()[2];
+        let exports = export_demands(&types, (&first, None), None).unwrap();
         assert_eq!(exports[Region::Ege.index()], [0, 0, 0, 0]);
         for region in Region::ALL.into_iter().filter(|r| *r != Region::Ege) {
             assert_eq!(
@@ -1244,14 +1329,14 @@ mod tests {
                 region.name()
             );
         }
-        let all = export_demands(&bakery_chain(true), &first, None).unwrap();
+        let all = export_demands(&bakery_chain(true), (&first, None), None).unwrap();
         assert!(all.iter().flatten().all(|e| *e == 0));
         // Verim oranı: Marmara'nın verimi iki kat.
         let mut list: Vec<FacilityType> = types.all().cloned().collect();
         let mut land = [10_000; Region::COUNT];
         (land[Region::Ege.index()], land[Region::Marmara.index()]) = (0, 20_000);
         list[2].land_bps = Some(land);
-        let rich = export_demands(&Types::from_list(list).unwrap(), &first, None).unwrap();
+        let rich = export_demands(&Types::from_list(list).unwrap(), (&first, None), None).unwrap();
         assert_eq!(rich[Region::Marmara.index()][2], salt * 2 / 7);
         assert_eq!(rich[Region::Akdeniz.index()][2], salt / 7);
         // Ek talep bölgenin kendi talebine eklenir ve girdilerine iner.
@@ -1260,11 +1345,11 @@ mod tests {
         land[Region::Ege.index()] = 0;
         chain[1].land_bps = Some(land);
         let millless = Types::from_list(chain).unwrap();
-        let flour = start_demands(&millless, &first, Region::Ege, &[]).unwrap()[1];
-        let exports = export_demands(&millless, &first, None).unwrap();
+        let flour = start_demands(&millless, &first, (Region::Ege, None), &[]).unwrap()[1];
+        let exports = export_demands(&millless, (&first, None), None).unwrap();
         let at = Region::Marmara.index();
-        let own = start_demands(&millless, &first, Region::Marmara, &[]).unwrap();
-        let more = start_demands(&millless, &first, Region::Marmara, &exports[at]).unwrap();
+        let own = start_demands(&millless, &first, (Region::Marmara, None), &[]).unwrap();
+        let more = start_demands(&millless, &first, (Region::Marmara, None), &exports[at]).unwrap();
         assert_eq!(more[1], own[1] + flour / 6);
         assert_eq!(more[3], own[3] + 2 * (flour / 6), "un tahıl ister");
     }
@@ -1277,7 +1362,7 @@ mod tests {
     fn an_absent_region_s_demand_goes_to_the_cheapest_landed_producer() {
         let (_, _, first) = baseline();
         let types = saltless(Region::Ege);
-        let salt = start_demands(&types, &first, Region::Ege, &[]).unwrap()[2];
+        let salt = start_demands(&types, &first, (Region::Ege, None), &[]).unwrap()[2];
         let (ege, marmara, akdeniz) = (
             Region::Ege.index(),
             Region::Marmara.index(),
@@ -1304,7 +1389,7 @@ mod tests {
             ]
         };
         let exports = |freights: &[crate::trade::Freights]| {
-            export_demands(&types, &first, Some((&prices, freights))).unwrap()
+            export_demands(&types, (&first, None), Some((&prices, freights))).unwrap()
         };
         let one = exports(&road(30));
         assert_eq!(
@@ -1346,7 +1431,7 @@ mod tests {
         land[Region::Ege.index()] = 0;
         chain[1].land_bps = Some(land);
         let millless = Types::from_list(chain).unwrap();
-        let demands = start_demands(&millless, &first, Region::Ege, &[]).unwrap();
+        let demands = start_demands(&millless, &first, (Region::Ege, None), &[]).unwrap();
         // Unun kendi talebi kalır: üretici bölgelere dışa satım olarak yazılır.
         assert_eq!(demands, [bread, bread, bread.div_ceil(2), 0]);
         let refs = [None, Some(900), None, None];
@@ -1465,7 +1550,7 @@ mod tests {
         );
         let i = Region::Ege.index();
         let people = first.wellbeing[i].needs[Need::Food as usize].needed;
-        let demands = start_demands(&types, &first, Region::Ege, &[]).unwrap();
+        let demands = start_demands(&types, &first, (Region::Ege, None), &[]).unwrap();
         assert_eq!(
             demands[4],
             market::demand(people, first.income[i].remaining_bps).unwrap()
@@ -1775,7 +1860,7 @@ mod tests {
                 Region::Ege,
                 &first,
                 (&book, types),
-                (&[], &[]),
+                (&[], (&[], &[])),
             )
             .unwrap();
             (started, book)

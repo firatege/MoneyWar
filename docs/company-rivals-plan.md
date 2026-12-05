@@ -3003,6 +3003,117 @@ de stoğu ayın sonuna doğru tüketiyor, gelecek ayın temel alımına yedek az
 hedefi (`spare_stock_bps`) ek talebi de saymalı ya da ek alım yedeğe dokunmamalı; karar
 kuralı dışında, ayarlanmadı.
 
+### Ek: sepet düşüşünün gerçek sebebi, düzeltme ve açılış (2026-12-05)
+
+**Teşhis (ölçüldü; düzenek `target/backup/s24/exp`, `diag` komutu, ham `out/diag-hd25.txt`).**
+hd25'in 64 "sepet <%95" bölge-ayının **hepsi Doğu mobilyası, 25–28. ay** (20 oyunda 25–27,
+üçünde 28); malın kendisi tek, dönem başlangıç rampası. Önceki tahmin ("ek alım gelecek ayın
+yedeğini boşaltıyor") **o aylar için yanlış**: 64 ayın 64'ünde ek satış 0, mobilya tesisi
+`InputLimited` (kereste yok), ürettiği temel talebin altında. Zincir (`away`, Doğu): 1. ayda
+ek talep başlangıç yedeğini bir kerede alıyor (stok 11.565 → 7.800), bütün bölgelerde mobilya
+talebi ~%40 sıçrıyor, kereste ve tomruk siparişleri onunla; Doğu'da orman yok, tomruğu dışarıdan
+alıyor ve paylaşımda kaybediyor (`NoSurplus`/`Shortage`, sipariş 8.784, alım ~4.700). Doğu
+mobilyası 11–20. aylarda 5.000–6.900 üretiyor (temel talep ~8.000); açık 24. ayın ölçüm sınırını
+3 ay geçiyor. **Girdi eksiği 106 bin birim**: %95'i ilk 10 yıl (dönem 0–1), zincir başına
+hızar ← tomruk 2,5 M (yerel orman kapalı, `Shortage`), mobilya ← kereste 1,9 M (kereste
+tesisi `Hiring`/`InputLimited`, `NoSurplus`), giysi ← kumaş 0,76 M (`Hiring`/`NoPlaces`),
+kumaş ← pamuk 0,15 M (50 oyun toplamı); yani **kapasite** (yukarı zincir talebin sıçramasına
+yetişmiyor), stok değil. Kontrolün 9 bölge-ayı başka olay (`price_crisis`, Karadeniz 80. ay).
+
+**Düzeltme** (yalnız `household_demand` varken etkili; anahtarsız oyun satır satır aynı:
+deneyde kontrol koşusu s23'ünkiyle bayt bayt aynı, gıda ve ülke izi anahtarsız kurallarla
+geçiyor):
+
+- (a) *Stok ve üretim hedefi ek talebi sayar.* Oyun içinde zaten öyleydi (tesisin beklenen
+  talebi `sale.demand`'den öğrenilir, o da temel + ek). Eksik olan başlangıçtı: tesisler temel
+  talebe göre kurulup ilk ay ek talebe çarpıyordu. Artık başlangıç talebi
+  (`setup::start_demands`, `export_demands`) hanelere satılan malda ilk ayın ek isteğini de
+  sayar (`StartExtra`, `extra::wanted`; fiyat malın başlangıç payından, bütçe ilk ayın gelir
+  gruplarından ve senaryonun sepetinden). Tesis, stok, kadro ve bütün zincir ilk aydan temel +
+  ek talebe göre kurulur. **Sahip adına:** senaryonun genel işleri temel tüketimin işleridir;
+  ek tüketimin işleri onların üstüne biner (`start_local`: tesis dışı genel işler = senaryo −
+  tesis işlerinin temel talebe düşen kısmı, `basic_jobs`). Diğer yol (tesislerin bütün işi
+  senaryonun genel işinden düşülür) denendi: sepet 0, gıda min 11.704 ama işsiz 2.816 (kontrol
+  2.695): ek talep hiç iş yaratmıyor, yalnız genel işi tesise taşıyordu; seçilmedi. Başlangıç
+  payı olmayan malın (ülkede gıda) ek talebi başlangıçta sayılmaz (gıda eki temelin %1,5'i).
+- (b) *Ek alım temel sepetin yedeğine dokunmaz:* ek tüketime yalnız temel alımdan ve temel
+  talebin `spare_stock_bps`'inden (ülkede %50) artan stok satılır (`extra::sale`,
+  `extra::is_right` aynı sınırla denetler). Tek başına denendi: 64 → 63 (sebep yukarıdaki
+  kapasite açığı olduğu için); başlangıç boyutlamasıyla birlikte 0.
+- (c) *Ara mal alıcıları ek talepten önce:* bu ekonomide anlamsız: hanelere satılan hiçbir mal
+  tesis girdisi değil (`to_households = !is_input`), aynı tezgâhta iki alıcı yok. Zincirde
+  "temel için sipariş önce" gibi bir öncelik kurulmadı.
+- **Vic3'e en yakın sıra:** Vic3 pazarında alıcı önceliği yok (fiyat temizler); öncelik
+  halkın kendi bütçesinde: pop önce temel ihtiyaçları, sonra lüksü alır. Burada karşılığı (b):
+  temel sepet, gelecek ayın yedeğiyle birlikte, lüksten önce; devlet alımı yine en son.
+  Başlangıcın dengede kurulması da Vic3'ün başlangıç binalarının mevcut tüketime göre
+  yerleştirilmesine denk.
+
+**Ölçüm** (ülke, 50 × 500, eşli; kontrol c0b = bugünkü `country.json`, anahtarsız; tablolar
+`target/backup/s24/out/table-hd.md`, `table-hd22.md`, `table-hd-extra.md`):
+
+| ölçü | c0b | hd10 | hd25 | hd50 |
+|---|---|---|---|---|
+| satış TL/yıl 1–60 / 261–500 / 441–500 | 31,50 / 31,57 / 31,64 M | 34,05 / 34,39 / 34,53 M | 38,15 / 38,81 / 39,03 M | 43,74 / 44,92 / 45,22 M |
+| tesis kadrosu 1–60 / 261–500 | 6.161 / 6.159 | 6.511 / 6.532 | 7.021 / 7.073 | 7.627 / 7.768 |
+| işsiz son 60 ay kişi / bps | 2.695 / 958 | 2.325 / 829 | 2.049 / 730 | 1.808 / 644 |
+| boş iş ; işgücü − iş | 1.647 ; 1.057 | 1.754 ; 580 | 2.095 ; −38 | 2.710 ; −894 |
+| tesis işi / kadro / iş yeri (son 60) | 6.475 / 6.173 / 8.148 | 6.898 / 6.558 / 8.723 | 7.571 / 7.114 / 9.696 | 8.449 / 7.821 / 10.961 |
+| **sepet <%95 bölge-ay (toplam) / oyun** | 9 / 3 | **0** / 0 | **0** / 0 | 0 / 0 |
+| **gıda** / ısınma / sepet min bps | 13.012 / 12.155 / 9.256 | **13.692** / 13.423 / 10.000 | **9.455** / 14.562 / 10.000 | 9.247 / 15.023 / 10.000 |
+| karşılanmayan hane (temel, 24+) ; girdi eksiği | 219 ; 3 | 0 ; 21 | 159 ; 2.037 | 2.203 ; 6.809 |
+| **kapanan tesis /oyun** | 0 | 0 | 0 | 0 |
+| kurdurma 1–60 / 61–120 / 121–250 / 251–500 | 54,5 / 60,0 / 60,2 / 33,9 | 66,0 / 65,4 / 60,2 / 33,4 | 76,9 / 68,0 / 61,6 / 45,3 | 95,6 / 84,1 / 75,6 / 56,3 |
+| seviye alımı 1–60 / 251–500 | 190,5 / 1.128 | 179,0 / 1.198,5 | 168,1 / 1.204,7 | 149,4 / 1.193,7 |
+| kaldırılan iş yeri /oyun | 100,5 | 124,4 | 206,6 | 280,8 |
+| firma nakdi 500. ay (5 firma) ; en zengin ÷ en fakir | 26,68 M ; 1,20 | 27,70 M ; 1,19 | 28,90 M ; 1,12 | 33,38 M ; 1,10 |
+| hazine 500. ay ; kâr payı vergisi TL/yıl | 4,05 M ; 173.735 | 4,47 M ; 193.996 | 5,20 M ; 228.577 | 6,19 M ; 272.591 |
+| ithalat ; ihracat TL/yıl | 83.574 ; 66.244 | 84.070 ; 60.528 | 88.795 ; 42.084 | 96.210 ; 22.894 |
+| hane geliri ; harcanmayan gelir TL/yıl | 46,94 M ; 27,94 M | 47,28 M ; 26,71 M | 47,85 M ; 24,76 M | 48,53 M ; 21,99 M |
+| ek bütçe ; ek ödenen ; bulamayan TL/yıl | — | 1,41 M ; 1,39 M ; 14 bin | 3,55 M ; 3,52 M ; 31 bin | 7,16 M ; 6,46 M ; 695 bin |
+
+Mal başına (hd10, birim/yıl, temel ; ek ; ek istenen ; ortalama fiyat kuruş, kontrol fiyatı
+parantezde): gıda 826.457 ; 4.891 ; 5.773 ; 1.099 (1.095); yakıt 403.144 ; 9.467 ; 9.799 ;
+646 (645); giysi 796.108 ; 75.714 ; 75.924 ; 421 (421); ev eşyası 796.108 ; 155.441 ;
+155.496 ; 308 (308); mobilya 796.108 ; 226.045 ; 226.087 ; 213 (213). Temel alım da artıyor
+(787.901 → 796.108): gelir artınca sepetin altında kalan azalıyor. hd25'te karşılanmayan ek
+istek %0–15 (gıda %15), fiyatlar %0–3 yukarıda.
+
+Yıllık seri artık başlangıçtan yüksek: hd25 tesis satışı 1. yıl 36,5, 3. yıl 38,8, 20. yıl
+38,4, 40. yıl 39,0 M TL (önceki hd25: 33,6 → 38,1 on yılda). Seviye hâlâ tek sıçrama;
+sürekli büyüme için gelirin büyümesi gerekir (para haritası 2. adım).
+
+Eşli (− c0b, 50 oyun): hd10 satış 261–500 +2,82 M TL/yıl (50/50 arttı), kadro +373 (50/50),
+işsiz −370 (45 oyunda düştü), gıda min +473 (50/50), sepet <%95 −0,2; hd25 satış +7,24 M,
+kadro +914, işsiz −647, gıda min −178 (15 oyunda düştü, en kötü −3.699).
+
+**hd25'in gıda tabanı:** en kötü bölge-ay `aging`/`dev-02-aging` Karadeniz, 487–500. ay:
+gıda tesisi `NoWorkers` (418 işin 244'ü dolu), ek satış 0. Yaşlanan bölgede işgücü bitiyor;
+ek tüketimin açtığı işler gıda tesisiyle aynı işçiler için yarışıyor (işgücü − iş −38). Stok
+ya da sıra sorunu değil, emek kıtlığı.
+
+**`capital_outside` (düzeltme, önceki işten).** Sermaye çağrısında bağımsızların payı dış
+hesaptan gelir; bağımsız kuruluşun parası gibi oyuna dışarıdan giren para (para haritasının
+kaynak satırı), firma kasasından çıkmaz. Defterde `CompanyReport.capital_outside` ayrı satır,
+`capital::check` tesisin kasa artışını firma payı + dış pay olarak denetler. Miktar: yalnız
+pazar fiyatı açıkken olur; bugünkü ülkede (pazar fiyatı kapalı) **0**. s23 ölçümünde pw25
+5.234 TL/oyun = ~126 TL/yıl, pw10 ~310, pw50 ~47 TL/yıl (tesis satışının yüz binde 1'inden
+az). Önceki raporun "yoktan para" demesi yanlış değil ama eksikti: dış hesap kaynağıdır,
+kuruluşta da aynı yol kullanılıyor.
+
+**Karar kuralı (değişmedi):**
+
+| koşul | 2.500 | 1.000 |
+|---|---|---|
+| bütün güvence testleri (anahtar açık, `country.json` geçici) | — (aşağıdaki koşul tutmadığı için ayrıca koşulmadı) | tuttu; yalnız `the_quick_country_trace…` (beklenen) |
+| kapanış oyun başı ≤ 0,5 | tuttu: 0 | tuttu: 0 |
+| sepet <%95 bölge-ay ≤ kontrol (9) | tuttu: 0 | tuttu: 0 |
+| gıda min ≥ 9.500 | **tutmadı: 9.455** | tuttu: 13.692 |
+
+**Anahtar `country.json`'da 1.000 ile açık** (esneklikler yukarıdaki, `max_extra_bps`
+10.000); ülke izi yeniden kaydedildi. 2.500'ün tek eksiği 45 bps'lik gıda tabanı (yukarıda:
+yaşlanan bölgede emek kıtlığı).
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.

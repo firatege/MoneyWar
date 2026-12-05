@@ -291,5 +291,11 @@
   "level_bps": 250,
   "build_months": 6,
   "found_wait_months": 6,
-  "place_cost_wages": 6
+  "place_cost_wages": 6,
+  "household_demand": {
+    "spend_extra_bps": 1000,
+    "max_extra_bps": 10000,
+    "elasticity": { "food": 2000, "heating_fuel": 2000, "clothing": 10000,
+                    "durables": 15000, "furniture": 15000 }
+  }
 }

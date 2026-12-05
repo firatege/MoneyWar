@@ -25,7 +25,7 @@ use crate::{
     rules::REGION_KEYS,
     setup::{
         Rulebook, Setup, connect, country_prices, export_demands, in_kurus, start_demands,
-        start_local, start_prices,
+        start_extra_of, start_local, start_prices,
     },
     staff::Workers,
     stake::Shortfall,
@@ -212,9 +212,14 @@ impl Simulation {
                 (exports, &steps, &landed),
             )
         };
-        let first_exports = export_demands(&types, &first, None)?;
+        let extra = start_extra_of(&scenario, &rules[0]);
+        let first_exports = export_demands(&types, (&first, extra), None)?;
         let (first_refs, prices) = start(&first_exports)?;
-        let exports = export_demands(&types, &first, Some((&prices, &freights)))?;
+        let exports = export_demands(&types, (&first, extra), Some((&prices, &freights)))?;
+        let basic_exports = match extra {
+            Some(_) => export_demands(&types, (&first, None), Some((&prices, &freights)))?,
+            None => exports.clone(),
+        };
         let refs = if exports == first_exports {
             first_refs
         } else {
@@ -228,7 +233,7 @@ impl Simulation {
                 region,
                 &first,
                 (&rules[i], &types),
-                (&refs, &exports[i]),
+                (&refs, (&exports[i], &basic_exports[i])),
             )
         })?;
         let setups = started.each_ref().map(|(setup, ..)| setup.clone());
@@ -1240,7 +1245,7 @@ fn foreign_setup(
     let normal = normal_rules(rules);
     let normal_types = Types::new(&normal)?;
     let books = try_regions(|region| Rulebook::new(&normal, &normal_types, region))?;
-    let none = export_demands(&normal_types, first, None)?;
+    let none = export_demands(&normal_types, (first, None), None)?;
     let pair = (&books, &normal_types);
     let (_, prices) = settle_refs(scenario, society, first, pair, (&none, steps, &[]))?;
     let refs = (0..types.len())
@@ -1253,7 +1258,7 @@ fn foreign_setup(
         .collect();
     let mut usage = vec![0; types.len()];
     for region in Region::ALL {
-        let demands = start_demands(&normal_types, first, region, &none[region.index()])?;
+        let demands = start_demands(&normal_types, first, (region, None), &none[region.index()])?;
         for (total, demand) in usage.iter_mut().zip(demands) {
             *total = add(*total, demand)?;
         }
