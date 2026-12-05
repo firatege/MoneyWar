@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "moneywar-cli"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1210,7 +1210,7 @@ dependencies = [
 
 [[package]]
 name = "moneywar-companies"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "moneywar-society",
  "proptest",
@@ -1221,7 +1221,7 @@ dependencies = [
 
 [[package]]
 name = "moneywar-companies-log"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "anyhow",
  "moneywar-companies",
@@ -1232,7 +1232,7 @@ dependencies = [
 
 [[package]]
 name = "moneywar-domain"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -1241,7 +1241,7 @@ dependencies = [
 
 [[package]]
 name = "moneywar-engine"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "moneywar-domain",
  "proptest",
@@ -1254,7 +1254,7 @@ dependencies = [
 
 [[package]]
 name = "moneywar-net"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "bytes",
  "futures-util",
@@ -1268,7 +1268,7 @@ dependencies = [
 
 [[package]]
 name = "moneywar-npc"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "moneywar-domain",
  "moneywar-engine",
@@ -1279,7 +1279,7 @@ dependencies = [
 
 [[package]]
 name = "moneywar-server"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1298,7 +1298,7 @@ dependencies = [
 
 [[package]]
 name = "moneywar-sim"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "moneywar-domain",
  "moneywar-engine",
@@ -1307,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "moneywar-society"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "proptest",
  "serde",
@@ -1317,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "moneywar-web"
-version = "0.18.4"
+version = "0.18.5"
 dependencies = [
  "actix-files",
  "actix-web",
