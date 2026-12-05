@@ -10,8 +10,8 @@ mod common;
 
 use common::{play, scenario};
 use moneywar_companies::{
-    CompanyRules, EventKind, History, Kind, Outcome, Section, Simulation, events, render_html,
-    trace::trace_game,
+    CompanyRules, EventKind, History, Kind, Outcome, Section, Simulation, TradeReason, events,
+    render_html, trace::trace_game,
 };
 use moneywar_society::Region;
 use serde_json::{Value, json};
@@ -428,4 +428,91 @@ fn education_spending_reaches_schools_and_households() {
     assert_eq!(spent.len(), counted);
     let sum: i64 = spent.iter().filter_map(|e| e.amount).sum();
     assert_eq!(u64::try_from(sum).unwrap(), total);
+}
+
+/// İhracat primi: oranı sıfırsa hiçbir şey değişmez (iz ve kayıtlar aynı).
+#[test]
+fn an_export_premium_without_a_rate_changes_nothing() {
+    const MONTHS: u32 = 60;
+    let world = scenario("together");
+    let base = country(Some(spending(Some(education(10_000)))));
+    let mut state = spending(Some(education(10_000)));
+    state["export_support"] = json!({ "max_bps": 0 });
+    let zero = country(Some(state));
+    let (x, y) = (
+        trace_game(&world, &base, MONTHS, true).unwrap(),
+        trace_game(&world, &zero, MONTHS, true).unwrap(),
+    );
+    assert_eq!(x.text().unwrap(), y.text().unwrap());
+    let (p, q) = (play(&world, &base, MONTHS), play(&world, &zero, MONTHS));
+    for (a, b) in p.reports().iter().zip(q.reports()) {
+        assert_eq!(
+            serde_json::to_value(a).unwrap(),
+            serde_json::to_value(b).unwrap()
+        );
+    }
+}
+
+/// Bir malın bir ayda karşılanmayan talebi var mı (tesislerin girdisi ve
+/// haneler, bütün bölgeler)?
+fn is_short(report: &moneywar_companies::MonthReport, good: Kind) -> bool {
+    let inputs = (report.facilities.iter().flatten()).flat_map(|f| &f.materials);
+    let homes = report.regions.iter().flat_map(|r| &r.markets);
+    inputs
+        .filter(|m| m.good == good)
+        .any(|m| m.ordered > m.bought)
+        || homes.filter(|m| m.good == good).any(|m| m.demand > m.sold)
+}
+
+/// İhracat primi (eğitimsiz bütçe, ülke): prim birim başına üreticinin
+/// fiyatının en çok %5'i; geçen ay ülkede kıt olan ya da ithalat gümrüğü kıtlık
+/// indirimiyle başlangıcın altında olan mala prim yok; malın primi bütçesinin
+/// içinde, harcama tavanın içinde; ihraç eden bölgede o malı kullanan tesis o ay
+/// onu başka yerden almaz ve kıtlık çekmez; her ödeme bir `state.premium` olayı.
+#[test]
+fn export_premiums_follow_their_rules() {
+    const MONTHS: u32 = 240;
+    let mut state = spending(None);
+    state["export_support"] = json!({ "max_bps": 500 });
+    state["tariff_policy"] = policy();
+    let rules = country(Some(state));
+    let history = play(&scenario("together"), &rules, MONTHS);
+    let (reports, worlds) = (history.reports(), history.worlds());
+    let mut paid = 0;
+    for (m, r) in reports.iter().enumerate() {
+        let s = &r.state;
+        assert!(s.spending <= s.allowance, "ay {}", m + 1);
+        for p in &s.premiums {
+            assert!(p.paid <= p.budget);
+            if p.paid > 0 {
+                let before = &reports[m - 1];
+                assert!(!is_short(before, p.good), "ay {}: kıt mala prim", m + 1);
+                let (now, start) = (
+                    worlds[m].import_tariff(p.good),
+                    worlds[0].import_tariff(p.good),
+                );
+                assert!(now >= start, "ay {}: indirimli mala prim", m + 1);
+            }
+            paid += p.paid;
+        }
+        let foreign = r.foreign.as_ref().unwrap();
+        for route in foreign.routes.iter().filter(|x| x.premium > 0) {
+            assert_eq!(route.direction, moneywar_companies::Direction::Export);
+            assert_eq!(route.premium, route.price * 500 / 10_000);
+            let i = route.region.index();
+            for f in &r.facilities[i] {
+                for input in f.materials.iter().filter(|x| x.good == route.good) {
+                    assert_eq!((input.imported, input.abroad), (0, 0));
+                    assert_ne!(input.reason, TradeReason::Shortage, "ay {}", m + 1);
+                }
+            }
+        }
+    }
+    assert!(paid > 0);
+    let events: Vec<_> = (reports.iter())
+        .flat_map(|r| events(None, r).unwrap())
+        .filter(|e| e.kind == EventKind::ExportPremium)
+        .collect();
+    let sum: i64 = events.iter().filter_map(|e| e.amount).sum();
+    assert_eq!(u64::try_from(sum).unwrap(), paid);
 }

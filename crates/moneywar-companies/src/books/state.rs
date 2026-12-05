@@ -1,10 +1,15 @@
 //! Hazinenin hesabı (`docs/state-plan.md` §2.4): dışarı giden kâr payları tesis
 //! ve firma kayıtlarından yeniden hesaplanır, vergi oranından; hazine ay sonu =
-//! ay başı + gümrük + vergi − harcama; harcama yalnız eldeki paradan, ayın
-//! tavanını aşmadan, kasada kalacak paranın altına inmeden; her bölgenin eğitim
-//! bedeli o bölgenin hanelerine verilen paraya eşit.
+//! ay başı + gümrük + vergi − harcama; harcama (eğitim + ihracat primi) yalnız
+//! eldeki paradan, ayın tavanını aşmadan, kasada kalacak paranın altına
+//! inmeden; her bölgenin eğitim bedeli o bölgenin hanelerine verilen paraya
+//! eşit; her malın primi primli ihraç gönderilerinin toplamı ve bütçesinin
+//! içinde.
 
-use crate::{CompanyError, CompanyReport, FirmReport, math::BPS, state::StateReport};
+use crate::{
+    CompanyError, CompanyReport, FirmReport, ForeignRoute, math::BPS, state::StateReport,
+    trade::Direction,
+};
 
 use moneywar_society::Region;
 
@@ -15,7 +20,7 @@ pub(crate) fn check_state(
     r: &StateReport,
     (plants, firms): (&[Vec<CompanyReport>; Region::COUNT], &[FirmReport]),
     (tax_bps, to_homes): (u32, &[(u64, u64, u64); Region::COUNT]),
-    month: u32,
+    (routes, month): (&[ForeignRoute], u32),
 ) -> Result<(), CompanyError> {
     let broken = |book| CompanyError::BooksBroken {
         region: "devlet",
@@ -38,7 +43,11 @@ pub(crate) fn check_state(
     if wide(r.spending) > held || wide(r.closing) != held - wide(r.spending) {
         return Err(broken("hazine"));
     }
-    let spent: u128 = r.schools.iter().map(|s| wide(s.spent)).sum();
+    if !are_premiums_right(r, routes) {
+        return Err(broken("ihracat primi"));
+    }
+    let premiums: u128 = r.premiums.iter().map(|p| wide(p.paid)).sum();
+    let spent = premiums + r.schools.iter().map(|s| wide(s.spent)).sum::<u128>();
     let given = (r.schools.iter().zip(to_homes)).all(|(s, (pay, bonus, workers))| {
         let owed = i128::from(s.carried) + i128::from(s.spent) - i128::from(s.paid);
         s.spent == *pay
@@ -53,4 +62,20 @@ pub(crate) fn check_state(
         return Err(broken("bütçe tavanı"));
     }
     Ok(())
+}
+
+/// Her malın primi o malın primli ihraç gönderilerinin toplamıdır ve bütçesini
+/// aşmaz; kayıtta olmayan malın primli gönderisi yoktur.
+fn are_premiums_right(r: &StateReport, routes: &[ForeignRoute]) -> bool {
+    let backed = || (routes.iter()).filter(|x| x.direction == Direction::Export && x.premium > 0);
+    let is_recorded = backed().all(|x| r.premiums.iter().any(|p| p.good == x.good));
+    is_recorded
+        && r.premiums.iter().all(|p| {
+            let of = || backed().filter(|x| x.good == p.good);
+            let units: u128 = of().map(|x| u128::from(x.units)).sum();
+            let paid: u128 = of()
+                .map(|x| u128::from(x.units) * u128::from(x.premium))
+                .sum();
+            units == u128::from(p.units) && paid == u128::from(p.paid) && p.paid <= p.budget
+        })
 }

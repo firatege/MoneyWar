@@ -387,7 +387,10 @@ fn the_state_books_catch_every_wrong_line() {
         closing: 1_057,
         ..StateReport::default()
     };
-    assert!(crate::books::check_state(&good, (&plants, &[]), (1_000, &[(0, 0, 0); N]), 1).is_ok());
+    assert!(
+        crate::books::check_state(&good, (&plants, &[]), (1_000, &[(0, 0, 0); N]), (&[], 1))
+            .is_ok()
+    );
     let wrong = [
         StateReport {
             closing: 1_058,
@@ -410,7 +413,7 @@ fn the_state_books_catch_every_wrong_line() {
     ];
     for report in wrong {
         assert!(
-            crate::books::check_state(&report, (&plants, &[]), (1_000, &[(0, 0, 0); N]), 1)
+            crate::books::check_state(&report, (&plants, &[]), (1_000, &[(0, 0, 0); N]), (&[], 1))
                 .is_err()
         );
     }
@@ -627,7 +630,7 @@ fn the_spending_books_catch_every_wrong_line() {
     let mut paid = [(0, 0, 0); N];
     paid[3] = (40, 0, 0);
     let check = |r: &StateReport, paid: &[(u64, u64, u64); N]| {
-        crate::books::check_state(r, (&plants, &[]), (0, paid), 1).is_ok()
+        crate::books::check_state(r, (&plants, &[]), (0, paid), (&[], 1)).is_ok()
     };
     assert!(check(&good, &paid));
     let mut elsewhere = [(0, 0, 0); N];
@@ -666,4 +669,136 @@ fn the_spending_books_catch_every_wrong_line() {
     for wrong in [over, below, unbooked] {
         assert!(!check(&wrong, &paid));
     }
+}
+
+/// İhracat primi kuralı: bütçe ve dış ticaret ister, oran en çok %100.
+#[test]
+fn the_export_support_needs_a_budget_and_foreign_trade() {
+    let budget = serde_json::json!({ "spend_bps": 5000, "reserve_bps": 10000 });
+    let support = serde_json::json!({ "max_bps": 500 });
+    let state = serde_json::json!({ "budget": budget, "export_support": support });
+    assert!(rules_with(state.clone()).is_ok());
+    assert!(rules_with(serde_json::json!({ "export_support": support })).is_err());
+    let mut wide = state.clone();
+    wide["export_support"]["max_bps"] = 10_001.into();
+    assert!(rules_with(wide).is_err());
+    let mut extra = state.clone();
+    extra["export_support"]["min_bps"] = 1.into();
+    assert!(rules_with(extra).is_err());
+    let mut json: serde_json::Value =
+        serde_json::from_str(include_str!("../../scenarios/food.json")).unwrap();
+    json["state"] = state;
+    assert!(CompanyRules::from_json(&json.to_string()).is_err());
+}
+
+fn candidate(at: u16, need: u64) -> Candidate {
+    Candidate {
+        good: Kind::at(at),
+        is_exported: true,
+        was_short: false,
+        is_discounted: false,
+        need,
+    }
+}
+
+/// Eğitimden kalan para, uygun mallara geçen ayın isteğiyle orantılı bölünür
+/// (aşağı yuvarlanmış, toplam kalanı aşmaz). Geçen ay kıt olan ya da ithalat
+/// gümrüğü kıtlık indirimiyle başlangıcın altında olan mal pay almaz; dış
+/// pazarın almadığı malda prim yoktur.
+#[test]
+fn the_premium_budget_follows_last_months_need() {
+    let support = ExportSupport { max_bps: 500 };
+    let list = [
+        candidate(1, 300),
+        candidate(2, 100),
+        Candidate {
+            was_short: true,
+            ..candidate(3, 600)
+        },
+        Candidate {
+            is_discounted: true,
+            ..candidate(4, 500)
+        },
+        Candidate {
+            is_exported: false,
+            ..candidate(5, 900)
+        },
+    ];
+    let out = premium::budgets(support, 1_000, &list).unwrap();
+    let budgets: Vec<Option<u64>> = out.iter().map(|p| p.map(|p| p.budget)).collect();
+    assert_eq!(budgets, [Some(750), Some(250), Some(0), Some(0), None]);
+    assert!(out.iter().flatten().all(|p| p.rate_bps == 500));
+    let thirds = [candidate(1, 1), candidate(2, 1), candidate(3, 1)];
+    let out = premium::budgets(support, 10, &thirds).unwrap();
+    let sum: u64 = out.iter().flatten().map(|p| p.budget).sum();
+    assert_eq!(sum, 9);
+    let idle = premium::budgets(support, 1_000, &[candidate(1, 0)]).unwrap();
+    assert_eq!(idle[0].map(|p| p.budget), Some(0));
+}
+
+fn premium_route(units: u64, premium: u64) -> crate::ForeignRoute {
+    crate::ForeignRoute {
+        partner: 0,
+        good: Kind::at(17),
+        gateway: Region::Marmara,
+        region: Region::Marmara,
+        plant: None,
+        direction: crate::Direction::Export,
+        kind: None,
+        units,
+        price: 400,
+        market_price: 430,
+        sea_freight: 20,
+        inland_freight: 0,
+        tariff: 0,
+        premium,
+    }
+}
+
+/// İhracat primi defteri: malın primi primli gönderilerin toplamı, bütçesinin
+/// içinde; harcama eğitim + prim; kaydı olmayan primli gönderi yakalanır.
+#[test]
+fn the_premium_books_catch_every_wrong_line() {
+    let plants: [Vec<CompanyReport>; N] = std::array::from_fn(|_| Vec::new());
+    let routes = [premium_route(10, 20), premium_route(5, 0)];
+    let good = StateReport {
+        opening: 1_000,
+        spending: 200,
+        closing: 800,
+        allowance: 250,
+        reserve: 500,
+        premiums: vec![PremiumReport {
+            good: Kind::at(17),
+            need: 300,
+            budget: 200,
+            units: 10,
+            paid: 200,
+        }],
+        ..StateReport::default()
+    };
+    let check = |r: &StateReport, routes: &[crate::ForeignRoute]| {
+        let homes = [(0, 0, 0); N];
+        crate::books::check_state(r, (&plants, &[]), (0, &homes), (routes, 1)).is_ok()
+    };
+    assert!(check(&good, &routes));
+    let mut over = good.clone();
+    over.premiums[0].budget = 199;
+    let mut miscounted = good.clone();
+    miscounted.premiums[0].units = 11;
+    let unspent = StateReport {
+        spending: 0,
+        closing: 1_000,
+        ..good.clone()
+    };
+    for wrong in [over, miscounted, unspent] {
+        assert!(!check(&wrong, &routes));
+    }
+    let unrecorded = StateReport {
+        premiums: Vec::new(),
+        spending: 0,
+        closing: 1_000,
+        ..good.clone()
+    };
+    assert!(!check(&unrecorded, &routes));
+    assert!(check(&unrecorded, &[premium_route(5, 0)]));
 }

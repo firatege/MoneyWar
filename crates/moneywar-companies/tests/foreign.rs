@@ -243,9 +243,21 @@ fn a_good_missing_in_the_whole_country_is_imported() {
 
 /// İhracat yalnız artan maldan: bir malı ihraç eden bölgede o malı kullanan
 /// tesisler o ay onu başka yerden almaz ve kıtlık çekmez (beş pazarlı ağaç,
-/// eksik kaynaklı ağaç). Pazarların isteği üreticinin talebine girer.
+/// eksik kaynaklı ağaç; ağaç ihracat primiyle de: primli ihracat da yalnız
+/// artandan). Pazarların isteği üreticinin talebine girer.
 #[test]
 fn exports_leave_no_shortage_at_home() {
+    let backed = {
+        let mut rules = with_foreign(tree(), markets());
+        rules.state = Some(
+            serde_json::from_value(serde_json::json!({
+                "budget": { "spend_bps": 10000, "reserve_bps": 0 },
+                "export_support": { "max_bps": 500 }
+            }))
+            .unwrap(),
+        );
+        rules
+    };
     let mut absent = tree();
     for (resource, regions) in [("oil", &[1, 2, 3, 4, 5][..]), ("timber", &[5, 6][..])] {
         for r in regions {
@@ -256,12 +268,13 @@ fn exports_leave_no_shortage_at_home() {
                 .remove(resource);
         }
     }
-    for rules in [tree(), absent] {
-        let history = play(
-            &scenario("baseline"),
-            &with_foreign(rules, markets()),
-            MONTHS,
-        );
+    let mut backed_units = 0;
+    for rules in [
+        with_foreign(tree(), markets()),
+        with_foreign(absent, markets()),
+        backed,
+    ] {
+        let history = play(&scenario("baseline"), &rules, MONTHS);
         let mut exported = 0;
         for report in history.reports() {
             let foreign = report.foreign.as_ref().unwrap();
@@ -271,6 +284,9 @@ fn exports_leave_no_shortage_at_home() {
                 .filter(|r| r.direction == Direction::Export)
             {
                 exported += route.units;
+                if route.premium > 0 {
+                    backed_units += route.units;
+                }
                 let i = route.region.index();
                 let wanted = report.regions[i].abroad_wanted[route.good.index()];
                 assert!(wanted >= route.units);
@@ -288,6 +304,7 @@ fn exports_leave_no_shortage_at_home() {
         }
         assert!(exported > 0);
     }
+    assert!(backed_units > 0, "primli ihracat yok");
 }
 
 /// Türün girdileri, mal numarasıyla (`common/tree.json` sırası).

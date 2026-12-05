@@ -1,6 +1,6 @@
 //! Devletin kuralları (JSON şeması, `docs/state-plan.md` §2–§3, §6): kâr payı
-//! vergisi, otomatik gümrük, bütçe ve eğitim kalitesi. Anahtar yoksa yetki
-//! yoktur; oyun bayt bayt aynıdır.
+//! vergisi, otomatik gümrük, bütçe, eğitim kalitesi ve ihracat primi. Anahtar
+//! yoksa yetki yoktur; oyun bayt bayt aynıdır.
 
 use std::collections::BTreeMap;
 
@@ -20,6 +20,17 @@ pub struct StateRules {
     pub budget: Option<BudgetRules>,
     #[serde(default)]
     pub education: Option<EducationRules>,
+    #[serde(default)]
+    pub export_support: Option<ExportSupport>,
+}
+
+/// İhracat primi (§3.2, aşama 4): yurt içinde artan ama primsiz ihracatı
+/// kârsız kalan mala, ihraç edilen birim başına üreticinin fiyatının
+/// `max_bps`'i kadar prim. Para cari bütçeden, eğitimden kalanla ödenir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportSupport {
+    pub max_bps: u32,
 }
 
 /// Bütçe kuralı (§2.3): her yılın başında (13., 25., … ay) yıllık bütçe
@@ -124,6 +135,9 @@ pub(crate) fn validate(rules: &CompanyRules) -> Result<(), CompanyError> {
         return bad("kâr payı vergisi en çok %100 olmalı");
     }
     validate_spending(state)?;
+    if state.export_support.is_some() && rules.foreign.is_none() {
+        return bad("ihracat primi dış ticaret ister");
+    }
     match &state.tariff_policy {
         Some(policy) => validate_policy(rules, policy),
         None => Ok(()),
@@ -136,6 +150,12 @@ fn validate_spending(state: &StateRules) -> Result<(), CompanyError> {
         .is_some_and(|b| b.spend_bps > BPS || b.reserve_bps > 10 * BPS)
     {
         return bad("bütçe: harcama en çok gelirin %100'ü, kasa en çok 10 yıllık gelir");
+    }
+    if state.export_support.is_some() && state.budget.is_none() {
+        return bad("ihracat primi bütçe kuralı ister");
+    }
+    if state.export_support.is_some_and(|e| e.max_bps > BPS) {
+        return bad("ihracat primi en çok fiyatın %100'ü");
     }
     match state.education {
         Some(_) if state.budget.is_none() => bad("eğitim harcaması bütçe kuralı ister"),

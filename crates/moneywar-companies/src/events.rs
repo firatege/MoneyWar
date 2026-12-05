@@ -105,6 +105,7 @@ kinds! {
     DividendTax => "state.tax",
     TariffChange => "state.tariff",
     StateSpend => "state.spend",
+    ExportPremium => "state.premium",
     FirmDividend => "firm.dividend",
     FirmToOwner => "firm.to_owner",
 }
@@ -581,7 +582,8 @@ fn foreign(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError>
 /// `price` bağımsızların payı, `extra` firma sahiplerine giden), gümrük
 /// değişimleri (`before`/`after` bps, `reason` sebep), bölge başına eğitim
 /// harcaması (`amount` bedel, `units` öğrenci, `after` kalite bps, `extra` ayın
-/// tavanı) ve hazinenin değişimi.
+/// tavanı), mal başına ihracat primi (`amount` ödenen, `units` primli birim,
+/// `extra` malın bütçesi, `before` geçen ayın isteği) ve hazinenin değişimi.
 fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
     let s = &report.state;
     let mut out = Vec::new();
@@ -622,6 +624,17 @@ fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
                 ..Event::new(month, EventKind::StateSpend, Actor::State)
             });
         }
+    }
+    for p in s.premiums.iter().filter(|p| p.paid > 0) {
+        out.push(Event {
+            good: Some(p.good),
+            reason: Some("export"),
+            amount: some(p.paid)?,
+            units: some(p.units)?,
+            extra: some(p.budget)?,
+            before: some(p.need)?,
+            ..Event::new(month, EventKind::ExportPremium, Actor::State)
+        });
     }
     if s.closing != s.opening {
         out.push(Event {

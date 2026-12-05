@@ -26,7 +26,8 @@ pub enum Direction {
 /// Bir ayda bir dış pazarla bir bölge arasında giden mal. İthalatta alıcı tesis
 /// birim başına `price` (pazar fiyatı) + `sea_freight` + `inland_freight` +
 /// `tariff` öder; ihracatta üretici `price`'ını (kendi fiyatı) alır, vergiyi ve
-/// taşımayı dış alıcı öder.
+/// taşımayı dış alıcı öder. İhracat primi varsa (`premium`) üreticinin
+/// fiyatının o kadarını hazine öder, dış alıcı `price − premium` öder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ForeignRoute {
     /// Pazarın numarası (verideki sırası).
@@ -51,12 +52,25 @@ pub struct ForeignRoute {
     pub inland_freight: u64,
     /// Birim başına gümrük (hazineye).
     pub tariff: u64,
+    /// İhracatta birim başına hazinenin ödediği prim (yoksa 0).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub premium: u64,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde bu imzayı ister")]
+const fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 impl ForeignRoute {
     /// Gümrüğün toplamı.
     pub fn tariffs(&self) -> Option<u64> {
         self.units.checked_mul(self.tariff)
+    }
+
+    /// Hazinenin bu gönderiye ödediği prim.
+    pub fn premiums(&self) -> Option<u64> {
+        self.units.checked_mul(self.premium)
     }
 }
 
@@ -189,6 +203,7 @@ pub(super) fn ship(
                 sea_freight: landing.sea,
                 inland_freight: landing.inland,
                 tariff: landing.tariff,
+                premium: 0,
             });
         }
     }
@@ -211,20 +226,31 @@ struct Wish {
     region: usize,
     outlet: Outlet,
     units: u64,
+    /// Birim başına prim (primsiz istekte 0).
+    premium: u64,
+}
+
+/// Bir malın bu ayki ihracat primi: üreticinin fiyatının payı ve hazinenin bu
+/// mala ayırdığı en çok para (kuruş).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Premium {
+    pub rate_bps: u32,
+    pub budget: u64,
 }
 
 /// İhracat: yurt içi gönderilerden sonra kalan satılabilir stoktan (yedeğin
 /// üstü). `offers` bölgelerin satılabilir stoğu (yurt içi alıcı bölgede sıfır),
 /// `(routes, imports)` bu malın yurt içi gönderileri ve ithalatıdır; bu ay
-/// yurt dışından alan bölge yurt dışına satmaz. Dönen: gönderiler ve bölge
-/// başına pazarların isteği (kesilmeden önce).
+/// yurt dışından alan bölge yurt dışına satmaz. Dönen: gönderiler, bölge
+/// başına pazarların isteği (kesilmeden önce) ve primli isteklerin bütçeden
+/// önceki prim tutarı (gelecek ayın bütçe payı için).
 pub(super) fn exports(
     good: Kind,
     (offers, stalls): (&[u64; N], &[Stall; N]),
     (routes, imports): (&[Route], &[ForeignRoute]),
     offer: &Offer<'_>,
     freights: &Freights,
-) -> Result<(Vec<ForeignRoute>, [u64; N]), CompanyError> {
+) -> Result<(Vec<ForeignRoute>, [u64; N], u64), CompanyError> {
     let mut left = [0; N];
     for (r, slot) in left.iter_mut().enumerate() {
         let region = Region::ALL[r];
@@ -237,20 +263,7 @@ pub(super) fn exports(
             offers[r].saturating_sub(sent)
         };
     }
-    let mut wishes = Vec::new();
-    for quote in offer
-        .quotes
-        .iter()
-        .filter(|q| q.side == Side::Buys && q.depth > 0)
-    {
-        wishes.extend(market_wishes(
-            good,
-            quote,
-            (&left, stalls),
-            offer,
-            freights,
-        )?);
-    }
+    let (wishes, need) = all_wishes(good, (&left, stalls), offer, freights)?;
     let mut wanted = [0; N];
     for wish in &wishes {
         wanted[wish.region] = add(wanted[wish.region], wish.units)?;
@@ -277,10 +290,51 @@ pub(super) fn exports(
                 sea_freight: wish.outlet.gate.sea,
                 inland_freight: wish.outlet.inland,
                 tariff: share(price, offer.tariff.export_bps)?,
+                premium: wish.premium,
             });
         }
     }
-    Ok((sent, wanted))
+    Ok((sent, wanted, need))
+}
+
+/// Bütün pazarların istekleri: primsizler ve (prim varsa) primliler. Primli
+/// istekler bütçeye sığacak kadar orantılı kesilir. Dönen ikinci değer
+/// primlilerin kesilmeden önceki prim tutarıdır.
+fn all_wishes(
+    good: Kind,
+    (left, stalls): (&[u64; N], &[Stall; N]),
+    offer: &Offer<'_>,
+    freights: &Freights,
+) -> Result<(Vec<Wish>, u64), CompanyError> {
+    let mut wishes = Vec::new();
+    let mut backed = Vec::new();
+    for quote in (offer.quotes.iter()).filter(|q| q.side == Side::Buys && q.depth > 0) {
+        let plain = market_wishes(good, quote, (left, stalls), (offer, None), freights)?;
+        if let Some(premium) = offer.premium {
+            let used = (plain.iter()).try_fold(0, |s, w| add(s, w.units))?;
+            let room = quote.depth.saturating_sub(used);
+            let extra = (premium.rate_bps, room);
+            backed.extend(market_wishes(
+                good,
+                quote,
+                (left, stalls),
+                (offer, Some(extra)),
+                freights,
+            )?);
+        }
+        wishes.extend(plain);
+    }
+    let need = (backed.iter()).try_fold(0, |s, w| add(s, mul(w.units, w.premium)?))?;
+    let budget = offer.premium.map_or(0, |p| p.budget);
+    for wish in backed {
+        let units = if need > budget {
+            ratio(wish.units, budget, need)?
+        } else {
+            wish.units
+        };
+        wishes.push(Wish { units, ..wish });
+    }
+    Ok((wishes, need))
 }
 
 /// Üreticinin ihracatta karşılaştırdığı: kendi fiyatı + ihracat vergisi.
@@ -322,11 +376,15 @@ fn outlet(
 /// Bir pazarın bu ayki ihracat talebi (`derinlik × min(fark × çarpan, tavan)`,
 /// fark en avantajlı bölgeninki) ve bölgelere bölünmesi: kalan satılabilir ×
 /// (marjlı net − kendi fiyatı + 1) ağırlığıyla.
+///
+/// `backing` verilirse (prim oranı, pazarda kalan derinlik) yalnız primsiz
+/// kârsız olan ama primle kârlı olan bölgeler sayılır: kendi fiyatından birim
+/// başına prim (`fiyat × oran`) düşülür; talep kalan derinliği aşmaz.
 fn market_wishes(
     good: Kind,
     quote: &crate::foreign::Quote,
     (left, stalls): (&[u64; N], &[Stall; N]),
-    offer: &Offer<'_>,
+    (offer, backing): (&Offer<'_>, Option<(u32, u64)>),
     freights: &Freights,
 ) -> Result<Vec<Wish>, CompanyError> {
     let mut able = Vec::new();
@@ -336,25 +394,35 @@ fn market_wishes(
         };
         let own = own_price(stalls[region].price, offer)?;
         let net = margined_net(found.net, offer)?;
-        if own < net {
+        let (own, premium) = match backing {
+            None => (own, 0),
+            Some(_) if own < net => continue,
+            Some((rate, _)) => {
+                let premium = share(stalls[region].price, rate)?;
+                (own.saturating_sub(premium), premium)
+            }
+        };
+        if own < net && own > 0 {
             let gap = ratio(net - own, u64::from(offer.office.gap_use_bps), own)?;
             let weight = mul(left[region], add(net - own, 1)?)?;
-            able.push((region, found, gap, weight));
+            able.push((region, found, gap, weight, premium));
         }
     }
-    let Some(gap) = able.iter().map(|(.., gap, _)| *gap).max() else {
+    let Some(gap) = able.iter().map(|(_, _, gap, ..)| *gap).max() else {
         return Ok(Vec::new());
     };
     let part = gap.min(u64::from(offer.office.max_export_bps));
     let demand = ratio(quote.depth, part, u64::from(BPS))?;
-    let total = (able.iter()).try_fold(0, |s, (.., w)| add(s, *w))?;
+    let demand = backing.map_or(demand, |(_, room)| demand.min(room));
+    let total = (able.iter()).try_fold(0, |s, (.., w, _)| add(s, *w))?;
     (able.into_iter())
-        .map(|(region, found, _, weight)| {
+        .map(|(region, found, _, weight, premium)| {
             Ok(Wish {
                 partner: quote.partner,
                 region,
                 outlet: found,
                 units: ratio(demand, weight, total)?,
+                premium,
             })
         })
         .collect()

@@ -23,8 +23,8 @@ use crate::{
 
 mod abroad;
 
-pub(crate) use abroad::landed;
 pub use abroad::{Direction, ForeignRoute};
+pub(crate) use abroad::{Premium, landed};
 
 const N: usize = Region::COUNT;
 
@@ -169,6 +169,8 @@ pub(crate) struct Settled {
     pub deals: [RegionDeal; N],
     pub routes: Vec<Route>,
     pub foreign: Vec<ForeignRoute>,
+    /// İhracat primi isteyen bölgelerin bütçeden önceki prim tutarı (kuruş).
+    pub premium_need: u64,
 }
 
 /// Komşular arasında bir adım sayarak en kısa yolların ücreti; `freight`, malın
@@ -514,6 +516,7 @@ pub(crate) fn settle(
             deals,
             routes: Vec::new(),
             foreign: Vec::new(),
+            premium_need: 0,
         });
     };
     let mut offers = [0; N];
@@ -544,11 +547,11 @@ pub(crate) fn settle(
     // Yurt içi isteği kesilen satıcının yuvarlama artığı ihraç edilmez: yurt
     // içi alıcı önce gelir.
     let left = std::array::from_fn(|i| if rationed[i] { 0 } else { market.offers[i] });
-    let (exports, wanted) = match offer {
+    let (exports, wanted, premium_need) = match offer {
         Some(offer) => {
             abroad::exports(good, (&left, stalls), (&routes, &foreign), offer, freights)?
         }
-        None => (Vec::new(), [0; N]),
+        None => (Vec::new(), [0; N], 0),
     };
     foreign.extend(exports);
     let deals = deals(&market, (&routes, &foreign), wanted, Some(rules))?;
@@ -556,6 +559,7 @@ pub(crate) fn settle(
         deals,
         routes,
         foreign,
+        premium_need,
     })
 }
 

@@ -71,6 +71,8 @@ pub(crate) struct Offer<'a> {
     pub office: OfficeRules,
     /// Eşit kapılar arasındaki kuranın tohumu ve ay.
     pub draw: (u64, u32),
+    /// İhracat primi (kural yoksa ya da mal ihraç edilmiyorsa yok).
+    pub premium: Option<crate::trade::Premium>,
 }
 
 /// Doğrulanmış ve liste sırasına çevrilmiş dış ticaret.
@@ -110,6 +112,20 @@ fn region_of(key: &str) -> Option<usize> {
 
 fn bad<T>(reason: &'static str) -> Result<T, CompanyError> {
     Err(CompanyError::InvalidRules(reason))
+}
+
+/// Pazarların aldığı mallar (ihraç edilebilenler), tür numarasıyla; kural
+/// yoksa hepsi `false`.
+pub(crate) fn bought_abroad(rules: &CompanyRules) -> Vec<bool> {
+    let mut bought = vec![false; rules.facilities.len()];
+    for market in rules.foreign.iter().flat_map(|f| &f.markets) {
+        for kind in market.buys.keys().filter_map(|id| kind_of(rules, id)) {
+            if let Some(slot) = bought.get_mut(kind.index()) {
+                *slot = true;
+            }
+        }
+    }
+    bought
 }
 
 /// Pazarların sattığı mallar (ülkede kaynağı hiç olmayan malın tesisi buna

@@ -1,7 +1,8 @@
 //! Dış ticaretin ülke düzeyindeki hesabı (`docs/foreign-trade-plan.md`, §3.2):
 //! her dış gönderinin fiyatı ayın teklifine, taşıması adıma ve yollara, vergisi
 //! orana eşit; derinlik aşılmaz; ihracat yalnız yedeğin üstünden; tesislerin yurt
-//! dışı alım kayıtları gönderileriyle tutar; hazine yalnız gümrükle büyür.
+//! dışı alım kayıtları gönderileriyle tutar; hazine yalnız gümrükle büyür
+//! (ihracat primi `check_state`'te harcamadır).
 
 use moneywar_society::Region;
 
@@ -25,6 +26,8 @@ pub(crate) struct Outside<'a> {
     pub quotes: &'a [Vec<Quote>],
     pub treasury: (u64, u64),
     pub reserve_bps: u32,
+    /// İhracat priminin oranı (kural yoksa 0).
+    pub premium_bps: u32,
 }
 
 /// Ülkenin bütün dış gönderileri ve hazinesi.
@@ -63,7 +66,8 @@ fn freight_of(freights: &[Freights], good: Kind, (from, to): (Region, Region)) -
 
 /// Gönderinin fiyatı, taşıması ve vergisi ayın teklifinden; ucuz ithalatta marjlı
 /// varış yerel fiyattan küçük; ihracatta üreticinin fiyatı ve vergisi marjlı net
-/// fiyattan küçük.
+/// fiyattan küçük. Primli ihracatta prim fiyatın oranıdır; primsiz satış kârsız,
+/// primden sonra kârlıdır.
 fn is_priced(
     r: &ForeignRoute,
     olds: &[&Local; Region::COUNT],
@@ -117,13 +121,21 @@ fn is_priced(
             let margined = net.and_then(|n| {
                 ratio(n, u64::from(BPS - office.export_margin_bps), u64::from(BPS)).ok()
             });
+            let is_backed = |m: u128| {
+                share(r.price, outside.premium_bps).ok() == Some(r.premium)
+                    && own >= m
+                    && own < m + u128::from(r.premium)
+            };
             priced
                 && r.plant.is_none()
                 && r.kind.is_none()
                 && r.price == local.company.price
                 && Some(r.inland_freight) == freight_of(freights, r.good, (r.region, r.gateway))
                 && share(r.price, tariff.export_bps).ok() == Some(r.tariff)
-                && margined.is_some_and(|m| own < u128::from(m))
+                && margined.is_some_and(|m| match r.premium {
+                    0 => own < u128::from(m),
+                    _ => is_backed(u128::from(m)),
+                })
         }
     }
 }

@@ -75,6 +75,7 @@ fn play(stalls: &[Market; N], quotes: &[Quote], office: OfficeRules) -> Settled 
         },
         office,
         draw: (7, 1),
+        premium: None,
     };
     let paths = freights(&rules(), FREIGHT).unwrap();
     settle(Kind::RAW, stalls, &paths, Some(&rules()), Some(&offer)).unwrap()
@@ -234,6 +235,105 @@ fn an_export_needs_the_margin() {
     assert!(deal(443) > 0);
 }
 
+fn backed(stalls: &[Market; N], quotes: &[Quote], premium: Option<Premium>) -> Settled {
+    let offer = Offer {
+        quotes,
+        tariff: Tariff {
+            import_bps: 1_000,
+            export_bps: 0,
+        },
+        office: OFFICE,
+        draw: (7, 1),
+        premium,
+    };
+    let paths = freights(&rules(), FREIGHT).unwrap();
+    settle(Kind::RAW, stalls, &paths, Some(&rules()), Some(&offer)).unwrap()
+}
+
+/// İhracat primi: 0'da net 430 − 20 = 410, × 0,95 = 389 < 400, primsiz satış
+/// kârsız. %5 prim (20) ile 380 < 389: fark 9 → talep 20.000 × min(9 × 2 ÷ 380,
+/// %50) = 946 birim. Üretici kendi fiyatını (400) alır; birim başına 20'yi
+/// hazine öder. Bütçe isteğin yarısıysa yarısı gider; bütçe yoksa hiç gitmez
+/// ama istek (gelecek ayın payı için) aynı kalır. Kural yoksa istek de yok.
+#[test]
+fn a_premium_opens_an_unprofitable_export_within_its_budget() {
+    let mut stalls = calm_all();
+    stalls[0] = stall(400, 9_000, 800);
+    let buys = [quote(0, Side::Buys, (0, 430), 20_000)];
+    let rich = Premium {
+        rate_bps: 500,
+        budget: u64::MAX,
+    };
+    let settled = backed(&stalls, &buys, Some(rich));
+    let route = settled.foreign[0];
+    assert_eq!((route.units, route.price, route.premium), (946, 400, 20));
+    assert_eq!(settled.premium_need, 946 * 20);
+    assert_eq!(settled.deals[0].abroad.paid, 946 * 400);
+    assert_eq!(settled.deals[0].abroad_wanted, 946);
+    let half = backed(
+        &stalls,
+        &buys,
+        Some(Premium {
+            budget: 946 * 10,
+            ..rich
+        }),
+    );
+    assert_eq!(half.foreign[0].units, 473);
+    assert_eq!(half.premium_need, 946 * 20);
+    let broke = backed(&stalls, &buys, Some(Premium { budget: 0, ..rich }));
+    assert!(broke.foreign.is_empty());
+    assert_eq!(broke.premium_need, 946 * 20);
+    let plain = backed(&stalls, &buys, None);
+    assert!(plain.foreign.is_empty());
+    assert_eq!(plain.premium_need, 0);
+    // Prim yetmiyorsa (net 400 × 0,95 = 361 + 20 < 400) istek yok.
+    let far = [quote(0, Side::Buys, (0, 400), 20_000)];
+    let none = backed(&stalls, &far, Some(rich));
+    assert!(none.foreign.is_empty());
+    assert_eq!(none.premium_need, 0);
+}
+
+/// Primsiz kârlı ihracata prim verilmez: gönderiler primsiz oyunla aynıdır.
+#[test]
+fn a_profitable_export_gets_no_premium() {
+    let mut stalls = calm_all();
+    stalls[0] = stall(400, 9_000, 800);
+    let buys = [quote(0, Side::Buys, (0, 600), 20_000)];
+    let premium = Premium {
+        rate_bps: 500,
+        budget: u64::MAX,
+    };
+    let with = backed(&stalls, &buys, Some(premium));
+    let without = backed(&stalls, &buys, None);
+    assert_eq!(with.foreign, without.foreign);
+    assert!(with.foreign.iter().all(|r| r.premium == 0));
+    assert_eq!(with.premium_need, 0);
+}
+
+/// Primli istek pazarın derinliğini aşmaz: iki pazar aynı malı alır, her
+/// birine giden primli birim o pazarın derinliğinin içindedir ve her pazara
+/// prim yalnız orada kârsız olan satış için verilir.
+#[test]
+fn a_premium_stays_within_each_market_depth() {
+    let mut stalls = calm_all();
+    stalls[0] = stall(400, 90_000, 800);
+    let buys = [
+        quote(0, Side::Buys, (0, 430), 50),
+        quote(1, Side::Buys, (0, 700), 2_000),
+    ];
+    let premium = Premium {
+        rate_bps: 500,
+        budget: u64::MAX,
+    };
+    let settled = backed(&stalls, &buys, Some(premium));
+    let to = |partner: usize| {
+        let routes = settled.foreign.iter().filter(move |r| r.partner == partner);
+        routes.map(|r| (r.units, r.premium)).collect::<Vec<_>>()
+    };
+    assert_eq!(to(0), vec![(2, 20)]);
+    assert_eq!(to(1), vec![(1_000, 0)]);
+}
+
 /// Bu ay yurt dışından alan bölge aynı malı yurt dışına satmaz.
 #[test]
 fn a_region_does_not_import_and_export_the_same_good() {
@@ -293,6 +393,7 @@ fn a_gate_tie_is_drawn_from_the_seed() {
             tariff: Tariff::default(),
             office: OFFICE,
             draw: (seed, 1),
+            premium: None,
         };
         let found = sellers(Kind::RAW, &offer, &paths).unwrap();
         found[0].landing[1].map(|l| l.gate)
@@ -320,6 +421,7 @@ fn the_landed_price_is_the_cheapest_selling_market_with_tariff_and_freight() {
         },
         office: OFFICE,
         draw: (7, 1),
+        premium: None,
     };
     let paths = freights(&rules(), FREIGHT).unwrap();
     let landed = landed(Kind::RAW, &offer, &paths).unwrap();

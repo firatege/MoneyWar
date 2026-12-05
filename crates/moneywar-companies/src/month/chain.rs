@@ -36,6 +36,9 @@ pub(crate) struct Traded {
     pub routes: Vec<Route>,
     /// Bütün malların dış gönderileri (ithalat ve ihracat), ticaret sırasıyla.
     pub foreign: Vec<ForeignRoute>,
+    /// Mal başına (tür numarasıyla) ihracat primi isteyenlerin bütçeden önceki
+    /// prim tutarı.
+    pub premium_needs: Vec<(Kind, u64)>,
 }
 
 /// Bütün katmanların ticareti ve satıcıların işi. `offices` ve `openings`
@@ -52,7 +55,7 @@ pub(crate) fn trade(
     let order = offices[0].types.work_order()?;
     let mut middles = middles;
     let mut deals: [Vec<(Kind, RegionDeal)>; N] = std::array::from_fn(|_| Vec::new());
-    let (mut routes, mut foreign) = (Vec::new(), Vec::new());
+    let (mut routes, mut foreign, mut premium_needs) = (Vec::new(), Vec::new(), Vec::new());
     for layer in order.iter().skip(1) {
         for good in layer {
             let stalls = try_regions(|r| stall(&openings[r.index()], &middles[r.index()], *good))?;
@@ -65,6 +68,7 @@ pub(crate) fn trade(
             }
             routes.extend(settled.routes);
             foreign.extend(settled.foreign);
+            premium_needs.push((*good, settled.premium_need));
         }
         let mut each = middles.into_iter();
         middles = try_regions(|region| {
@@ -79,6 +83,7 @@ pub(crate) fn trade(
             deals,
             routes,
             foreign,
+            premium_needs,
         },
     ))
 }

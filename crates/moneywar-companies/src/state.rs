@@ -7,15 +7,19 @@
 //!   payı ve firmaların sahibine verdiği para. Tesis ve firma kasaları, fiyatlar
 //!   ve kararlar değişmez; değişen hazine ve dışarı giden tutardır.
 //! - **Gümrük** mal başına dönem dönem gözden geçirilir (`tariff`).
-//! - **Harcama** yalnız eğitim kalitesidir (`budget`); para bölgenin hanelerine
-//!   maaş olarak döner.
+//! - **Harcama** eğitim kalitesi (`budget`; para bölgenin hanelerine maaş olarak
+//!   döner) ve ihracat primidir (`premium`; eğitimden kalanla, para üreticiye).
 
 use moneywar_society::{Need as Want, Region, State, StepReport};
 use serde::Serialize;
 
 pub use budget::SchoolReport;
 pub(crate) use budget::educate;
-pub use rules::{Bounds, BudgetRules, EducationRules, StateRules, TariffPolicy, TaxRules};
+pub(crate) use premium::Candidate;
+pub use premium::PremiumReport;
+pub use rules::{
+    Bounds, BudgetRules, EducationRules, ExportSupport, StateRules, TariffPolicy, TaxRules,
+};
 pub(crate) use tariff::{Month, Seen, observe};
 pub use tariff::{Outcome, TariffReview};
 
@@ -23,11 +27,13 @@ use crate::{
     CompanyError, CompanyReport, CompanyRules, FirmReport, Kind,
     foreign::Foreign,
     math::{add, share},
+    trade::Premium,
 };
 use budget::Purse;
 use tariff::{Lane, Watch, review};
 
 mod budget;
+mod premium;
 pub(crate) mod rules;
 mod tariff;
 
@@ -35,14 +41,14 @@ const N: usize = Region::COUNT;
 
 /// Ayın devlet kaydı. Hazine: `closing = opening + import_tariffs +
 /// export_tariffs + dividend_tax − spending` (`books::check_state`);
-/// `spending ≤ allowance`, harcanınca `closing ≥ reserve`.
+/// `spending ≤ allowance`, harcanınca `opening − spending ≥ reserve`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct StateReport {
     pub opening: u64,
     pub import_tariffs: u64,
     pub export_tariffs: u64,
     pub dividend_tax: u64,
-    /// Harcama: bölgelerin eğitim bedellerinin toplamı.
+    /// Harcama: bölgelerin eğitim bedelleri ve ihracat primlerinin toplamı.
     pub spending: u64,
     pub closing: u64,
     /// Bu ayın harcama tavanı (yıllık bütçe ÷ 12; ilk yıl ve kural yokken 0) ve
@@ -60,6 +66,10 @@ pub struct StateReport {
     pub schools: [SchoolReport; N],
     /// Bu ayın gümrük incelemeleri (inceleme ayı değilse boş).
     pub reviews: Vec<TariffReview>,
+    /// Bu ayın ihracat primleri (bütçesi ya da ödemesi olan mallar; kural yoksa
+    /// boş).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub premiums: Vec<PremiumReport>,
 }
 
 /// Dünyada tutulan: mal başına (tür numarasıyla) güncel ithalat gümrüğü ve
@@ -71,6 +81,10 @@ pub(crate) struct Policy {
     purse: Purse,
     /// Bölge başına hanelere henüz ödenmemiş devlet parası.
     owed: [i64; N],
+    /// Mal başına (tür numarasıyla) geçen ayın prim isteği ve kıtlığı; prim
+    /// kuralı yoksa boş.
+    need: Vec<u64>,
+    short: Vec<bool>,
 }
 
 /// Ayın eğitim harcaması, toplum adımından önce: yılı dönmüş hesap ve bölge
@@ -92,6 +106,9 @@ pub(crate) struct Government {
     lanes: Vec<(bool, Lane)>,
     budget: Option<BudgetRules>,
     education: Option<EducationRules>,
+    support: Option<ExportSupport>,
+    /// Mal başına: bir dış pazar alıyor mu (ihraç edilebilir mi)?
+    exported: Vec<bool>,
     /// Eşitlik kurasının tohumu (`firms.tie_seed`, yoksa 0).
     seed: u64,
 }
@@ -133,12 +150,19 @@ impl Government {
             lanes,
             budget: state.and_then(|s| s.budget),
             education: state.and_then(|s| s.education),
+            support: state.and_then(|s| s.export_support),
+            exported: crate::foreign::bought_abroad(rules),
             seed: rules.firms.as_ref().and_then(|f| f.tie_seed).unwrap_or(0),
         })
     }
 
     pub(crate) const fn tax_bps(&self) -> u32 {
         self.tax_bps
+    }
+
+    /// İhracat priminin oranı; kural yoksa 0.
+    pub(crate) fn premium_bps(&self) -> u32 {
+        self.support.map_or(0, |s| s.max_bps)
     }
 
     /// Oyun başı: gümrükler veridedir.
@@ -148,7 +172,39 @@ impl Government {
             watch: vec![Watch::default(); self.lanes.len()],
             purse: Purse::default(),
             owed: [0; N],
+            need: Vec::new(),
+            short: Vec::new(),
         }
+    }
+
+    /// Ay başı: mal başına (tür numarasıyla) ihracat primi; `left`, eğitimden
+    /// kalan aylık tavandır. Kural yoksa boş.
+    pub(crate) fn premiums(
+        &self,
+        policy: &Policy,
+        left: u64,
+    ) -> Result<(Vec<Candidate>, Vec<Option<Premium>>), CompanyError> {
+        let Some(support) = self.support else {
+            return Ok((Vec::new(), Vec::new()));
+        };
+        let candidates: Vec<Candidate> = (self.lanes.iter().enumerate())
+            .map(|(k, (_, lane))| Candidate {
+                good: lane.good,
+                is_exported: self.exported.get(k).copied().unwrap_or(false),
+                was_short: policy.short.get(k).copied().unwrap_or(false),
+                is_discounted: policy.tariffs.get(k).is_some_and(|t| *t < lane.start),
+                need: policy.need.get(k).copied().unwrap_or(0),
+            })
+            .collect();
+        let premiums = premium::budgets(support, left, &candidates)?;
+        Ok((candidates, premiums))
+    }
+
+    /// İhraç edilebilen mallar (prim kuralı varsa), tür numarasıyla.
+    pub(crate) fn exported(&self) -> impl Iterator<Item = Kind> + '_ {
+        (self.lanes.iter().enumerate())
+            .filter(|(k, _)| self.support.is_some() && self.exported.get(*k) == Some(&true))
+            .map(|(_, (_, l))| l.good)
     }
 
     /// Ay başı: bütçe yılı döner, eğitim kalitesi bölgelere dağıtılır. `wages`
@@ -218,13 +274,11 @@ impl Government {
             watch[k] = next;
             reviews.push(record);
         }
-        let (purse, owed) = (old.purse, old.owed);
         Ok((
             Policy {
                 tariffs,
                 watch,
-                purse,
-                owed,
+                ..old.clone()
             },
             reviews,
         ))
@@ -279,6 +333,31 @@ impl Schools {
     pub(crate) const fn limits(&self) -> (u64, u64) {
         (self.purse.allowance, self.purse.reserve)
     }
+
+    /// Eğitimden sonra bu ay harcanabilecek para (ihracat primine).
+    pub(crate) fn rest(&self, treasury: u64) -> Result<u64, CompanyError> {
+        Ok(self.purse.cap(treasury).saturating_sub(self.spending()?))
+    }
+}
+
+impl Policy {
+    /// Ay sonu: gelecek ayın prim bütçesi için mal başına (tür numarasıyla) bu
+    /// ayın prim isteği ve kıtlığı. Prim kuralı yoksa çağrılmaz.
+    pub(crate) fn with_premium(self, need: Vec<u64>, short: Vec<bool>) -> Self {
+        Self {
+            need,
+            short,
+            ..self
+        }
+    }
+}
+
+/// Ayın ihracat primi kaydı: adaylar, bütçeler ve dış gönderiler.
+pub(crate) fn premium_reports(
+    (candidates, premiums): (&[Candidate], &[Option<Premium>]),
+    routes: &[crate::ForeignRoute],
+) -> Result<Vec<PremiumReport>, CompanyError> {
+    premium::reports(candidates, premiums, routes)
 }
 
 /// Oyundan dışarı giden kâr payları: bağımsız sahiplerin payı (tesislerin

@@ -217,13 +217,14 @@ pub struct ForeignReport {
 
 impl ForeignReport {
     /// Yöne göre gönderilen birim ve değer (ithalatta sınırdaki değer: pazar
-    /// fiyatı + dış taşıma; ihracatta üreticinin fiyatı).
+    /// fiyatı + dış taşıma; ihracatta dış alıcının ödediği: üreticinin fiyatı −
+    /// ihracat primi).
     #[must_use]
     pub fn value(&self, direction: Direction) -> (u128, u128) {
         (self.routes.iter().filter(|r| r.direction == direction)).fold((0, 0), |(u, v), r| {
             let unit = match direction {
                 Direction::Import => u128::from(r.price) + u128::from(r.sea_freight),
-                Direction::Export => u128::from(r.price),
+                Direction::Export => u128::from(r.price.saturating_sub(r.premium)),
             };
             (u + u128::from(r.units), v + u128::from(r.units) * unit)
         })

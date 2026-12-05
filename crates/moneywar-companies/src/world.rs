@@ -28,8 +28,8 @@ use crate::{
     },
     staff::Workers,
     stake::Shortfall,
-    state::{self, Government, Policy, Schools, Seen, StateReport},
-    trade::{self, Freights},
+    state::{self, Candidate, Government, Policy, Schools, Seen, StateReport},
+    trade::{self, Freights, Premium},
 };
 
 const GENERAL: usize = Job::General as usize;
@@ -114,7 +114,7 @@ type Dealt = (Settled, Vec<Purchase>, (Vec<Build>, Vec<Build>), Ties);
 type Closed = (
     [Local; Region::COUNT],
     [Closing; Region::COUNT],
-    (Vec<Route>, Vec<ForeignRoute>),
+    (Vec<Route>, Vec<ForeignRoute>, Vec<(Kind, u64)>),
 );
 
 /// Kuralları ve senaryosu doğrulanmış simülasyon.
@@ -276,17 +276,14 @@ impl Simulation {
     /// Toplum adımı başarısız olursa, bir sayı sınırı aşılırsa ya da
     /// hesaplar tam tutmazsa hata döner.
     pub fn step(&self, world: &World) -> Result<(World, MonthReport), CompanyError> {
-        let month = world
-            .society
-            .month()
-            .checked_add(1)
-            .ok_or(SocietyError::MonthOverflow)?;
+        let month = (world.society.month().checked_add(1)).ok_or(SocietyError::MonthOverflow)?;
         let (input, calm) = (self.scenario.input(month), self.calm.input(month));
         // Hesaplar, şirketin kaydından değil senaryonun maaşından kontrol edilir.
         let other_wages = input.regions.each_ref().map(|r| r.economy.wages[GENERAL]);
         let treasury = (&world.policy, world.treasury);
         let schools = (self.government).schools(treasury, &world.society, &other_wages, month)?;
         let dues = schools.dues()?;
+        let backed = (self.government).premiums(&world.policy, schools.rest(world.treasury)?)?;
         let openings = try_regions(|region| {
             let i = region.index();
             let (locals, guests) = general_workers(&world.society, region);
@@ -311,14 +308,13 @@ impl Simulation {
             let office = self.office(region, month);
             office.serve_households(&openings[i], &workers[i], &report)
         })?;
-        let offers = self.offers(&quotes, &world.policy.tariffs, month);
-        let (locals, closings, (routes, foreign)) =
+        let offers = self.offers(&quotes, (&world.policy.tariffs, &backed.1), month);
+        let (locals, closings, (routes, foreign, needs)) =
             self.close(&openings, middles, (&world.owners, &offers), month)?;
         let paid = (&workers, &other_wages, &input);
         self.check_books(world, (&locals, &closings), (&society, &report), paid)?;
         let olds = world.locals.each_ref();
-        let landed = self.landed(&offers)?;
-        let seen = self.observe((&olds, &closings), &landed)?;
+        let (landed, (seen, short)) = self.watch((&olds, &closings), &offers)?;
         let priced = (quotes.as_slice(), world.policy.tariffs.as_slice());
         let abroad = self.check_abroad((&olds, &closings), (&routes, foreign), priced, world)?;
         let reports: firm::Reports = closings.each_ref().map(|c| c.facilities.clone());
@@ -350,7 +346,8 @@ impl Simulation {
         firm::check_owned(&locals, &owners, self.firms.as_ref(), &self.types)?;
         let books = (&report, &reports, firm_reports.as_slice());
         let spent = (&schools, &closings.each_ref().map(homes));
-        let (state, policy) = self.govern(world, books, abroad.as_ref(), (&seen, spent, month))?;
+        let exports = (abroad.as_ref(), (&backed, needs.as_slice(), short));
+        let (state, policy) = self.govern(world, books, exports, (&seen, spent, month))?;
         let facilities = firm::join_reports(reports, materials, &kinds)?;
         let foreign = abroad.map(|a| ForeignReport {
             treasury: state.closing,
@@ -561,7 +558,7 @@ impl Simulation {
             offices[i].close(&openings[i], middle, &traded.deals[i], &owners[i])
         })?;
         let locals = closed.each_ref().map(|(local, _)| local.clone());
-        let sent = (traded.routes, traded.foreign);
+        let sent = (traded.routes, traded.foreign, traded.premium_needs);
         Ok((locals, closed.map(|(_, closing)| closing), sent))
     }
 
@@ -583,7 +580,7 @@ impl Simulation {
     fn offers<'a>(
         &'a self,
         quotes: &'a [Vec<Quote>],
-        tariffs: &[u32],
+        (tariffs, premiums): (&[u32], &[Option<Premium>]),
         month: u32,
     ) -> Vec<Option<Offer<'a>>> {
         let Some(foreign) = &self.foreign else {
@@ -597,6 +594,7 @@ impl Simulation {
                     tariff: current(foreign, tariffs, t.kind),
                     office: foreign.office,
                     draw: (foreign.seed, month),
+                    premium: premiums.get(t.kind.index()).copied().flatten(),
                 })
             })
             .collect()
@@ -658,6 +656,44 @@ impl Simulation {
             .collect()
     }
 
+    /// Ayın dış varış fiyatları, incelenen malların gözlemi ve ihraç edilebilen
+    /// malların kıtlığı.
+    fn watch(
+        &self,
+        month: (&[&Local; Region::COUNT], &[Closing; Region::COUNT]),
+        offers: &[Option<Offer<'_>>],
+    ) -> Result<Watched, CompanyError> {
+        let landed = self.landed(offers)?;
+        let seen = self.observe(month, &landed)?;
+        let short = self.shortages(month, &landed)?;
+        Ok((landed, (seen, short)))
+    }
+
+    /// İhraç edilebilen her malın (prim kuralı varsa) bu ayki kıtlığı, tür
+    /// numarasıyla: ülkede karşılanmayan talep var mı? Kural yoksa boş.
+    fn shortages(
+        &self,
+        (olds, closings): (&[&Local; Region::COUNT], &[Closing; Region::COUNT]),
+        landed: &[[Option<u64>; Region::COUNT]],
+    ) -> Result<Vec<bool>, CompanyError> {
+        let month = state::Month {
+            olds,
+            closings,
+            landed,
+        };
+        let goods: Vec<Kind> = self.government.exported().collect();
+        if goods.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut short = vec![false; self.types.len()];
+        for good in goods {
+            if let Some(slot) = short.get_mut(good.index()) {
+                *slot = state::observe(&month, good)?.unmet > 0;
+            }
+        }
+        Ok(short)
+    }
+
     /// Devletin ayı: dışarı giden kâr payı ve vergisi, eğitim harcaması, hazine,
     /// gümrük incelemesi, hesabı (`books::check_state`). `paid`, bölgelerin
     /// kayıtlarından devletin bu ay verdiği, ortalama maaştaki devlet payı ve
@@ -666,7 +702,7 @@ impl Simulation {
         &self,
         world: &World,
         (society, plants, firms): (&StepReport, &Reports, &[FirmReport]),
-        abroad: Option<&ForeignReport>,
+        (abroad, (backed, needs, short)): (Option<&ForeignReport>, Exports<'_>),
         (seen, (schools, paid), month): (&[Seen], (&Schools, &[Home; Region::COUNT]), u32),
     ) -> Result<(StateReport, Policy), CompanyError> {
         let out = state::outgoing(plants, firms)?;
@@ -674,10 +710,24 @@ impl Simulation {
         let (import_tariffs, export_tariffs) =
             abroad.map_or((0, 0), |a| (a.import_tariffs, a.export_tariffs));
         let income = add(add(import_tariffs, export_tariffs)?, dividend_tax)?;
-        let spending = schools.spending()?;
+        let routes = abroad.map_or(&[][..], |a| a.routes.as_slice());
+        let premiums = state::premium_reports((&backed.0, &backed.1), routes)?;
+        let paid_premiums = (premiums.iter()).try_fold(0, |sum, p| add(sum, p.paid))?;
+        let spending = add(schools.spending()?, paid_premiums)?;
         let closing = (add(world.treasury, income)?.checked_sub(spending))
             .ok_or(CompanyError::Inconsistent("hazine eksiye düşer"))?;
         let (policy, reviews) = self.government.next(&world.policy, seen, month)?;
+        let policy = if backed.0.is_empty() {
+            policy
+        } else {
+            let mut need = vec![0; self.types.len()];
+            for (good, amount) in needs {
+                if let Some(slot) = need.get_mut(good.index()) {
+                    *slot = *amount;
+                }
+            }
+            policy.with_premium(need, short)
+        };
         let (allowance, reserve) = schools.limits();
         let given = (paid.iter().map(|h| h.1.checked_mul(h.2)))
             .collect::<Option<Vec<u64>>>()
@@ -698,9 +748,10 @@ impl Simulation {
             school_gaps: state::school_gaps(society),
             schools: settled,
             reviews,
+            premiums,
         };
         let tax_bps = self.government.tax_bps();
-        books::check_state(&report, (plants, firms), (tax_bps, paid), month)?;
+        books::check_state(&report, (plants, firms), (tax_bps, paid), (routes, month))?;
         Ok((report, schools.close(policy, income, &settled)?))
     }
 
@@ -740,6 +791,7 @@ impl Simulation {
             quotes,
             treasury: (world.treasury, treasury),
             reserve_bps: trade.reserve_bps,
+            premium_bps: self.government.premium_bps(),
         };
         let pair = (self.freights.as_slice(), &self.types);
         books::check_foreign((olds, closings), (routes, &foreign), pair, &outside, month)?;
@@ -787,6 +839,17 @@ fn general_workers(society: &State, region: Region) -> (u64, u64) {
         .sum();
     (society.labor(region).employed_in(Job::General), guests)
 }
+
+/// Ayın ihracat primi: adaylar ve bütçeler (`Government::premiums`), mal
+/// başına bütçeden önceki prim isteği ve mal başına kıtlık (tür numarasıyla).
+/// Ayın dış varış fiyatları, gözlemler ve kıtlıklar (`watch`).
+type Watched = (Vec<[Option<u64>; Region::COUNT]>, (Vec<Seen>, Vec<bool>));
+
+type Exports<'a> = (
+    &'a (Vec<Candidate>, Vec<Option<Premium>>),
+    &'a [(Kind, u64)],
+    Vec<bool>,
+);
 
 /// Bölgenin devlet payı kaydı: devletin bu ay verdiği, ortalama maaştaki
 /// devlet payı ve maaş alan genel işçiler (şirketlerin kadrosu + diğerleri).
