@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::{
     Build, Decision, Direction, FirmReport, ForeignRoute, Kind, PayDecision, Purchase, Refound,
-    Route, TradeReason, World,
+    Route, StateReport, TradeReason, World,
 };
 
 /// Bir tesisin şirket olarak bir ayı. Para kuruştur; her ödemenin alıcısı
@@ -185,6 +185,9 @@ pub struct MonthReport {
     pub routes: Vec<Route>,
     /// Dış ticaret; kurallarda dış pazar yoksa `None`.
     pub foreign: Option<ForeignReport>,
+    /// Devlet: hazinenin satırları, dışarı giden kâr payı, okul açığı, gümrük
+    /// incelemeleri.
+    pub state: StateReport,
 }
 
 /// Bir ayın dış ticareti: gönderiler, gümrük, ay sonu hazine ve teklifler.

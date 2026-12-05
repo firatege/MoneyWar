@@ -38,6 +38,7 @@ mod rules;
 mod setup;
 mod staff;
 mod stake;
+mod state;
 pub mod trace;
 mod trade;
 mod world;
@@ -74,5 +75,6 @@ pub use rules::{
     OrderRules, ResourceRules, Shipping, StartRules, TradeRules,
 };
 pub use setup::in_kurus;
+pub use state::{Outcome, StateReport, TariffReview};
 pub use trade::{Direction, ForeignRoute, Route, RouteKind, TradeReason};
 pub use world::{Simulation, World};

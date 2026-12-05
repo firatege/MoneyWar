@@ -226,7 +226,7 @@ const fn route_code(kind: RouteKind) -> &'static str {
 }
 
 /// Ayın bütün olayları. `prev` önceki ayın kaydıdır (ilk ayda `None`): karar
-/// değişimleri ve hazine farkı ona göre yazılır.
+/// değişimleri ona göre yazılır.
 ///
 /// # Errors
 ///
@@ -252,7 +252,8 @@ pub fn events(
         }
     }
     out.extend(shipments(month, report)?);
-    out.extend(foreign(month, prev, report)?);
+    out.extend(foreign(month, report)?);
+    out.extend(state(month, report)?);
     out.extend(firms(month, report)?);
     Ok(out)
 }
@@ -540,16 +541,12 @@ fn shipments(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyErro
     Ok(out)
 }
 
-/// Dış ticaret (devletin ofisi) ve hazinenin değişimi. `amount` ödenen gümrük.
-fn foreign(
-    month: u32,
-    prev: Option<&MonthReport>,
-    report: &MonthReport,
-) -> Result<Vec<Event>, CompanyError> {
+/// Dış ticaret (devletin ofisi). `amount` ödenen gümrük.
+fn foreign(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
     let Some(trade) = &report.foreign else {
         return Ok(Vec::new());
     };
-    let mut out = Vec::with_capacity(trade.routes.len() + 1);
+    let mut out = Vec::with_capacity(trade.routes.len());
     for r in &trade.routes {
         let kind = match r.direction {
             Direction::Import => EventKind::Import,
@@ -574,14 +571,18 @@ fn foreign(
             ..Event::new(month, kind, Actor::State)
         });
     }
-    let before = prev
-        .and_then(|p| p.foreign.as_ref())
-        .map_or(0, |f| f.treasury);
-    if trade.treasury != before {
+    Ok(out)
+}
+
+/// Devlet: hazinenin değişimi.
+fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
+    let s = &report.state;
+    let mut out = Vec::new();
+    if s.closing != s.opening {
         out.push(Event {
-            amount: some(i128::from(trade.treasury) - i128::from(before))?,
-            before: some(before)?,
-            after: some(trade.treasury)?,
+            amount: some(i128::from(s.closing) - i128::from(s.opening))?,
+            before: some(s.opening)?,
+            after: some(s.closing)?,
             ..Event::new(month, EventKind::Treasury, Actor::State)
         });
     }

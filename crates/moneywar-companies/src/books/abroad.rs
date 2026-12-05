@@ -16,10 +16,12 @@ use crate::{
     trade::{Direction, Freights, RouteKind},
 };
 
-/// Ayın dış ticareti: kurallar, mal başına teklifler (tür numarasıyla), hazine
-/// (ay başı, ay sonu) ve satıcının yedeği.
+/// Ayın dış ticareti: kurallar, mal başına gümrük ve teklifler (tür numarasıyla),
+/// hazine (ay başı, gümrükten sonra) ve satıcının yedeği.
 pub(crate) struct Outside<'a> {
     pub foreign: &'a Foreign,
+    /// Mal başına bu ayın gümrüğü (ithalat oranı otomatik gümrükle değişebilir).
+    pub tariffs: &'a [crate::Tariff],
     pub quotes: &'a [Vec<Quote>],
     pub treasury: (u64, u64),
     pub reserve_bps: u32,
@@ -81,7 +83,9 @@ fn is_priced(
     let Some(local) = olds[r.region.index()].of(r.good) else {
         return false;
     };
-    let tariff = outside.foreign.tariff(r.good);
+    let Some(tariff) = outside.tariffs.get(r.good.index()).copied() else {
+        return false;
+    };
     let office = outside.foreign.office;
     let priced = r.units > 0 && r.market_price == gate.price && r.sea_freight == gate.sea;
     match r.direction {

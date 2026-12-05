@@ -623,8 +623,10 @@ fn freight_of(freights: &[Freights], good: Kind, (from, to): (usize, usize)) -> 
 }
 
 mod abroad;
+mod state;
 
 pub(crate) use abroad::{Outside, check_foreign};
+pub(crate) use state::check_state;
 
 #[cfg(test)]
 mod tests;
