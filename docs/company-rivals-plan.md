@@ -3266,6 +3266,173 @@ Ham: `out/test-mp.txt`, `test-mpY.txt`, `test-mpY6500.txt`, `test-mpY7000.txt`.
 **Ölçülmedi / çıkarım:** `price_crisis` kesiminin fazla olduğu (kural değişikliği denenmedi);
 6.000 ile 7.000 arasında 6.500'den başka değer; ücret tepkisi kapalı pazar fiyatı.
 
+## Fiyat krizinde sepet düşüşü: kapanan işler kısıt kalkınca hemen açılır, 2026-12-05
+
+Önceki bölümde pazar fiyatı açıkken sepet <%95 bölge-ayları 0'dan 27 (`mp`) ve 43'e
+(`mpY7000`) çıkıyordu; hepsi beş `price_crisis` oyununda, Karadeniz giysi ve mobilya, 74–80.
+ay. Mekanizma tek oyunda izlenmiş ve çıkarımdı. Bu bölüm onu beş oyunun ikisinde de (giysi,
+mobilya; `c`, `mp`, `mpY7000`) ay ay doğrular, kuralı düzeltir ve yeniden ölçer.
+`country.json` değişmedi (pazar fiyatı ülkede hâlâ kapalı). Düzenek `target/backup/s27`
+(`exp/` yeni kod, `expb/` HEAD `e1e228f` kodunun kopyası, `run.sh`, `analyze27.py`, `pair.py`,
+`runtests.sh`; ham `out/*.jsonl`, tablo `out/table-s27.md`, hikâyeler `out/st/` (önce) ve
+`out/st2/` (sonra), testler `out/test-*.txt`).
+
+### Doğrulanan mekanizma (ölçüldü, 5 oyun × 2 mal × 3 kural)
+
+Senaryonun olayı Karadeniz'de 61–72. ay fiyatlar ×1,5 (`price_crisis`, 6 ay toparlanma).
+
+1. **61. ay iki şok birden**: birim maliyet bir ayda %18–20 sıçrıyor (giysi 400 → 478,
+   mobilya 190 → 224; beş oyunda da aynı; sebebi bölge ücreti, çıkarım) ve hane talebi ~%13
+   düşüyor (giysi tesis talebi 10.250 → 9.230). Maliyet-artıda (`c`) fiyat maliyeti hemen
+   izliyor (432 → 476 → 490), tesis kârda kalıyor.
+2. **Pazar fiyatında fiyat 13 ay maliyetin altında** (beş oyunun on yuvasında da 13–14 ay;
+   `c`'de 1–2): baz maliyetle sıçrıyor (435 → 519) ama hedef bazın altında, çünkü tesisin
+   normal stoğu (1,5 aylık) azalan talebe göre fazla arz sayılıyor (arz/talep 1,25–1,34);
+   fiyat ayda farkın %25'iyle yürüyor. Zarar oyun başına giysi 5,6–5,7 M, mobilya 3,7–4,0 M
+   kuruş (`c` 0,5 M).
+3. **`BelowCost` kesimi tek başına fazla değil**: yalnız fiyat < birim maliyete bakıyor
+   (stoğa, gelecek talebe bakmıyor), ayda `staff_step_bps` (%5) kesiyor. Ama `c` de aynı
+   aylarda stok fazlası yüzünden (`Cutting`) aynı hızda kesiyor: 70. ayda kadro `c`'de 31–32,
+   pazar fiyatında 28–29; `c`'nin dibi 29. Üretim 61–70. aylarda iki kuralda neredeyse aynı.
+4. **Asıl fark kasa**: zarar kasayı 66–70. ayda bitiriyor. Kasa azken girdi siparişi kasadan
+   karşılanamıyor (mobilya 67–70. ay girdi alımı siparişin %54–64'ü), sonra bir ayda
+   `InputLimited` işleri 32 → 25'e indiriyor, ardından `CashLimit`. Kadronun dibi 22–25
+   (`c` 29), stoğun dibi 6.600–7.800 (`c` 9.700–13.100).
+5. **Geri dönüş yavaş, ama kasa ya da fiyat yüzünden değil**: 74. ayda fiyat maliyeti
+   geçiyor, sermaye çağrısı (çoğu oyunda 74. ay) ya da kâr kasayı dolduruyor (mobilya 80. ayda
+   2,9 M kuruş, fiyat maliyetin 1,8 katı), yine de tesis ayda bir adım (iş yerlerinin %5'i,
+   ~2 iş) açıyor, kadro ayda ~1 artıyor; talep 9.000'e dönerken üretim 6.300–8.400. Girdi
+   kısıtından sonra işleri bir kerede açan mevcut kural (`restarting`) çalışmıyor: kısıttan
+   sonraki `CashLimit` ayında "eksik" kasadan önceki istenen işle ölçüldüğü için hafıza
+   siliniyor.
+6. **Fiyatın gecikmesi**: 71–73. aylarda hedef maliyetin üstüne çıkmışken fiyat hâlâ altında
+   (giysi 72. ay hedef 511, fiyat 438, maliyet 485); `BelowCost` stok erirken 1–3 ay daha
+   kesiyor ve sermaye çağrısı (koşulu fiyat ≥ maliyet) gecikiyor. Etkisi küçük ama kalıntının
+   sebebi bu (aşağıda).
+
+Kontrolde düşüşü önleyen: fiyat maliyeti izlediği için kasa hiç erimiyor; girdi tam alınıyor,
+kasa sınırı yok, kadro 29'da kalıyor ve 13 bin stok toparlanmayı taşıyor.
+
+### Kural (uygulandı; yalnız `market_price` varken)
+
+`plan.rs`, `restarts` ve `choose`:
+
+- Pazar fiyatı kuralında işler **talepten başka bir sebeple** kapandığında hatırlanır: o ayın
+  kararı `BelowCost`, `CuttingLosses` ya da `CashLimit` ve kasadan **sonraki** işler bantla
+  birlikte talebin istediğinin (`needed`) altında. Mevcut "yeniden başlıyor" sayacı
+  (`Streaks::restarting`) kullanılır; yeni alan, yeni sayı yok.
+- Kısıt kalkınca (fiyat maliyeti karşılıyor) işler talebin istediği kadar, iş yerleri ve
+  kasayla sınırlı, **beklemeden** açılır; işçiler iş piyasasının dolma hızıyla gelir. Girdi
+  kısıtının kuralının aynısı. Victoria 3: zarar eden bina küçülür, kârlı olunca hemen işe
+  alır; kıtlıkta tesisi yalnız iş piyasası bekletir.
+- `BelowCost` artık yeniden başlamadan (ve zarar kesintisinden) önce sorulur: zararına satan
+  tesis işlerini yeniden açmaz. Kesim adımı ve tabanı aynı; zarar kesintisiyle çakışan ayda
+  yalnız kararın adı `BelowCost` olur.
+- Kural yokken her şey eski hâlinde: `restarts` eski koşulu (girdi kısıtı, kasadan önceki
+  istenen işler) aynen kullanır, `is_below_cost` hiç doğru dönmez. Deneyde `c` iki kodla
+  bayt bayt aynı; `company-trace check` 100/100 ve 20/20.
+
+**Sahip adına verilen kararlar**: (a) Kesim hızı değiştirilmedi: ölçümde `BelowCost` `c`'nin
+stok kesiminden hızlı değil. (b) "Kıtlık görünürken kesme" (stok yedeğin altındayken
+`BelowCost` kesmesin) seçilmedi: kesim kıtlıktan aylar önce, stok varken oluyor; ayrı kural
+gerektiriyor (aşağıda deneme olarak ölçüldü). (c) Sermaye çağrısının koşulu (fiyat ≥ maliyet)
+gevşetilmedi: zararına satan tesise para konmaz. (d) Kasa azken girdi alımı kasadan
+karşılanmaya devam ediyor: para yoktan çıkmaz. (e) `CuttingLosses` da hatırlanan sebeplere
+kondu: o da talep değil, zarar ve kasa yüzünden keser.
+
+### Ölçüm (ülke, 50 oyun × 500 ay, eşli; `b` = değişiklikten önceki kod, ötekiler yeni kod)
+
+`mp` = pazar fiyatı 2.500 (bant 2.500–17.500) + ücret tepkisi (9.000, 200); `mpY` = `mp` +
+Marmara ve Ege tomruk verimi 7.000 (bellekte). `mpb` ve `mpYb` s26'nın `mp` ve `mpY7000`
+çıktılarıyla bayt bayt aynı.
+
+| ölçü | c | mpb | mp | mpYb | mpY |
+|---|---|---|---|---|---|
+| **sepet <%95 bölge-ay (toplam) / oyun** | **0 / 0** | 27 / 5 | **5 / 4** | 43 / 5 | **0 / 0** |
+| yerleri | — | Karadeniz giysi 24, mobilya 3 | Karadeniz giysi 5 | Karadeniz mobilya 27, giysi 16 | — |
+| gıda / ısınma / sepet min bps | 13.601 / 13.859 / 10.000 | 13.396 / 12.981 / 8.214 | 13.359 / 13.536 / 9.098 | 13.738 / 13.004 / 7.844 | 13.695 / 13.368 / 9.665 |
+| **kapanan tesis /oyun** | 0 | 1,88 | 1,98 | 0 | 0 |
+| kapanışlar | — | Marmara tomruk 49 (ortanca 52. ay), Ege tomruk 45 (106.) | Marmara 50 (52.), Ege 49 (111.) | — | — |
+| hazine 500. ay M TL ort / en düşük | 7,86 / 5,61 | 8,38 / 5,75 | 8,36 / 5,73 | 8,31 / 5,69 | 8,30 / 5,69 |
+| en büyük firma seviye payı bps ort / en çok | 1.800 / 1.955 | 1.797 / 1.987 | 1.805 / 1.952 | 1.768 / 1.909 | 1.764 / 1.933 |
+| en büyük firma ciro payı bps ort / en çok | 1.747 / 2.371 | 1.728 / 2.298 | 1.754 / 2.142 | 1.852 / 2.420 | 1.835 / 2.690 |
+| bağımsız seviye payı bps ort / medyan | 1.328 / 1.345 | 1.346 / 1.304 | 1.345 / 1.265 | 1.527 / 1.503 | 1.536 / 1.489 |
+| işsiz son 60 kişi / bps | 2.060 / 744 | 2.080 / 750 | 2.081 / 750 | 2.011 / 726 | 2.012 / 727 |
+| boş iş ; işgücü − iş | 1.916 ; 153 | 1.810 ; 278 | 1.811 ; 278 | 1.848 ; 172 | 1.847 ; 174 |
+| tesis işi / genel kadro / iş yeri (son 60) | 7.031 / 5.881 / 8.768 | 6.901 / 5.823 / 8.424 | 6.901 / 5.822 / 8.425 | 6.948 / 5.867 / 8.494 | 6.947 / 5.867 / 8.499 |
+| karşılanmayan hane ; girdi eksiği ; artık (24+, birim/oyun) | 0 ; 0 ; 16.392 | 583 ; 8.446 ; 105.687 | 91 ; 5.661 ; 84.788 | 983 ; 54 ; 20.643 | 12 ; 32 ; 19.478 |
+| kurdurma /oyun ; kaldırılan iş yeri /oyun | 241,3 ; 100,2 | 225,4 ; 201,0 | 226,7 ; 206,1 | 219,2 ; 34,4 | 219,4 ; 35,0 |
+| zarar ayı (tesis-ay, 24+) /oyun ; bps | 157 ; 31 | 188 ; 37 | 180 ; 36 | 164 ; 32 | 164 ; 32 |
+| 12+ ay üst üste zarar eden yuva /oyun | 2,28 | 2,70 | 2,64 | 1,86 | 1,82 |
+| kasa sınırı tesis-ay /oyun (500. ayda hâlâ) | 0 (0) | 85,1 (0) | 87,4 (0) | 0,4 (0) | 0,2 (0) |
+| sermaye çağrısı /oyun ; firmadan / dışarıdan (`capital_outside`) TL/yıl | 0 ; 0 / 0 | 1,62 ; 0 / 532 | 1,14 ; 0 / 367 | 0,10 ; 0 / 10 | 0,20 ; 0 / 20 |
+| BelowCost tesis-ay ; fiyat < birim maliyet tesis-ay /oyun | 0 ; 2,3 | 75,5 ; 62,3 | 75,4 ; 66,1 | 24,1 ; 18,3 | 23,8 ; 16,5 |
+| tesis satışı M TL/yıl 1–60 / 261–500 / 441–500 | 34,73 / 35,30 / 35,44 | 35,41 / 35,50 / 35,55 | 35,32 / 35,49 / 35,53 | 35,18 / 35,58 / 35,62 | 35,09 / 35,58 / 35,62 |
+| tesis satışı M birim/yıl 1–60 / 261–500 / 441–500 | 9,559 / 9,697 / 9,738 | 9,462 / 9,679 / 9,725 | 9,475 / 9,680 / 9,726 | 9,526 / 9,690 / 9,737 | 9,536 / 9,689 / 9,737 |
+| tesis kadrosu 1–60 / 261–500 | 5.805 / 5.848 | 5.754 / 5.793 | 5.755 / 5.791 | 5.769 / 5.834 | 5.772 / 5.834 |
+| firma nakdi 500. ay M TL ; en zengin ÷ en fakir | 25,82 ; 1,14 | 26,41 ; 1,15 | 26,26 ; 1,16 | 27,54 ; 1,19 | 27,53 ; 1,19 |
+| ithalat ; ihracat TL/yıl | 113.010 ; 43.251 | 116.224 ; 26.422 | 113.775 ; 26.857 | 114.384 ; 26.187 | 112.233 ; 26.347 |
+
+Eşli (sonra − önce, 50 oyun): `mp` sepet <%95 5 oyunda azaldı (hiçbirinde artmadı), sepet min
++90 (5 oyunda arttı), kapanış 6 oyunda +1, 1 oyunda −1 (Ege ormanı 45 → 49 oyunda kapanıyor),
+satış TL/yıl ort −12,5 bin (21/29), kadro −1,9; `mpY` sepet 5 oyunda azaldı, sepet min +187,
+gıda min −52 (12/37), kapanış 0, satış +3,2 bin, kadro 0.
+
+Beş oyunda hikâye (`out/st2/`): fiyat yine 13 ay maliyetin altında, zarar aynı, ama
+`CashLimit`/`InputLimited` ayları 3–5'ten 1–2'ye iniyor, 74/75. ayda işler bir kerede talebe
+açılıyor (giysi 26 → 36), kadro ayda ~2 artıyor; stoğun dibi 8.100–12.000.
+
+### Kalıntı (`mp`, ölçüldü)
+
+`mp`'de 4 oyunda Karadeniz giysi 76–77. ay (5 bölge-ay; en kötü sepet %90,98). Sebep 6. madde:
+71–73. ayda fiyat gecikmesiyle `BelowCost` stok erirken kesmeye devam ediyor, işler sermaye
+çağrısından sonra (75. ay) açılıyor, kadroyu iş piyasasının dolma hızı bekletiyor. `mpY`'de aynı
+yuva aynı yolda %95'in hemen üstünde kalıyor (fark bir işçi). Uygulanmamış deneme (kod geri
+alındı): "stok, beklenen talep + yedeğin altındayken `BelowCost` kesmez" ile `mp` 5 → 0, `mpY` 0
+→ 0; ama `mp`'de girdi eksiği 5.661 → 10.467, zarar ayı 180 → 216, sermaye çağrısı 1,14 →
+2,46 (yoksul ormanlar daha uzun zararda kalıyor). Seçilmedi; karar sahibin.
+
+### Güvence testleri (anahtar açık; `country.json` geçici değiştirildi, geri kondu, `cmp` ile aynı)
+
+| test | mp | mpY 7.000 |
+|---|---|---|
+| `no_facility_stops` | **kırılıyor** (baseline 15. ay Marmara, 2 yer: orman) | geçiyor |
+| `public::the_state_builds_from_the_pool_and_owns_the_new_levels` | **kırılıyor** (devlet 12. ayda Güneydoğu petrolüne kuruyor) | geçiyor |
+| `the_quick_country_trace_matches_the_record` | kırılıyor (beklenen: iz anahtarsız kayıtlı; 10 senaryonun hepsi) | kırılıyor (beklenen) |
+| `events::tests::facility_changes_become_events` | kırılıyor (gösterim) | kırılıyor (gösterim) |
+| `events::tests::a_real_game_produces_the_common_kinds` | kırılıyor (gösterim) | kırılıyor (gösterim) |
+| diğerleri | 526 geçti | 528 geçti |
+
+Liste değişiklikten öncekiyle (s26) aynı; yeni kural yeni bir güvenceyi kırmadı. Ham:
+`out/test-mp.txt`, `out/test-mpY7000.txt`; anahtarsız bütün testler `out/test-c.txt` (hepsi geçti).
+
+İki `events` testi (değiştirilmedi): ikisi de paylaşılan `reports()` kaydını kullanır; o kayıt
+**ülke dosyasından** (`include_str!("../../scenarios/country.json")`) kurallarla, `together`
+senaryosunda 120 ay oynanır. (1) `facility_changes_become_events` elle değiştirilmiş bir kayıtta
+fiyat değişiminin `EventKind::Price` (`facility.price`) olayı olmasını bekler; anahtar açıkken
+fiyat olayı pazardan gelir, listede `Price` yok, sonda `MarketPrice` var. (2)
+`a_real_game_produces_the_common_kinds` gerçek oyunda `facility.price` görmeyi bekler; anahtar
+açıkken yalnız `market.price` çıkar. İkisinin koruduğu şey maliyet-artı fiyatın olay gösterimi;
+`tests/country.rs`'teki `cost_plus()` gibi anahtarsız bir kopyayla (`market_price: None,
+wage_response: None`) koşsalar korudukları zayıflamaz. Ama kayıt bütün `events` testlerinde
+ortak: yalnız bu ikisi için ayrı bir maliyet-artı kaydı gerekir (ikinci 120 aylık oyun), ve
+anahtar açıkken `market.price` gösterimini bekleyen bir eşi eklenmeli. Karar sahibin.
+
+### Karar kuralı
+
+| koşul | mp | mpY 7.000 |
+|---|---|---|
+| güvence testleri (iz ve iki `events` gösterim testi hariç) | tutmadı (`no_facility_stops`, `public`) | tuttu |
+| kapanış ≤ 0,5 | tutmadı (1,98) | tuttu (0) |
+| sepet <%95 ≤ kontrol (0) | tutmadı (5) | **tuttu (0)** |
+| gıda min ≥ 9.500 | tuttu (13.359) | tuttu (13.695) |
+
+**Sahibe**: sepet engeli orman cevabından bağımsız olarak kalktı (veri değişirse tamamen, veri
+aynı kalırsa 5 bölge-aylık kalıntıyla). Pazar fiyatını açmadan önce kalan: (1) ormanlar
+(`mp`'de kapanış, `no_facility_stops`, `public` testi; verim 7.000'de yok), (2) ülke izinin
+anahtarla yeniden kaydı, (3) iki `events` testinin pazar fiyatı gösterimine göre karara
+bağlanması.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
