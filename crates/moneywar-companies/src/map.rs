@@ -72,6 +72,12 @@ pub struct RegionSummary {
     pub food_stock: u64,
     pub food_sold: u64,
     pub food_cover_tenths: Option<u64>,
+    /// Hanelerin bu ay aldığı, bütün mallarda birim: temel sepet ve gelirle
+    /// esneyen ek tüketim (`extra`), ek tüketime ödenen. Kişi başı tüketim
+    /// `(bought + extra_bought) / population`.
+    pub bought: u64,
+    pub extra_bought: u64,
+    pub extra_spent: u64,
     /// Açık tesislerin seviye toplamı.
     pub levels: u64,
     pub facilities: Vec<FacilitySummary>,
@@ -237,6 +243,9 @@ fn summary(
         food_cover_tenths: food_stock
             .checked_mul(10)
             .and_then(|s| s.checked_div(food_sold)),
+        bought: (local.markets.iter()).try_fold(0, |t, m| add(t, m.sold))?,
+        extra_bought: (local.markets.iter()).try_fold(0, |t, m| add(t, m.extra_sold))?,
+        extra_spent: (local.markets.iter()).try_fold(0, |t, m| add(t, m.extra_paid))?,
         levels: (facilities.iter()).try_fold(0, |t, f| add(t, u64::from(f.levels)))?,
         facilities,
         owners: owners(world, region)?,

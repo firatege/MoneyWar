@@ -191,9 +191,13 @@ fn middle(office: &Office, opening: &Opening) -> Midmonth {
             available: 100,
             price: bakery.desk.company.price,
             paid: 100 * bakery.desk.company.price,
+            extra_demand: 0,
+            extra_sold: 0,
+            extra_paid: 0,
         }],
         pay_balance: 0,
         state: Vec::new(),
+        extra_budget: 0,
     }
 }
 
@@ -505,6 +509,7 @@ fn buyer_order_does_not_change_results() {
                 markets: middle.markets.clone(),
                 pay_balance: 0,
                 state: Vec::new(),
+                extra_budget: 0,
             },
         );
         let flour = [(FLOUR, region_deal(&traded, i, FLOUR).clone())];

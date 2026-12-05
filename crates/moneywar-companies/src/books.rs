@@ -9,6 +9,7 @@ use crate::{
     Company, CompanyError, CompanyReport, Kind, Materials, MaterialsReport, Plant, RegionReport,
     Route, RouteKind,
     company::Local,
+    extra::{self, Extra},
     kinds::{FacilityType, Feed, Households, Input, Types},
     math::BPS,
     month::Closing,
@@ -147,7 +148,7 @@ pub(crate) fn check(
     pair: (&Local, &Local),
     closing: &Closing,
     (society, payroll): (&StepReport, &Payroll),
-    types: &Types,
+    (types, extra): (&Types, Option<&Extra>),
 ) -> Result<(), CompanyError> {
     let Some(roles) = roles(pair, closing, types) else {
         return Err(broken(region, society.month, "tesis"));
@@ -182,6 +183,17 @@ pub(crate) fn check(
             is_sale_real(&roles, closing, (society, region), types),
         ),
         ("pazar", is_market_right(&roles, closing, types)),
+        (
+            "ek tüketim",
+            extra::is_right(
+                extra,
+                r,
+                (
+                    &society.income[region.index()].groups,
+                    &consumer_kinds(&roles, types),
+                ),
+            ),
+        ),
         ("kasa", every(is_cash_balanced)),
         ("seviye", every(are_levels_whole)),
         (
@@ -529,6 +541,10 @@ fn is_sale_real(
         })
 }
 
+fn consumer_kinds(roles: &Roles, types: &Types) -> Vec<Kind> {
+    roles.consumers(types).iter().map(|f| f.old.kind).collect()
+}
+
 fn is_market_right(roles: &Roles, closing: &Closing, types: &Types) -> bool {
     let (consumers, markets) = (roles.consumers(types), &closing.region.markets);
     consumers.len() == markets.len()
@@ -537,8 +553,9 @@ fn is_market_right(roles: &Roles, closing: &Closing, types: &Types) -> bool {
             let (wanted, units) = roles.state(plant.old.kind);
             let with_state = [
                 market.needed.checked_add(wanted),
-                market.demand.checked_add(wanted),
-                market.sold.checked_add(units),
+                (market.demand.checked_add(market.extra_demand))
+                    .and_then(|d| d.checked_add(wanted)),
+                (market.sold.checked_add(market.extra_sold)).and_then(|s| s.checked_add(units)),
             ];
             market.good == plant.old.kind
                 && [Some(r.needed), Some(r.demand), Some(r.sold)] == with_state

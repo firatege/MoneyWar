@@ -94,7 +94,7 @@ impl Month {
             (&self.old(), new),
             closing,
             (society, &payroll),
-            &types(),
+            (&types(), None),
         ) {
             Ok(()) => None,
             Err(CompanyError::BooksBroken { book, .. }) => Some(book),

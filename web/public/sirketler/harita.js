@@ -245,6 +245,11 @@
     figure(dl, "Ortalama maaş", lira(r.average_wage));
     figure(dl, "Sepet", lira(r.basket));
     figure(dl, "Gıda stoğu", nf.format(r.food_stock), food === null ? "–" : nf1.format(food) + " ay");
+    const bought = r.bought || 0, extra = r.extra_bought || 0;
+    if (r.population > 0 && r.bought !== undefined) {
+      figure(dl, "Kişi başı tüketim", nf1.format((bought + extra) / r.population), "birim / ay");
+    }
+    figure(dl, "Ek tüketim", nf.format(extra), "birim, " + lira(r.extra_spent || 0));
     figure(dl, "Tesis seviyesi", nf.format(r.levels));
 
     const trade = el("dl", "trade");

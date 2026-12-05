@@ -55,6 +55,8 @@ pub fn in_kurus(scenario: &Scenario) -> Scenario {
 pub(crate) struct Rulebook {
     pub common: CompanyRules,
     types: Vec<TypeRules>,
+    /// Gelirle esneyen hane talebi; kural yoksa yok.
+    pub extra: Option<crate::extra::Extra>,
 }
 
 impl Rulebook {
@@ -68,6 +70,7 @@ impl Rulebook {
             types: (types.all())
                 .map(|t| t.rules(rules, region))
                 .collect::<Result<_, _>>()?,
+            extra: crate::extra::resolve(rules, types)?,
         })
     }
 
@@ -207,6 +210,7 @@ pub(crate) fn start_local(
     let book = Rulebook {
         common: rules.common.clone(),
         types: own,
+        extra: rules.extra.clone(),
     };
     Ok((setup, local, book))
 }

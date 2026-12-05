@@ -10,6 +10,7 @@ use crate::{
     Company, CompanyError, CompanyReport, CompanyRules, Decision, FacilityReport, Founding, Kind,
     MarketReport, Materials, MaterialsReport, PayDecision, Plant, Project, RegionReport,
     company::{Local, Streaks},
+    extra::ExtraSale,
     finance,
     holdings::Holdings,
     inputs::{self, Bin},
@@ -206,6 +207,15 @@ impl Office<'_> {
         if staffing.len() != opening.desks.len() {
             return Err(CompanyError::Inconsistent("şirket eksik"));
         }
+        let extra_budget = (self.rules.extra.as_ref())
+            .map(|e| {
+                e.budget(
+                    &society.income[self.region.index()].groups,
+                    opening.shared.basket,
+                )
+            })
+            .transpose()?
+            .unwrap_or(0);
         let mut markets = Vec::new();
         let mut state = Vec::new();
         let mut stages = Vec::with_capacity(staffing.len());
@@ -215,7 +225,9 @@ impl Office<'_> {
                 continue;
             }
             let sold = household_sale(plant, society, self.region)?;
-            markets.push(describe_market(plant, &sold)?);
+            let extra = self.extra_sale(plant, &sold, extra_budget)?;
+            markets.push(describe_market(plant, &sold, extra)?);
+            let sold = with_extra(sold, extra)?;
             let (sold, bought) = self.for_state(plant, sold, orders)?;
             state.extend(bought);
             let kitchen = cook(plant, staffing, sold, self.rules.of(plant.kind)?)?;
@@ -230,7 +242,26 @@ impl Office<'_> {
             markets,
             pay_balance: pay::close_balance(opening.pay_balance, employers, &sides)?,
             state,
+            extra_budget,
         })
+    }
+
+    /// Hanelerin bu maldan ek alımı (`extra`): temel alımdan artan stoktan.
+    fn extra_sale(
+        &self,
+        plant: &PlantDesk,
+        sold: &Sold,
+        budget: u64,
+    ) -> Result<ExtraSale, CompanyError> {
+        let Some(extra) = &self.rules.extra else {
+            return Ok(ExtraSale::default());
+        };
+        let company = &plant.desk.company;
+        extra.sale(
+            (plant.kind.index(), budget),
+            (sold.needed, company.price),
+            (company.stock, sold.sale.sold),
+        )
     }
 
     /// Devletin bu tesisten alımı (sipariş varsa): diğer alıcılardan sonra
@@ -296,8 +327,14 @@ impl Office<'_> {
             markets,
             pay_balance,
             state,
+            extra_budget,
         } = middle;
-        let region = describe_region(opening, (others, pay_balance), (markets, state), exported);
+        let region = describe_region(
+            opening,
+            (others, pay_balance, extra_budget),
+            (markets, state),
+            exported,
+        );
         let (mut facilities, mut reports, mut materials) = (Vec::new(), Vec::new(), Vec::new());
         let mut matched = 0;
         let stages = opening.desks.iter().zip(stages).zip(ledgers);
@@ -528,6 +565,8 @@ pub(crate) struct Midmonth {
     pay_balance: i64,
     /// Devlete satışlar, tesis sırasıyla (hanelere satanlar önce).
     state: Vec<BuyLine>,
+    /// Hanelerin ek harcama bütçesi (`extra`).
+    extra_budget: u64,
 }
 
 /// Bölgenin ay sonu kayıtları.
@@ -699,7 +738,11 @@ fn trade_sale(deal: &RegionDeal) -> Result<Sold, CompanyError> {
 
 /// Bir tüketim malının bölgedeki pazarı: hanelerin tesisten aldığı ve
 /// ödedikleri; satılabilecek, tesisin ay başı stoğudur.
-fn describe_market(plant: &PlantDesk, sold: &Sold) -> Result<MarketReport, CompanyError> {
+fn describe_market(
+    plant: &PlantDesk,
+    sold: &Sold,
+    extra: ExtraSale,
+) -> Result<MarketReport, CompanyError> {
     let company = &plant.desk.company;
     Ok(MarketReport {
         good: plant.kind,
@@ -709,6 +752,21 @@ fn describe_market(plant: &PlantDesk, sold: &Sold) -> Result<MarketReport, Compa
         available: company.stock,
         price: company.price,
         paid: mul(sold.sale.sold, company.price)?,
+        extra_demand: extra.demand,
+        extra_sold: extra.sold,
+        extra_paid: extra.paid,
+    })
+}
+
+/// Tesisin satışı: temel ve ek alım birlikte (ihtiyaç yalnız temel).
+fn with_extra(sold: Sold, extra: ExtraSale) -> Result<Sold, CompanyError> {
+    Ok(Sold {
+        needed: sold.needed,
+        sale: Sale {
+            demand: add(sold.sale.demand, extra.demand)?,
+            sold: add(sold.sale.sold, extra.sold)?,
+            money: add(sold.sale.money, extra.paid)?,
+        },
     })
 }
 
@@ -717,7 +775,7 @@ fn describe_market(plant: &PlantDesk, sold: &Sold) -> Result<MarketReport, Compa
 /// pazarları; `(others, pay_balance)`, ay ortasındaki diğer işçiler ve maaş hesabı.
 fn describe_region(
     opening: &Opening,
-    (others, pay_balance): (u64, i64),
+    (others, pay_balance, extra_budget): (u64, i64, u64),
     (markets, state_sales): (Vec<MarketReport>, Vec<BuyLine>),
     [exported, exported_abroad, abroad_wanted]: [Vec<u64>; 3],
 ) -> RegionReport {
@@ -731,6 +789,7 @@ fn describe_region(
         wage_bonus: opening.wage_bonus,
         basket: opening.shared.basket,
         essentials: opening.shared.essentials,
+        extra_budget,
         exported,
         exported_abroad,
         abroad_wanted,

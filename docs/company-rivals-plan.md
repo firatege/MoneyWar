@@ -2887,6 +2887,122 @@ bölgedeki ormanın maliyeti. Açmak için ya orman verimi/maliyeti veride gözd
 kapanan tesisin zincirindeki (kereste, mobilya) girdi ithalatı kıtlığı karşılamalı; ikisi de
 bu işin dışında (karar sahibin).
 
+## Gelirle esneyen hane talebi, 2026-12-05
+
+Para haritasının 1. adımı. Haneler bugün temel sepeti alıyor, gelirin sepeti aşan kısmı ay
+sonunda yok oluyordu (27,9 M TL/yıl). Kural (`extra.rs`, veri anahtarı `household_demand`)
+bu paranın bir kısmını mal talebine çevirir. Anahtar yoksa oyun aynı (gıda izi 100/100,
+ülke izi 20/20; `food.json` değişmedi).
+
+### Kural
+
+- Her bölgede her gelir grubu için fazla = gelir − kişi × sepet (pazar fiyatlarıyla sepet,
+  `RegionReport.basket`), artıysa. Sepetin altındaki grup ek almaz, davranışı aynı.
+- Ek bütçe = fazlaların toplamının `spend_extra_bps`'i. Bütçe mallara gelir esnekliklerine
+  (`elasticity`) göre paylaşılır; malın payı fiyatına bölünerek birime döner (fiyat artarsa
+  daha az birim), malın temel ihtiyacının `max_extra_bps` katını aşamaz.
+- Kıt malda önce temel sepet alınır, ek tüketim artan stoktan; devlet alımı ikisinden sonra.
+- Refah ve sepet karşılaması temel sepete göre kalır; toplum crate'i ve ona giden girdiler
+  değişmedi. Ek tüketim ayrı yazılır: `MarketReport.extra_demand / extra_sold / extra_paid`,
+  `RegionReport.extra_budget`. Tesisin talebi ve satışı temel + ektir (üretim ve zincir buna
+  göre büyür).
+- Para yoktan çıkmaz: ek ödenen ≤ bütçe ≤ harcanmayan gelir. Defter denetimi ("ek tüketim",
+  `extra::is_right`) bütçeyi gelir gruplarından yeniden hesaplar; her malın ödediği
+  `satılan × fiyat`, alınan `min(istenen, temel alımdan artan stok)`, istenen kendi bütçe
+  payını ve tavanını aşmaz. Harcanmayan kısım bugünkü gibi yok olur (hanede birikim yok).
+- Rapor: haritanın bölge verisine `bought`, `extra_bought`, `extra_spent`; bölge panelinde
+  "Kişi başı tüketim" (temel + ek, birim/ay) ve "Ek tüketim" satırları. Aylık 7 × mal olay
+  satırı eklenmedi.
+
+**Sahip adına kararlar.** Esneklikler pay ağırlığıdır (bps): gıda 2.000, ısınma yakıtı
+2.000, giysi 10.000, ev eşyası 15.000, mobilya 15.000. Engel yasası: gelir artınca gıda ve
+yakıt harcaması az artar (esneklik < 1), giyim ≈ 1, dayanıklı mal ve mobilya > 1; oranlar
+bütçenin %4,5 / %4,5 / %22,7 / %34,1 / %34,1'i. Tavan `max_extra_bps` 10.000 (ek tüketim
+temel ihtiyacın en çok 1 katı; doyum). Ek alım temel sepetten sonra, devletten önce (hane
+tüketimi önce gelir). Esneklik yalnız hanelere satılan malda yazılabilir (doğrulanır).
+
+### Testler
+
+`extra::tests`: yalnız sepeti aşan gelir sayılır; birim = para ÷ fiyat, tavan ve kıt stokta
+önce temel; kural doğrulaması; harcama payı 0 iken oyun anahtarsızla aynı (24 ay); gıda
+senaryosunda ek alım olur, temel pazar aynı kalır, tesis satışı temel + ek (60 ay hatasız);
+defter kurcalanmış bütçeyi, ödemeyi ve isteği yakalar.
+
+### Ölçüm (ülke, 50 oyun × 500 ay, eşli; kontrol c0b = İş 1'in son hâli, anahtarsız)
+
+hd10 / hd25 / hd50 = `spend_extra_bps` 1.000 / 2.500 / 5.000 (esneklikler yukarıdaki).
+Tablolar `target/backup/s23/out/table-hd.md`, `table-hd-extra.md`.
+
+| ölçü | c0b | hd10 | hd25 | hd50 |
+|---|---|---|---|---|
+| satış TL/yıl 1–60 / 261–500 / 441–500 | 31,50 / 31,57 / 31,64 M | 34,16 / 34,35 / 34,48 M | 36,22 / 38,62 / 38,86 M | 36,93 / 44,51 / 44,83 M |
+| tesis kadrosu 1–60 / 261–500 | 6.161 / 6.159 | 6.456 / 6.539 | 6.603 / 7.111 | 6.673 / 7.826 |
+| işsiz son 60 ay kişi / bps | 2.695 / 958 | 2.386 / 849 | 2.049 / 730 | 1.808 / 643 |
+| boş iş ; işgücü − iş | 1.647 ; 1.057 | 1.731 ; 664 | 2.057 ; 1 | 2.730 ; −913 |
+| tesis işi / kadro / iş yeri (son 60) | 6.475 / 6.173 / 8.148 | 6.899 / 6.562 / 8.644 | 7.637 / 7.154 / 9.483 | 8.624 / 7.880 / 10.693 |
+| kurdurma 1–60 / 61–120 / 121–250 / 251–500 | 54,5 / 60,0 / 60,2 / 33,9 | 95,3 / 88,8 / 76,4 / 35,9 | 122,2 / 135,3 / 123,5 / 47,7 | 182,3 / 255,8 / 233,3 / 69,1 |
+| seviye alımı 1–60 / 251–500 | 190,5 / 1.128 | 149,7 / 1.203 | 122,8 / 1.201 | 62,7 / 1.181 |
+| firma nakdi 500. ay (5 firma) ; en zengin ÷ en fakir | 26,68 M ; 1,20 | 26,95 M ; 1,19 | 29,59 M ; 1,15 | 32,87 M ; 1,11 |
+| en büyük firma ciro payı bps ort | 2.045 | 1.968 | 1.843 | 1.601 |
+| **kapanan tesis /oyun** | 0,00 | 0,00 | 0,00 | 0,00 |
+| **sepet <%95 bölge-ay (toplam) / oyun** | 9 / 3 | 75 / 25 | **64** / 24 | 99 / 35 |
+| **gıda** / ısınma / sepet min bps | 13.012 / 12.155 / 9.256 | 13.149 / 12.563 / 8.982 | **9.671** / 12.911 / 9.198 | 9.222 / 10.498 / 8.851 |
+| karşılanmayan hane (temel, 24+) ; girdi eksiği | 219 ; 3 | 1.439 ; 49.414 | 1.425 ; 106.328 | 3.030 ; 158.873 |
+| zarar tesis-ay bps ; 12+ ay zarar yuvası | 145 ; 2,30 | 131 ; 1,90 | 108 ; 1,64 | 78 ; 1,58 |
+| ortalama maaş 500. ay ; prim (kadro ağ.) 500. ay bps | 9.690 ; 283 | 9.733 ; 341 | 9.843 ; 463 | 10.036 ; 722 |
+| reel ücret ort / en düşük | 2.359 / 1.806 | 2.367 / 1.802 | 2.378 / 1.808 | 2.400 / 1.798 |
+| hazine 500. ay ; kâr payı vergisi TL/yıl | 4,05 M ; 173.735 | 4,57 M ; 197.905 | 5,28 M ; 230.224 | 6,28 M ; 274.091 |
+| ithalat ; ihracat TL/yıl | 83.574 ; 66.244 | 85.106 ; 62.652 | 91.796 ; 56.940 | 105.370 ; 46.571 |
+
+Eşli (− c0b, 50 oyun): satış 261–500 hd10 +2,78 M, hd25 +7,05 M, hd50 +12,94 M TL/yıl (50
+oyunun 50'sinde arttı); kadro +380 / +952 / +1.667 (50/50); işsiz −309 / −646 / −888 (45
+oyunda düştü); sepet <%95 hd25'te 24 oyunda arttı (en çok +3 bölge-ay); gıda min hd25 ort
+−336 (29 oyunda düştü, en kötü −3.409); firma nakdi hd25 46 oyunda arttı.
+
+**Mal başına** (hd25, birim/yıl; temel ; ek ; ek istenen ; ortalama fiyat kuruş, kontrol
+fiyatı parantezde): gıda 828.961 ; 14.479 ; 14.483 ; 1.106 (1.095); yakıt 404.337 ;
+24.652 ; 24.658 ; 647 (645); giysi 801.834 ; 187.053 ; 189.718 ; 424 (421); ev eşyası
+801.834 ; 375.599 ; 389.874 ; 310 (308); mobilya 800.481 ; 513.099 ; 560.375 ; 217 (213).
+Karşılanmayan ek istek %0–8 (mobilya 8, ev eşyası 4), fiyat artışı %1–2; hd50'de mobilyanın
+%16'sı karşılanmıyor, fiyatlar %2–3 yukarıda. Kapasite yetişiyor ama zincirde girdi eksiği
+büyüyor (106 bin birim).
+
+**Zincir** (tesis satışı M TL/yıl, c0b → hd25): ev eşyası 2,31 → 3,50, çelik 1,10 → 1,59,
+plastik 0,56 → 0,85, demir 0,28 → 0,41, petrol 0,35 → 0,46, kimya 1,08 → 1,35; mobilya
+1,60 → 2,74, kereste 0,57 → 0,98, tomruk 0,26 → 0,44; giysi 3,16 → 4,00, kumaş 1,37 →
+1,75, pamuk 0,82 → 1,05; gıda 8,57 → 8,88. Talep üç katmana da yayılıyor.
+
+**Para haritası** (TL/yıl, hd25 ; kontrol): hane geliri 47,63 M ; 46,94 M, sepeti aşan gelir
+14,16 M ; 13,98 M, ek bütçe 3,54 M, ek ödenen 3,37 M (bütçenin 0,17 M'si mal bulamadı),
+temel sepete ödenen 19,39 M ; 19,01 M, **harcanmayan gelir 24,87 M ; 27,94 M** (hd10 26,71,
+hd50 22,49). Ek harcama tesis satışına, oradan maaşa, kâr payına (vergi +56 bin TL/yıl),
+firma kasasına (+2,9 M 500. ayda) gidiyor.
+
+**Büyüme mi tek sıçrama mı: tek sıçrama, sonra düz.** Yıllık seri (tesis satışı M TL ;
+kadro ; hane birimi bin): hd25 1. yıl 33,62 ; 6.308 ; 3.960, 3. yıl 36,80 ; 6.638 ; 4.167,
+5. yıl 37,64 ; 6.800 ; 4.425, 10. yıl 38,11 ; 7.018 ; 4.740, 20. yıl 38,19 ; 7.058 ; 4.843,
+40. yıl 38,86 ; 7.155 ; 4.916. Yükseliş kapasite kurdukça ~10 yılda (hd10 ~5, hd50 ~15
+yılda) tamamlanıyor, sonra kontroldeki gibi yatay (son 20 yılda %2). Nüfus ve gelir sabit,
+bütçe fazlanın sabit payı olduğu için seviye bir kez yükseliyor; sürekli büyüme için gelirin
+de büyümesi gerekir (2. adım: kâr ücrete dönsün).
+
+### Karar kuralı (2.500 ile)
+
+| koşul | sonuç |
+|---|---|
+| bütün güvence testleri (anahtar açık, `country.json` geçici) | tuttu; yalnız `the_quick_country_trace…` (iz anahtarsız kayıtlı, beklenen) |
+| kapanış oyun başı ≤ 0,5 | tuttu: 0,00 |
+| sepet <%95 bölge-ay ≤ kontrol (9) | **tutmadı**: 64 |
+| gıda min ≥ 9.500 | tuttu: 9.671 |
+
+1.000 ile de tutmadı (sepet 75). **Anahtar `country.json`'a eklenmedi**; kural kodda,
+anahtarsız oyun aynı. Sepet düşüşleri küçük ve dağınık (hd25: 50 oyunun 24'ünde 1–3
+bölge-ay; en düşük karşılama 9.198, kontrolde 9.256): ek tüketim temel alımdan sonra gelse
+de stoğu ayın sonuna doğru tüketiyor, gelecek ayın temel alımına yedek az kalıyor (tahmin:
+çoğu geçiş yıllarında, kapasite yetişmeden; ay dağılımı ölçülmedi). Kapatmak için yedek stok
+hedefi (`spare_stock_bps`) ek talebi de saymalı ya da ek alım yedeğe dokunmamalı; karar
+kuralı dışında, ayarlanmadı.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.

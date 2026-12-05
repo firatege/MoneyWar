@@ -18,6 +18,7 @@ mod choose;
 mod company;
 mod error;
 pub mod events;
+mod extra;
 mod finance;
 mod firm;
 mod foreign;
@@ -50,6 +51,7 @@ pub use choose::DealRules;
 pub use company::{Company, Founding, Grant, Materials, Plant, Project};
 pub use error::CompanyError;
 pub use events::{Actor, Event, EventKind, events};
+pub use extra::HouseholdDemandRules;
 pub use firm::{Firm, FirmReport};
 pub use foreign::{
     Cycle, ForeignRules, MarketRules, MoveRules, OfficeRules, QuoteRules, Shock, Tariff,

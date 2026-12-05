@@ -170,6 +170,10 @@ pub struct CompanyRules {
     /// Ücret tepkisi (`pay`); yoksa bugünkü ücret kuralı.
     #[serde(default)]
     pub wage_response: Option<WageResponseRules>,
+    /// Gelirle esneyen hane talebi (`extra`); yoksa haneler yalnız temel sepeti
+    /// alır.
+    #[serde(default)]
+    pub household_demand: Option<crate::extra::HouseholdDemandRules>,
 }
 
 impl CompanyRules {
@@ -281,6 +285,7 @@ impl CompanyRules {
         if let Some(wage) = &self.wage_response {
             wage.validate()?;
         }
+        crate::extra::resolve(self, &Types::new(self)?)?;
         crate::foreign::validate(self)?;
         crate::state::rules::validate(self)
     }

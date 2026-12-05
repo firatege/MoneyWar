@@ -157,6 +157,15 @@ pub struct MarketReport {
     /// Hanelerin ödediği fiyat (tesisin fiyatı) ve toplam ödedikleri.
     pub price: u64,
     pub paid: u64,
+    /// Gelirle esneyen ek tüketim (`extra`): istenen, alınan (temel alımdan
+    /// artan stoktan) ve ödenen. Temel sepete (`needed`, `demand`, `sold`,
+    /// `paid`) dahil değildir; kural yoksa sıfır.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub extra_demand: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub extra_sold: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub extra_paid: u64,
 }
 
 /// Bir bölgenin, şirketlerin ortak kullandığı kayıtları.
@@ -180,6 +189,10 @@ pub struct RegionReport {
     /// Arz besleyen malların bu ayki fiyatıyla sepet ve temel ihtiyaçlar.
     pub basket: u64,
     pub essentials: u64,
+    /// Hanelerin bu ayki ek harcama bütçesi: sepeti aşan gelirin
+    /// `spend_extra_bps`'i. Harcanmayan kısmı yok olur; kural yoksa sıfır.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub extra_budget: u64,
     /// Mal başına (malı üreten türün numarasıyla) başka bölgelere satılan.
     pub exported: Vec<u64>,
     /// Mal başına yurt dışına satılan ve pazarların istediği (dış ticaret

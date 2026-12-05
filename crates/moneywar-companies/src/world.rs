@@ -867,7 +867,8 @@ impl Simulation {
                 labor: society.labor(region),
             };
             let pair = (&world.locals[i], &locals[i]);
-            books::check(region, pair, &closings[i], (report, &payroll), &self.types)?;
+            let rules = (&self.types, self.rules[i].extra.as_ref());
+            books::check(region, pair, &closings[i], (report, &payroll), rules)?;
         }
         Ok(())
     }
