@@ -174,6 +174,21 @@ pub(crate) fn landed(
     }))
 }
 
+/// Malın bu ay her bölgeye gümrüksüz en ucuz dış varışı (pazar fiyatı + dış ve
+/// iç taşıma): devletin kendi ithalatı (kendine gümrük ödemez).
+pub(crate) fn untaxed(
+    good: Kind,
+    offer: &Offer<'_>,
+    freights: &Freights,
+) -> Result<[Option<u64>; N], CompanyError> {
+    let sellers = sellers(good, offer, freights)?;
+    Ok(std::array::from_fn(|to| {
+        (sellers.iter())
+            .filter_map(|s| s.landing[to].map(|l| l.landed - l.tariff))
+            .min()
+    }))
+}
+
 /// İthalat gönderileri: bir pazarın derinliğini aşan istekler orantılı kesilir.
 pub(super) fn ship(
     sellers: &[Seller],

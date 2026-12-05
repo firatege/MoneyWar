@@ -17,12 +17,14 @@ use serde::Serialize;
 
 pub use budget::SchoolReport;
 pub(crate) use budget::educate;
+pub(crate) use buying::{Book as BuyBook, Buying, Orders, Seller, sell};
+pub use buying::{BuyForm, BuyLine, BuyingReport, Contract, GoodBudget};
 pub(crate) use premium::Candidate;
 pub use premium::PremiumReport;
 pub use public::{PublicBuild, PublicPlant, PublicReport};
 pub use rules::{
-    Bounds, BudgetRules, EducationRules, ExportSupport, PublicPlants, StateRules, TariffPolicy,
-    TaxRules,
+    Bounds, BudgetRules, BuyGood, Delivery, EducationRules, ExportSupport, PublicPlants, Purchases,
+    StateRules, TariffPolicy, TaxRules, Tenders,
 };
 pub(crate) use tariff::{Month, Seen, observe};
 pub use tariff::{Outcome, TariffReview};
@@ -37,6 +39,7 @@ use budget::Purse;
 use tariff::{Lane, Watch, review};
 
 mod budget;
+mod buying;
 mod premium;
 pub(crate) mod public;
 pub(crate) mod rules;
@@ -84,6 +87,9 @@ pub struct StateReport {
     /// Kamu tesisleri (kural yoksa yok).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub public: Option<PublicReport>,
+    /// Devlet alımı (kural yoksa yok).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buying: Option<BuyingReport>,
 }
 
 /// Dünyada tutulan: mal başına (tür numarasıyla) güncel ithalat gümrüğü ve
@@ -101,6 +107,8 @@ pub(crate) struct Policy {
     short: Vec<bool>,
     /// Kamu tesisi sayaçları (kural yoksa boş kalır).
     pub(crate) public: public::Book,
+    /// Devlet alımının teslim yeri ve süren sözleşmeleri (kural yoksa boş).
+    pub(crate) buy: buying::Book,
 }
 
 /// Ayın eğitim harcaması, toplum adımından önce: yılı dönmüş hesap ve bölge
@@ -124,6 +132,7 @@ pub(crate) struct Government {
     education: Option<EducationRules>,
     support: Option<ExportSupport>,
     public: Option<PublicPlants>,
+    buying: Option<Buying>,
     /// Mal başına: bir dış pazar alıyor mu (ihraç edilebilir mi)?
     exported: Vec<bool>,
     /// Eşitlik kurasının tohumu (`firms.tie_seed`, yoksa 0).
@@ -169,6 +178,12 @@ impl Government {
             education: state.and_then(|s| s.education),
             support: state.and_then(|s| s.export_support),
             public: state.and_then(|s| s.public_plants),
+            buying: match state {
+                Some(s) => Buying::new(s.purchases.as_ref(), s.tenders.as_ref(), |id| {
+                    rules::kind_of(rules, id)
+                })?,
+                None => None,
+            },
             exported: crate::foreign::bought_abroad(rules),
             seed: rules.firms.as_ref().and_then(|f| f.tie_seed).unwrap_or(0),
         })
@@ -193,7 +208,13 @@ impl Government {
             need: Vec::new(),
             short: Vec::new(),
             public: public::Book::default(),
+            buy: buying::Book::default(),
         }
+    }
+
+    /// Devlet alımı kuralı.
+    pub(crate) const fn buying(&self) -> Option<&Buying> {
+        self.buying.as_ref()
     }
 
     /// Bütçe kuralı var mı?
@@ -387,6 +408,11 @@ impl Schools {
 }
 
 impl Policy {
+    /// Ay sonu devlet alımı defteri.
+    pub(crate) fn with_buy(self, buy: buying::Book) -> Self {
+        Self { buy, ..self }
+    }
+
     /// Ay sonu kamu tesisi sayaçları.
     pub(crate) fn with_public(self, public: public::Book) -> Self {
         Self { public, ..self }

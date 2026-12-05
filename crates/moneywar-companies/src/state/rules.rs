@@ -24,6 +24,58 @@ pub struct StateRules {
     pub export_support: Option<ExportSupport>,
     #[serde(default)]
     pub public_plants: Option<PublicPlants>,
+    #[serde(default)]
+    pub purchases: Option<Purchases>,
+    #[serde(default)]
+    pub tenders: Option<Tenders>,
+}
+
+/// Devletin aldığı bir mal ve bütçeden payı (`share_bps`; malların payları
+/// toplamı en çok %100).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BuyGood {
+    pub good: String,
+    pub share_bps: u32,
+}
+
+/// Teslim yeri: en çok işsizi olan bölge (yıl başında seçilir) ya da sabit bölge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Delivery {
+    Unemployed,
+    Region(moneywar_society::Region),
+}
+
+/// Pazardan alım (`docs/state-plan.md` §6.11, biçim 1): devlet her ay, eğitimden
+/// kalan tavanla, listedeki malları teslim yerine en ucuz varış fiyatlı yerli
+/// satıcıdan, hane ve tesis alıcılarından sonra artan stoktan alır. Mal
+/// tüketilir (oyundan çıkar). `domestic_only` değilse yerli satıcı yoksa ya da
+/// dış varış daha ucuzsa yurt dışından alır.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Purchases {
+    pub delivery: Delivery,
+    #[serde(default = "yes")]
+    pub domestic_only: bool,
+    pub goods: Vec<BuyGood>,
+}
+
+const fn yes() -> bool {
+    true
+}
+
+/// İhale (biçim 2): devlet yılda bir, mal başına bir yıllık miktar ilan eder;
+/// açık yerli tesisler o ayki varış fiyatıyla, beklenen talebinin en çok
+/// `bid_bps`'i kadar aylık dilime teklif vermiş sayılır. En ucuzdan başlayarak
+/// paylaştırılır; kazanan 12 ay boyunca dilimi sözleşme fiyatından teslim eder,
+/// teslim edemediği dilim yanar ve ödenmez.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tenders {
+    pub delivery: Delivery,
+    pub bid_bps: u32,
+    pub goods: Vec<BuyGood>,
 }
 
 /// Kamu tesisleri (§3.3, aşama 5): devlet, büyümek isteyen ama kimsenin
@@ -155,6 +207,7 @@ pub(crate) fn validate(rules: &CompanyRules) -> Result<(), CompanyError> {
     }
     validate_spending(state)?;
     validate_public(state)?;
+    validate_buying(rules, state)?;
     if state.export_support.is_some() && rules.foreign.is_none() {
         return bad("ihracat primi dış ticaret ister");
     }
@@ -206,6 +259,42 @@ fn validate_public(state: &StateRules) -> Result<(), CompanyError> {
     ];
     if p.max > 100 || months.iter().any(|m| !(1..=600).contains(m)) {
         return bad("kamu tesisi: en çok 100 tesis, süreler 1–600 ay");
+    }
+    Ok(())
+}
+
+fn validate_buying(rules: &CompanyRules, state: &StateRules) -> Result<(), CompanyError> {
+    let (goods, bid_bps) = match (&state.purchases, &state.tenders) {
+        (None, None) => return Ok(()),
+        (Some(_), Some(_)) => return bad("devlet alımı: senaryo pazardan alım ya da ihale seçer"),
+        (Some(p), None) => {
+            if !p.domestic_only && rules.foreign.is_none() {
+                return bad("devlet alımı: yurt dışından alım dış ticaret ister");
+            }
+            (&p.goods, 1)
+        }
+        (None, Some(t)) => (&t.goods, t.bid_bps),
+    };
+    if state.budget.is_none() {
+        return bad("devlet alımı bütçe kuralı ister");
+    }
+    if !(1..=BPS).contains(&bid_bps) {
+        return bad("ihale: teklif payı 1–10.000");
+    }
+    let mut seen = Vec::new();
+    let mut total = 0_u64;
+    for g in goods {
+        let Some(kind) = kind_of(rules, &g.good) else {
+            return bad("devlet alımı: mal bilinmeli");
+        };
+        if seen.contains(&kind) || !(1..=BPS).contains(&g.share_bps) {
+            return bad("devlet alımı: her mal bir kez, payı 1–10.000");
+        }
+        seen.push(kind);
+        total += u64::from(g.share_bps);
+    }
+    if goods.is_empty() || total > u64::from(BPS) {
+        return bad("devlet alımı: en az bir mal, paylar toplamı en çok %100");
     }
     Ok(())
 }

@@ -106,6 +106,8 @@ kinds! {
     TariffChange => "state.tariff",
     StateSpend => "state.spend",
     ExportPremium => "state.premium",
+    StateBuy => "state.buy",
+    StateTender => "state.tender",
     StateBuild => "state.build",
     StateSell => "state.sell",
     PlantIncome => "state.plant_income",
@@ -640,6 +642,7 @@ fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
         });
     }
     out.extend(public(month, report)?);
+    out.extend(buying(month, report)?);
     if s.closing != s.opening {
         out.push(Event {
             amount: some(i128::from(s.closing) - i128::from(s.opening))?,
@@ -684,6 +687,49 @@ fn public(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> 
         out.push(Event {
             amount: some(p.income)?,
             ..Event::new(month, EventKind::PlantIncome, Actor::State)
+        });
+    }
+    Ok(out)
+}
+
+/// Devlet alımı: teslim edilen her satır (`region` satan bölge, yurt dışında
+/// yok; `other_region` teslim yeri, `amount` ödenen, `units` teslim, `price`
+/// birim fiyat, `extra` birim taşıma, `before` istenen, `reason` biçim) ve
+/// ihale ayında her sözleşme (`units` aylık dilim, `price` sözleşme fiyatı,
+/// `extra` birim taşıma, `after` süre ay).
+fn buying(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
+    let Some(b) = &report.state.buying else {
+        return Ok(Vec::new());
+    };
+    let form = match b.form {
+        crate::BuyForm::Market => "market",
+        crate::BuyForm::Tender => "tender",
+    };
+    let mut out = Vec::new();
+    for c in &b.tendered {
+        out.push(Event {
+            region: Some(c.region),
+            other_region: Some(b.delivery),
+            good: Some(c.good),
+            units: some(c.units)?,
+            price: some(c.price)?,
+            extra: some(c.freight)?,
+            after: some(c.months_left)?,
+            ..Event::new(month, EventKind::StateTender, Actor::State)
+        });
+    }
+    for l in b.lines.iter().filter(|l| l.units > 0) {
+        out.push(Event {
+            region: l.region,
+            other_region: Some(b.delivery),
+            good: Some(l.good),
+            reason: Some(form),
+            amount: some(l.cost().ok_or(CompanyError::Overflow)?)?,
+            units: some(l.units)?,
+            price: some(l.price)?,
+            extra: some(l.freight)?,
+            before: some(l.wanted)?,
+            ..Event::new(month, EventKind::StateBuy, Actor::State)
         });
     }
     Ok(out)

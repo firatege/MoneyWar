@@ -6,7 +6,9 @@
 //! eşit; her malın primi primli ihraç gönderilerinin toplamı ve bütçesinin
 //! içinde. Kamu tesisleri (§3.3): kamu kâr payı, özelleştirme bedeli ve dönen
 //! yapım parası hazineye girer; yatırım havuzdan, kasada kalacak paranın altına
-//! inmeden.
+//! inmeden. Devlet alımı (§6.11): bedel teslim edilenin fiyat + taşımasıdır,
+//! her mal kendi bütçesinin, hepsi eğitimden kalan paranın içinde; teslim
+//! istenenden çok değil.
 
 use crate::{
     CompanyError, CompanyReport, FirmReport, ForeignRoute, Purchase, math::BPS, state::StateReport,
@@ -56,7 +58,8 @@ pub(crate) fn check_state(
         return Err(broken("ihracat primi"));
     }
     let premiums: u128 = r.premiums.iter().map(|p| wide(p.paid)).sum();
-    let spent = premiums + r.schools.iter().map(|s| wide(s.spent)).sum::<u128>();
+    let bought = buying_line(r).ok_or(broken("devlet alımı"))?;
+    let spent = premiums + bought + r.schools.iter().map(|s| wide(s.spent)).sum::<u128>();
     let given = (r.schools.iter().zip(to_homes)).all(|(s, (pay, bonus, workers))| {
         let owed = i128::from(s.carried) + i128::from(s.spent) - i128::from(s.paid);
         s.spent == *pay
@@ -103,6 +106,25 @@ fn public_lines(
         && is_sold_right
         && is_built_right)
         .then_some((income, sales, returned, built))
+}
+
+/// Devlet alımının bedeli; kayıt yoksa sıfır. Tutmazsa `None`.
+fn buying_line(r: &StateReport) -> Option<u128> {
+    let Some(b) = &r.buying else {
+        return Some(0);
+    };
+    let wide = u128::from;
+    let cost = |l: &crate::state::BuyLine| wide(l.units) * (wide(l.price) + wide(l.freight));
+    let is_good_right = b.budgets.iter().all(|g| {
+        let of = b.lines.iter().filter(|l| l.good == g.good);
+        of.map(cost).sum::<u128>() <= wide(g.budget)
+    });
+    let budgets: u128 = b.budgets.iter().map(|g| wide(g.budget)).sum();
+    let spent: u128 = b.lines.iter().map(cost).sum();
+    let is_line_right =
+        (b.lines.iter()).all(|l| l.units <= l.wanted && b.budgets.iter().any(|g| g.good == l.good));
+    (is_good_right && is_line_right && budgets <= wide(b.money) && spent == wide(b.spent()?))
+        .then_some(spent)
 }
 
 /// Her malın primi o malın primli ihraç gönderilerinin toplamıdır ve bütçesini

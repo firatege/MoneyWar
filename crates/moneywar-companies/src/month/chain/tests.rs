@@ -193,6 +193,7 @@ fn middle(office: &Office, opening: &Opening) -> Midmonth {
             paid: 100 * bakery.desk.company.price,
         }],
         pay_balance: 0,
+        state: Vec::new(),
     }
 }
 
@@ -251,7 +252,7 @@ impl Fixture {
             &self.openings,
             self.middles(),
             (&freights, trade),
-            &[],
+            (&[], None),
         )
         .unwrap()
     }
@@ -353,7 +354,9 @@ fn each_good_has_its_own_stall() {
         .deals[0]
             .clone(),
     )];
-    middle = office.work_layer(opening, middle, &layer, &deals).unwrap();
+    middle = office
+        .work_layer(opening, middle, (&layer, None), &deals)
+        .unwrap();
     let salt = stall(opening, &middle, SALT).unwrap();
     let orders: Vec<(usize, Order)> = salt.buyers.iter().map(|b| (b.plant, b.order)).collect();
     let (bakery, mill) = (kitchen(&middle, BAKERY), kitchen(&middle, MILL));
@@ -501,11 +504,12 @@ fn buyer_order_does_not_change_results() {
                 others: 0,
                 markets: middle.markets.clone(),
                 pay_balance: 0,
+                state: Vec::new(),
             },
         );
         let flour = [(FLOUR, region_deal(&traded, i, FLOUR).clone())];
         *middle = offices[i]
-            .work_layer(&fixture.openings[i], taken, &[FLOUR], &flour)
+            .work_layer(&fixture.openings[i], taken, (&[FLOUR], None), &flour)
             .unwrap();
     }
     let stalls: [Stall; N] =

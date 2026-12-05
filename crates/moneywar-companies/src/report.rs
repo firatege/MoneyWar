@@ -181,6 +181,9 @@ pub struct RegionReport {
     pub abroad_wanted: Vec<u64>,
     /// Hanelere satan tesislerin pazarları, tesis sırasıyla.
     pub markets: Vec<MarketReport>,
+    /// Devlete satışlar (devlet alımı yoksa boş): mal başına en çok bir satır.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub state_sales: Vec<crate::state::BuyLine>,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde bu imzayı ister")]

@@ -1,13 +1,14 @@
 //! Devletin bütçesi, bütün oyun: yıl başına gelir ve harcama kalemleri, tavan
-//! ve yedek; son ayın bölge başına eğitim kalitesi ve kamu tesisleri. Devletin
-//! hiçbir harcama kuralı yoksa bölüm yoktur. Adlar veriden.
+//! ve yedek; son ayın bölge başına eğitim kalitesi ve kamu tesisleri; devlet
+//! alımı varsa mal başına bütün oyunun alımı. Devletin hiçbir harcama kuralı
+//! yoksa bölüm yoktur. Adlar veriden.
 
 use std::fmt::Write as _;
 
 use moneywar_society::Region;
 
 use super::{escape, show_lira, show_percent};
-use crate::{MonthReport, Names, StateReport};
+use crate::{BuyForm, Kind, MonthReport, Names, StateReport};
 
 /// Bütçe yılı (`state::budget`): 1–12. ay birinci yıl, 13–24. ay ikinci yıl.
 const MONTHS_PER_YEAR: u32 = 12;
@@ -61,6 +62,7 @@ fn has_spending(reports: &[MonthReport]) -> bool {
         s.has_budget
             || s.allowance > 0
             || s.public.is_some()
+            || s.buying.is_some()
             || !s.premiums.is_empty()
             || s.schools.iter().any(|x| x.spent > 0 || x.quality_bps > 0)
     })
@@ -89,10 +91,11 @@ pub(super) fn render_government(reports: &[MonthReport], names: &Names, title: &
         return String::new();
     };
     format!(
-        "{}{}{}",
+        "{}{}{}{}",
         render_budget(reports, title),
         render_schools(last, title),
         render_plants(last, names, title),
+        render_buying(reports, names, title),
     )
 }
 
@@ -182,6 +185,69 @@ fn render_plants(last: &MonthReport, names: &Names, title: &str) -> String {
 <thead><tr><th scope="col">Bölge</th><th scope="col">Tesis</th><th scope="col">Kamu seviyesi / toplam</th><th scope="col">Üst üste kâr (ay)</th></tr></thead>
 <tbody>{rows}</tbody></table></div>"#,
         last.society.month,
+        title = escape(title),
+    )
+}
+
+/// Bir malın bütün oyundaki devlet alımı.
+#[derive(Debug, Default, Clone, Copy)]
+struct Bought {
+    wanted: u128,
+    units: u128,
+    unfunded: u128,
+    spent: u128,
+}
+
+fn render_buying(reports: &[MonthReport], names: &Names, title: &str) -> String {
+    let Some(form) = reports
+        .iter()
+        .find_map(|r| r.state.buying.as_ref().map(|b| b.form))
+    else {
+        return String::new();
+    };
+    let mut goods: Vec<(Kind, Bought)> = Vec::new();
+    for line in reports
+        .iter()
+        .filter_map(|r| r.state.buying.as_ref())
+        .flat_map(|b| &b.lines)
+    {
+        let wide = u128::from;
+        let at = goods
+            .iter()
+            .position(|(g, _)| *g == line.good)
+            .unwrap_or_else(|| {
+                goods.push((line.good, Bought::default()));
+                goods.len() - 1
+            });
+        let b = goods[at].1;
+        goods[at].1 = Bought {
+            wanted: b.wanted + wide(line.wanted),
+            units: b.units + wide(line.units),
+            unfunded: b.unfunded + wide(line.unfunded),
+            spent: b.spent + wide(line.units) * (wide(line.price) + wide(line.freight)),
+        };
+    }
+    let rows = goods.iter().fold(String::new(), |mut html, (good, b)| {
+        let _ = write!(
+            html,
+            r#"<tr><th scope="row">{}</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>"#,
+            escape(names.good(*good)),
+            b.wanted,
+            b.units,
+            b.unfunded,
+            show_lira(b.spent),
+        );
+        html
+    });
+    let how = match form {
+        BuyForm::Market => "pazardan alım: her ay mal başına en ucuz varış fiyatlı yerli tesisten",
+        BuyForm::Tender => "ihale: yılda bir, en ucuz tekliften 12 aylık sözleşmeyle",
+    };
+    format!(
+        r#"<div class="scroll" tabindex="0" role="region" aria-label="Devlet alımı: {title}"><table>
+<caption>Devlet alımı, bütün oyun ({how}). Devlet hane ve tesis alıcılarından sonra, artan stoktan alır; teslim edilemeyen yanar, ödenmez. Kesilen, ihalede ayın parasına sığmayan dilimdir. Harcama, üreticiye ödenen fiyat ve taşımadır.</caption>
+<thead><tr><th scope="col">Mal</th><th scope="col">İstenen</th><th scope="col">Teslim</th><th scope="col">Kesilen</th><th scope="col">Harcama</th></tr></thead>
+<tbody>{rows}</tbody></table></div>"#,
         title = escape(title),
     )
 }

@@ -24,7 +24,7 @@ use crate::{
 mod abroad;
 
 pub use abroad::{Direction, ForeignRoute};
-pub(crate) use abroad::{Premium, landed};
+pub(crate) use abroad::{Premium, landed, untaxed};
 
 const N: usize = Region::COUNT;
 

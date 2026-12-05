@@ -20,6 +20,7 @@ use crate::{
     foreign::Offer,
     inputs,
     rules::TradeRules,
+    state::Orders,
     trade::{self, Buyer, Deal, Freights, RegionDeal, Stall},
     world::try_regions,
 };
@@ -44,13 +45,14 @@ pub(crate) struct Traded {
 /// Bütün katmanların ticareti ve satıcıların işi. `offices` ve `openings`
 /// bölge sırasıyladır; `middles`, 0. katmanın işinden sonraki bölgelerdir.
 /// `offers`, mal başına (tür numarasıyla) bu ayın dış ticaretidir; boşsa dış
-/// ticaret yoktur.
+/// ticaret yoktur. Devlet (`orders`), malın ticaretinden sonra artan stoktan
+/// alır.
 pub(crate) fn trade(
     offices: &[Office<'_>; N],
     openings: &[Opening; N],
     middles: [Midmonth; N],
     (freights, rules): (&[Freights], Option<&TradeRules>),
-    offers: &[Option<Offer<'_>>],
+    (offers, orders): (&[Option<Offer<'_>>], Option<&Orders>),
 ) -> Result<([Midmonth; N], Traded), CompanyError> {
     let order = offices[0].types.work_order()?;
     let mut middles = middles;
@@ -74,7 +76,7 @@ pub(crate) fn trade(
         middles = try_regions(|region| {
             let i = region.index();
             let middle = (each.next()).ok_or(CompanyError::Inconsistent("bölge eksik"))?;
-            offices[i].work_layer(&openings[i], middle, layer, &deals[i])
+            offices[i].work_layer(&openings[i], middle, (layer, orders), &deals[i])
         })?;
     }
     Ok((
@@ -95,22 +97,30 @@ impl Office<'_> {
         &self,
         opening: &Opening,
         middle: Midmonth,
-        kinds: &[Kind],
+        (kinds, orders): (&[Kind], Option<&Orders>),
         deals: &[(Kind, RegionDeal)],
     ) -> Result<Midmonth, CompanyError> {
-        let Midmonth { stages, .. } = middle;
-        let stages = (opening.desks.iter().zip(stages))
-            .map(|(plant, stage)| match stage {
+        let Midmonth {
+            stages, mut state, ..
+        } = middle;
+        let mut next = Vec::with_capacity(stages.len());
+        for (plant, stage) in opening.desks.iter().zip(stages) {
+            next.push(match stage {
                 Stage::Waiting(staffing) if kinds.contains(&plant.kind) => {
                     let deal = (deals.iter().find(|(good, _)| *good == plant.kind))
                         .ok_or(CompanyError::Inconsistent("malın ticareti yok"))?;
-                    let sale = trade_sale(&deal.1)?;
-                    cook(plant, staffing, sale, self.rules.of(plant.kind)?).map(Stage::Buyer)
+                    let (sale, bought) = self.for_state(plant, trade_sale(&deal.1)?, orders)?;
+                    state.extend(bought);
+                    Stage::Buyer(cook(plant, staffing, sale, self.rules.of(plant.kind)?)?)
                 }
-                other => Ok(other),
-            })
-            .collect::<Result<_, CompanyError>>()?;
-        Ok(Midmonth { stages, ..middle })
+                other => other,
+            });
+        }
+        Ok(Midmonth {
+            stages: next,
+            state,
+            ..middle
+        })
     }
 }
 

@@ -40,6 +40,8 @@
     "state.tariff": "gümrük değişti",
     "state.spend": "eğitim harcaması",
     "state.premium": "ihracat primi",
+    "state.buy": "devlet alımı",
+    "state.tender": "devlet ihalesi",
     "state.build": "kamu tesisi kuruldu",
     "state.sell": "özelleştirme",
     "state.plant_income": "kamu tesisi kâr payı",

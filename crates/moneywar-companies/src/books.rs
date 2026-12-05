@@ -13,6 +13,7 @@ use crate::{
     math::BPS,
     month::Closing,
     rules::MAX_VALUE,
+    state::BuyLine,
     trade::Freights,
 };
 
@@ -62,6 +63,8 @@ struct Roles<'a> {
     exported: &'a [u64],
     abroad: &'a [u64],
     wanted: &'a [u64],
+    /// Devlete satışlar.
+    state: &'a [BuyLine],
 }
 
 impl<'a> Roles<'a> {
@@ -73,6 +76,13 @@ impl<'a> Roles<'a> {
     /// `good` malını kullanan girdiler: tesis ve girdinin yeri.
     fn buyers(&self, good: Kind) -> impl Iterator<Item = (&Facility<'a>, usize)> {
         (self.facilities.iter()).filter_map(move |f| Some((f, f.kind.input_of(good)?)))
+    }
+
+    /// Devletin `good` malından bu bölgede istediği ve aldığı (alım yoksa sıfır).
+    fn state(&self, good: Kind) -> (u64, u64) {
+        (self.state.iter())
+            .find(|s| s.good == good)
+            .map_or((0, 0), |s| (s.wanted, s.units))
     }
 
     /// Malı hanelere satan tesisler (malı hiçbir türün girdisi olmayanlar).
@@ -127,6 +137,7 @@ fn roles<'a>(
         exported: &closing.region.exported,
         abroad: &closing.region.exported_abroad,
         wanted: &closing.region.abroad_wanted,
+        state: &closing.region.state_sales,
     })
 }
 
@@ -157,7 +168,14 @@ pub(crate) fn check(
     });
     let books = [
         ("tesis", are_plants_matched(&roles, types)),
-        ("mal", every(are_goods_balanced)),
+        (
+            "mal",
+            (roles.facilities.iter()).all(|f| {
+                let sale = roles.state.iter().find(|s| s.good == f.old.kind);
+                are_goods_balanced(&f.old.company, &f.new.company, f.report, sale)
+            }),
+        ),
+        ("devlet alımı", is_state_sold(&roles, region)),
         ("ham madde", are_materials_balanced(&roles, types)),
         (
             "satış",
@@ -216,14 +234,35 @@ fn product(a: u64, b: u64) -> u128 {
     u128::from(a) * u128::from(b)
 }
 
-/// Satış stoğu ve talebi aşmaz, geçerli fiyattan yapılır.
-fn are_goods_balanced(old: &Company, new: &Company, r: &CompanyReport) -> bool {
+/// Satış stoğu ve talebi aşmaz, geçerli fiyattan yapılır; devlete satış
+/// (`state`) satırın fiyatından (ihalede sözleşme fiyatı).
+fn are_goods_balanced(
+    old: &Company,
+    new: &Company,
+    r: &CompanyReport,
+    state: Option<&BuyLine>,
+) -> bool {
+    let (units, price) = state.map_or((0, 0), |s| (s.units, s.price));
+    let others = r.sold.checked_sub(units);
     r.opening_stock == old.stock
         && r.sold <= r.demand.min(old.stock)
         && sum(&[old.stock, r.produced]) == sum(&[r.sold, r.scrapped, new.stock])
         && (r.scrapped == 0 || new.is_closed())
         && r.price == old.price
-        && u128::from(r.sales) == product(r.sold, r.price)
+        && others
+            .is_some_and(|o| u128::from(r.sales) == product(o, r.price) + product(units, price))
+}
+
+/// Devlete satış: bu bölgenin, ay başında açık bir üreticisinin malı; mal
+/// başına en çok bir satır; teslim istenenden çok değil.
+fn is_state_sold(roles: &Roles, region: Region) -> bool {
+    (roles.state.iter().enumerate()).all(|(at, s)| {
+        let is_once = roles.state[..at].iter().all(|o| o.good != s.good);
+        let is_open = roles
+            .seller(s.good)
+            .is_some_and(|f| f.old.company.capacity > 0);
+        s.region == Some(region.index()) && s.units <= s.wanted && is_once && is_open
+    })
 }
 
 /// Girdi başına: her birim çıktı türün miktarı kadar girdi kullanır; alınan
@@ -284,11 +323,14 @@ fn is_good_balanced(roles: &Roles, good: Kind, exported: Option<[u64; 3]>) -> bo
         buyers.iter().map(|m| u128::from(value(m))).sum()
     };
     let r = seller.report;
+    let (state_wanted, state_units) = roles.state(good);
     let cheap = total(|m| m.cheap) + total(|m| m.abroad_cheap);
     let bought_outside = total(|m| m.imported) + total(|m| m.abroad);
-    u128::from(r.demand) + cheap == total(|m| m.ordered) + sum(&[exported, wanted])
+    let demand = total(|m| m.ordered) + sum(&[exported, wanted, state_wanted]);
+    let sold = total(|m| m.bought) + sum(&[exported, abroad, state_units]);
+    u128::from(r.demand) + cheap == demand
         && r.needed == r.demand
-        && u128::from(r.sold) + bought_outside == total(|m| m.bought) + sum(&[exported, abroad])
+        && u128::from(r.sold) + bought_outside == sold
         && abroad <= wanted
 }
 
@@ -492,8 +534,14 @@ fn is_market_right(roles: &Roles, closing: &Closing, types: &Types) -> bool {
     consumers.len() == markets.len()
         && (consumers.iter().zip(markets)).all(|(plant, market)| {
             let r = plant.report;
+            let (wanted, units) = roles.state(plant.old.kind);
+            let with_state = [
+                market.needed.checked_add(wanted),
+                market.demand.checked_add(wanted),
+                market.sold.checked_add(units),
+            ];
             market.good == plant.old.kind
-                && (r.needed, r.demand, r.sold) == (market.needed, market.demand, market.sold)
+                && [Some(r.needed), Some(r.demand), Some(r.sold)] == with_state
                 && market.price == plant.old.company.price
                 && u128::from(market.paid) == product(market.sold, market.price)
         })

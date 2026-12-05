@@ -1303,3 +1303,48 @@ devlet bölümünü bekliyor). Bölüm, harcama kaydından anlaşılıyordu; ilk
 kaydı da artık yok, bölüm ilk 12 ayda yazılmıyordu. Test değişmedi; düzeltme koddadır:
 `StateReport.has_budget` (bütçe kuralı varsa `true`, yoksa yazılmaz) ve bölüm onunla da
 açılır.
+
+#### İş B: devlet alımı (kod; ülkede kapalı)
+
+Sahibin isteği: "Devlet belirli malları alsın sadece ya da ihale gibi... denenir". Vic3'te
+devlet binaları (ordu, idare) pazardan mal tüketir, bedel bütçeden; burada da devletin aldığı
+mal oyundan çıkar (tüketilir), parası üreticiye, taşıması taşımacıya gider. İki biçim, ikisi
+de kodda, bir senaryo en çok birini seçer (ikisi birden doğrulama hatası). Kod
+`src/state/buying.rs`; kural `state.purchases` ya da `state.tenders`; anahtar yoksa oyun
+satır satır aynı (izler 100/100 ve 20/20, `tests/buying.rs`).
+
+- **Biçim 1, pazardan alım (`purchases`):** her ay, mal başına teslim yerine en ucuz varış
+  fiyatlı (fiyat + taşıma) açık yerli tesis; eşitlikte `(tohum, ay, bölge, mal)` kurası (sıra
+  ya da numara değil). İstek = malın bütçesi / varış fiyatı. `domestic_only` (varsayılan
+  `true`) kapalıysa yerli satıcı yoksa ya da dış varış daha ucuzsa yurt dışından alınır;
+  devlet kendine gümrük ödemez, parası dış pazara gider.
+- **Biçim 2, ihale (`tenders`):** bütçe yılının ilk ayında (13, 25, ...) mal başına. Açık yerli
+  tesisler o ayki varış fiyatıyla, beklenen aylık talebinin `bid_bps`'i kadar aylık dilime
+  teklif vermiş sayılır; en ucuzdan (eşitlikte kura) malın aylık parasının yettiği kadar
+  paylaştırılır. Kazanan 12 ay dilimi sözleşme fiyatından teslim eder; teslim edemediği yanar,
+  ödenmez, ceza yok. Bir ayın sözleşmeleri o ayın parasına sığmazsa hepsi aynı oranda kesilir
+  (`unfunded`).
+- **Para:** eğitimden sonra kalan aylık tavan (`Schools::rest`), mallara veri payıyla.
+  Sıra eğitim → alım → ihracat primi; prim alıma ayrılandan kalanı kullanır; hepsi aynı
+  tavanın içinde, kasaya (yedek) dokunmaz, borç yok. Kullanılmayan hazinede kalır.
+- **Kıtlık kuralı (sahip adına karar):** devlet halkın önüne geçmez, yalnız artanı alır.
+  Tesis önce hanelere ve tesis alıcılarına satar; devlet kalan stoktan, diğer alıcıların
+  talebinin yedek payı (`trade.spare_stock_bps`, ülkede %50) rafta kalacak kadar alır.
+  Gerekçe: tayın ya da üniforma alımı sepeti hiçbir ay düşürmemeli; "önce halk" kuralı bunu
+  yapı gereği sağlar, ölçmeye bırakmaz.
+- **Talep:** devletin isteği üreticinin talebine ve ihtiyacına eklenir (`Sold.needed`,
+  `demand`); üretici kadro ve üretimini buna göre planlar (dış isteğin yolu).
+- **Teslim yeri (sahip adına karar):** `"unemployed"`: en çok işsizi olan bölge, yıl başında
+  seçilir (eşitlikte kura), yıl boyunca kalır; ya da `{ "region": ... }` sabit bölge. Gerekçe:
+  devletin talebi en çok işsizin olduğu yere yakın üreticiye kayar (taşıma ucuz).
+- **Mal listesi (sahip adına karar):** gıda (tayın) %30, giysi (üniforma) %20, çelik %20,
+  alet %15, patlayıcı %15. Gerekçe: Vic3'ün ordu/idare tüketimi (erzak, giysi, silah-mühimmat,
+  araç); oyunda silah yok, çelik ve patlayıcı onun girdileri; alet idare ve bayındırlık. Gıda ve
+  giysi hane malı olduğu için kıtlık kuralı burada iş görür.
+- **Kayıtlar:** `StateReport.buying` (biçim, teslim yeri, ayın parası, mal bütçeleri, satırlar,
+  ihale ayında sözleşmeler); `RegionReport.state_sales` (satan bölgenin satırı). Defterler:
+  satış = diğer alıcılara fiyat × birim + devlete satır fiyatı × birim; mal ve pazar
+  denklemlerinde devletin isteği talebe, aldığı satışa eklenir; `check_state` alım satırını
+  sınar (bedel = teslim × (fiyat + taşıma), mal bütçesi ve ayın parası içinde, teslim ≤
+  istek). Olaylar `state.buy`, `state.tender`; `kayit.js` "devlet alımı", "devlet ihalesi";
+  rapor sayfasında devlet bölümüne alım tablosu.

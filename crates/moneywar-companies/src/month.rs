@@ -21,6 +21,7 @@ use crate::{
     plan::{self, Plan, count},
     setup::{Conditions, Rulebook, Setup, Shared, Values},
     staff::{Staffing, Team, Workers, assign, other_workers},
+    state::{BuyLine, Orders},
     trade::{Deal, RegionDeal},
 };
 
@@ -188,12 +189,13 @@ impl Office<'_> {
     /// İşçileri paylaştırır; hanelere satan tesisler (zincirin 0. katmanı) satar,
     /// maaş öder, üretir ve girdilerini sipariş eder. Diğer tesisler malının
     /// ticaretini bekler (`chain::trade`). Maaş hesabı işverenlerin payıyla
-    /// (ortalama maaş − devlet payı) kapanır.
+    /// (ortalama maaş − devlet payı) kapanır. Devlet, hanelerden sonra alır
+    /// (`orders`).
     pub(crate) fn serve_households(
         &self,
         opening: &Opening,
         workers: &Workers,
-        society: &StepReport,
+        (society, orders): (&StepReport, Option<&Orders>),
     ) -> Result<Midmonth, CompanyError> {
         let teams = teams(opening)?;
         let posts = opening.shared.other_posts;
@@ -205,6 +207,7 @@ impl Office<'_> {
             return Err(CompanyError::Inconsistent("şirket eksik"));
         }
         let mut markets = Vec::new();
+        let mut state = Vec::new();
         let mut stages = Vec::with_capacity(staffing.len());
         for (plant, staffing) in opening.desks.iter().zip(staffing) {
             if !plant.to_households {
@@ -213,6 +216,8 @@ impl Office<'_> {
             }
             let sold = household_sale(plant, society, self.region)?;
             markets.push(describe_market(plant, &sold)?);
+            let (sold, bought) = self.for_state(plant, sold, orders)?;
+            state.extend(bought);
             let kitchen = cook(plant, staffing, sold, self.rules.of(plant.kind)?)?;
             stages.push(Stage::Buyer(kitchen));
         }
@@ -224,7 +229,39 @@ impl Office<'_> {
             others,
             markets,
             pay_balance: pay::close_balance(opening.pay_balance, employers, &sides)?,
+            state,
         })
+    }
+
+    /// Devletin bu tesisten alımı (sipariş varsa): diğer alıcılardan sonra
+    /// artan stoktan (`state::sell`). Devletin isteği talebe ve ihtiyaca,
+    /// aldığı satışa, ödediği gelire eklenir.
+    fn for_state(
+        &self,
+        plant: &PlantDesk,
+        sold: Sold,
+        orders: Option<&Orders>,
+    ) -> Result<(Sold, Option<BuyLine>), CompanyError> {
+        let line = orders.map(|o| o.line(self.region.index(), plant.kind));
+        let Some(line) = line.transpose()?.flatten() else {
+            return Ok((sold, None));
+        };
+        let Sale {
+            demand,
+            sold: taken,
+            money,
+        } = sold.sale;
+        let spare = self.rules.common.spare_stock_bps;
+        let bought = crate::state::sell(&line, plant.desk.company.stock, (demand, taken), spare)?;
+        let sold = Sold {
+            needed: add(sold.needed, line.wanted)?,
+            sale: Sale {
+                demand: add(demand, line.wanted)?,
+                sold: add(taken, bought.units)?,
+                money: add(money, mul(bought.units, bought.price)?)?,
+            },
+        };
+        Ok((sold, Some(bought)))
     }
 
     /// Bütün tesisler ayı kapatır: girdi başına alım stoğa eklenir, sonra
@@ -258,8 +295,9 @@ impl Office<'_> {
             others,
             markets,
             pay_balance,
+            state,
         } = middle;
-        let region = describe_region(opening, (others, pay_balance), markets, exported);
+        let region = describe_region(opening, (others, pay_balance), (markets, state), exported);
         let (mut facilities, mut reports, mut materials) = (Vec::new(), Vec::new(), Vec::new());
         let mut matched = 0;
         let stages = opening.desks.iter().zip(stages).zip(ledgers);
@@ -449,6 +487,8 @@ pub(crate) struct Midmonth {
     /// Hanelere satan tesislerin pazarları, tesis sırasıyla.
     markets: Vec<MarketReport>,
     pay_balance: i64,
+    /// Devlete satışlar, tesis sırasıyla (hanelere satanlar önce).
+    state: Vec<BuyLine>,
 }
 
 /// Bölgenin ay sonu kayıtları.
@@ -639,7 +679,7 @@ fn describe_market(plant: &PlantDesk, sold: &Sold) -> Result<MarketReport, Compa
 fn describe_region(
     opening: &Opening,
     (others, pay_balance): (u64, i64),
-    markets: Vec<MarketReport>,
+    (markets, state_sales): (Vec<MarketReport>, Vec<BuyLine>),
     [exported, exported_abroad, abroad_wanted]: [Vec<u64>; 3],
 ) -> RegionReport {
     RegionReport {
@@ -656,6 +696,7 @@ fn describe_region(
         exported_abroad,
         abroad_wanted,
         markets,
+        state_sales,
     }
 }
 
