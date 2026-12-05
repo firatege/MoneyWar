@@ -39,7 +39,7 @@ pub struct MapData {
     /// Dış pazarların adları, veri sırasıyla.
     pub partners: Vec<String>,
     /// Tesis dizisinin alan adları.
-    pub facility_fields: [&'static str; 6],
+    pub facility_fields: [&'static str; 7],
     pub snapshots: Vec<[RegionSummary; Region::COUNT]>,
 }
 
@@ -98,16 +98,19 @@ pub struct FacilitySummary {
     pub jobs: u64,
     pub price: u64,
     pub profit: i64,
+    /// Pazar fiyatı kuralında pazarın bazı (yoksa 0).
+    pub base: u64,
 }
 
 /// Tesis dizisinin alanları (sayfadaki `facility_fields`).
-pub const FACILITY_FIELDS: [&str; 6] = ["kind", "levels", "staff", "jobs", "price", "profit"];
+pub const FACILITY_FIELDS: [&str; 7] =
+    ["kind", "levels", "staff", "jobs", "price", "profit", "base"];
 
-type FacilityRow = (Kind, u32, u64, u64, u64, i64);
+type FacilityRow = (Kind, u32, u64, u64, u64, i64, u64);
 
 impl From<FacilitySummary> for FacilityRow {
     fn from(f: FacilitySummary) -> Self {
-        (f.kind, f.levels, f.staff, f.jobs, f.price, f.profit)
+        (f.kind, f.levels, f.staff, f.jobs, f.price, f.profit, f.base)
     }
 }
 
@@ -268,6 +271,9 @@ fn facilities(
                 jobs: company.jobs,
                 price: company.price,
                 profit: company.profit,
+                base: (report.prices.iter())
+                    .find(|p| p.region == region.index() && p.good == plant.kind)
+                    .map_or(0, |p| p.base),
             })
         })
         .collect()

@@ -417,8 +417,9 @@ impl Office<'_> {
             (shut, 0)
         } else if plan.decision == Decision::Idle {
             // Üretemeyen (bekleyen) tesis fiyatını ve beklentilerini dondurur:
-            // yapamadığı malın verimini ve talebini öğrenemez.
-            (spending.company, 0)
+            // yapamadığı malın verimini ve talebini öğrenemez. Pazar fiyatı
+            // kuralında bazı yine gerekir: maliyeti eski beklentilerledir.
+            (spending.company, idle_cost(company, later.0, rules)?)
         } else {
             let outlook = market::learn(&updated, later.0, shift.sale.demand, rules)?;
             let open = Company {
@@ -1035,6 +1036,20 @@ fn build(company: &Company) -> Result<(Company, Option<Project>), CompanyError> 
         ..company.clone()
     };
     Ok((next, opened))
+}
+
+/// Üretemeyen tesisin birim maliyeti, yalnız pazar fiyatı kuralında (baz için;
+/// `pricing`); yoksa 0 (eski kayıt).
+fn idle_cost(company: &Company, now: &Conditions, rules: &TypeRules) -> Result<u64, CompanyError> {
+    if rules.market_price.is_none() {
+        return Ok(0);
+    }
+    let made =
+        crate::company::unit_cost(now.wage, now.input_cost, company.expected_yield_bps, rules)?;
+    add(
+        made,
+        crate::company::core_cost(now.wage, company.expected_demand, rules)?,
+    )
 }
 
 /// Ayın işçileri, stoku, kârı ve sayaçları; kasa ve iş yerleri sonra değişir.

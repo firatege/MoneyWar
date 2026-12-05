@@ -32,6 +32,7 @@ mod math;
 mod month;
 mod pay;
 mod plan;
+mod pricing;
 mod purchase;
 mod report;
 mod rules;
@@ -65,6 +66,7 @@ pub use map::{
 };
 pub use pay::PayDecision;
 pub use plan::Decision;
+pub use pricing::{MarketPriceRules, PriceReport, WageResponseRules};
 pub use purchase::{Purchase, PurchaseRules};
 pub use report::{
     CompanyReport, FacilityReport, ForeignReport, GateReport, History, MarketReport,

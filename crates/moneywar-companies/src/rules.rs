@@ -11,7 +11,8 @@ pub use crate::catalog::{
     Shipping, StartRules,
 };
 use crate::{
-    CompanyError, DealRules, ForeignRules, PurchaseRules, StateRules, kinds::Types, math::BPS,
+    CompanyError, DealRules, ForeignRules, MarketPriceRules, PurchaseRules, StateRules,
+    WageResponseRules, kinds::Types, math::BPS,
 };
 
 /// Para ve verim için üst sınır; toplum simülasyonununkiyle aynıdır.
@@ -163,6 +164,12 @@ pub struct CompanyRules {
     pub found_wait_months: u32,
     /// Yeni iş yerinin bedeli, başlangıçtaki aylık maaş olarak.
     pub place_cost_wages: u32,
+    /// Pazar fiyatı (`pricing`); yoksa fiyat maliyet-artı kuralıyla.
+    #[serde(default)]
+    pub market_price: Option<MarketPriceRules>,
+    /// Ücret tepkisi (`pay`); yoksa bugünkü ücret kuralı.
+    #[serde(default)]
+    pub wage_response: Option<WageResponseRules>,
 }
 
 impl CompanyRules {
@@ -268,6 +275,12 @@ impl CompanyRules {
         self.validate_trade()?;
         self.validate_firms()?;
         self.validate_months()?;
+        if let Some(market) = &self.market_price {
+            market.validate()?;
+        }
+        if let Some(wage) = &self.wage_response {
+            wage.validate()?;
+        }
         crate::foreign::validate(self)?;
         crate::state::rules::validate(self)
     }

@@ -93,6 +93,7 @@ kinds! {
     PayCut => "facility.pay_cut",
     PayRestore => "facility.pay_restore",
     Price => "facility.price",
+    MarketPrice => "market.price",
     Shortage => "facility.shortage",
     Shrink => "facility.shrink",
     Scrap => "facility.scrap",
@@ -257,9 +258,11 @@ pub fn events(
                 region: r,
                 kind: facility.kind,
             };
-            out.extend(at.facility(facility, before.map(|f| &f.company))?);
+            let priced = report.prices.is_empty();
+            out.extend(at.facility(facility, (before.map(|f| &f.company), priced))?);
         }
     }
+    out.extend(markets(month, report)?);
     out.extend(shipments(month, report)?);
     out.extend(foreign(month, report)?);
     out.extend(state(month, report)?);
@@ -314,6 +317,28 @@ fn deals(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
     Ok(out)
 }
 
+/// Pazar fiyatı değişen bölge × mallar: önceki ve yeni fiyat, baz (`extra`),
+/// arz (`units`) ve talep (`amount`).
+fn markets(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
+    let moved = report.prices.iter().filter(|p| p.next_price != p.price);
+    moved
+        .map(|p| {
+            Ok(Event {
+                region: Some(p.region),
+                facility: Some(p.good),
+                good: Some(p.good),
+                amount: some(p.demand)?,
+                units: some(p.supply)?,
+                price: some(p.target)?,
+                extra: some(p.base)?,
+                before: some(p.price)?,
+                after: some(p.next_price)?,
+                ..Event::new(month, EventKind::MarketPrice, Actor::Facility)
+            })
+        })
+        .collect()
+}
+
 /// Bir tesisin bir ayı.
 #[derive(Debug, Clone, Copy)]
 struct Place {
@@ -332,17 +357,19 @@ impl Place {
         }
     }
 
+    /// `priced`: fiyatı tesis mi koyuyor (pazar fiyatı kuralında pazarın
+    /// olayı yazılır, `markets`)?
     fn facility(
         self,
         f: &FacilityReport,
-        prev: Option<&CompanyReport>,
+        (prev, priced): (Option<&CompanyReport>, bool),
     ) -> Result<Vec<Event>, CompanyError> {
         let c = &f.company;
         let mut out = self.money_in(c)?;
         out.extend(self.decision(c, prev));
         out.extend(self.staffing(c)?);
         out.extend(self.pay(c, prev)?);
-        if c.next_price != c.price {
+        if priced && c.next_price != c.price {
             out.push(Event {
                 before: some(c.price)?,
                 after: some(c.next_price)?,

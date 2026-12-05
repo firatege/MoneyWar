@@ -27,6 +27,7 @@
     "facility.pay_cut": "maaş indirimi",
     "facility.pay_restore": "maaş geri",
     "facility.price": "fiyat değişti",
+    "market.price": "pazar fiyatı değişti",
     "facility.shortage": "mal yetmedi",
     "facility.shrink": "küçülme",
     "facility.scrap": "söküldü",

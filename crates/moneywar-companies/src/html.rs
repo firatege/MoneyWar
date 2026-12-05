@@ -323,6 +323,27 @@ fn consumer_charts(history: &History, region: Region, kind: Kind, names: &Names)
             .collect(),
     };
     let (plant, good) = (names.facility(kind), names.good(kind));
+    // Pazar fiyatı kuralında pazarın bazı da çizilir.
+    let base = Line {
+        name: "Baz",
+        class: "c",
+        values: (history.reports().iter())
+            .map(|r| {
+                (r.prices.iter())
+                    .find(|p| p.region == i && p.good == kind)
+                    .map_or(0, |p| p.base)
+            })
+            .collect(),
+    };
+    let mut unit = vec![
+        market("Fiyat", "a", |r| r.price),
+        line("Birim maliyet", "b", |plants| {
+            mean(plants, |r| r.company.unit_cost)
+        }),
+    ];
+    if base.values.iter().any(|v| *v > 0) {
+        unit.push(base);
+    }
     vec![
         (
             format!("{plant}: işler"),
@@ -339,16 +360,7 @@ fn consumer_charts(history: &History, region: Region, kind: Kind, names: &Names)
             Unit::Percent,
             vec![market("Stok", "a", coverage)],
         ),
-        (
-            format!("{good}: birim (lira)"),
-            Unit::Money,
-            vec![
-                market("Fiyat", "a", |r| r.price),
-                line("Birim maliyet", "b", |plants| {
-                    mean(plants, |r| r.company.unit_cost)
-                }),
-            ],
-        ),
+        (format!("{good}: birim (lira)"), Unit::Money, unit),
         (
             format!("{plant}: ortalama fazla maaş"),
             Unit::Percent,

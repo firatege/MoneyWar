@@ -168,7 +168,7 @@
     scroll.setAttribute("aria-label", name + ": tesisler");
     const table = el("table", "plants");
     const head = el("tr");
-    for (const h of ["Tesis", "Seviye", "Çalışan / iş", "Fiyat", "Kâr (ay)"]) {
+    for (const h of ["Tesis", "Seviye", "Çalışan / iş", "Pazar fiyatı", "Baz", "Kâr (ay)"]) {
       const th = el("th", "", h);
       th.scope = "col";
       head.append(th);
@@ -186,6 +186,8 @@
         lv,
         el("td", "", nf.format(f[F.staff]) + " / " + nf.format(f[F.jobs])),
         el("td", "", liraKurus(f[F.price])),
+        // Eski kayıtta baz alanı yok; pazar fiyatı kuralı yoksa 0.
+        el("td", "", f[F.base] ? liraKurus(f[F.base]) : "–"),
         el("td", profit < 0 ? "neg" : "", (profit < 0 ? "−" : "") + lira(Math.abs(profit))),
       );
       tbody.append(tr);

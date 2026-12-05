@@ -209,6 +209,10 @@ pub struct MonthReport {
     pub ties: Ties,
     pub regions: [RegionReport; Region::COUNT],
     pub routes: Vec<Route>,
+    /// Pazar fiyatları, bölge sonra tesis sırasıyla (pazar fiyatı kuralı yoksa
+    /// boş).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub prices: Vec<crate::PriceReport>,
     /// Dış ticaret; kurallarda dış pazar yoksa `None`.
     pub foreign: Option<ForeignReport>,
     /// Devlet: hazinenin satırları, dışarı giden kâr payı, okul açığı, gümrük

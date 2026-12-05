@@ -21,13 +21,43 @@ mod common;
 
 use common::guarantees::{check_calm, check_prices};
 use common::{SETTLED, STEPS, check_never_stopped, coverage, play, scenario};
-use moneywar_companies::{CompanyRules, History, Kind, Simulation};
+use moneywar_companies::{
+    CompanyRules, History, Kind, MarketPriceRules, PriceReport, Simulation, WageResponseRules,
+};
 use moneywar_society::Region;
 
 const SCENARIOS: [&str; 2] = ["baseline", "together"];
 
 fn country() -> CompanyRules {
     CompanyRules::from_json(include_str!("../scenarios/country.json")).unwrap()
+}
+
+/// Ülke kuralları, maliyet-artı fiyatla (pazar fiyatı ve ücret tepkisi yok): eski
+/// fiyat güvencesi bununla koşar.
+fn cost_plus() -> CompanyRules {
+    CompanyRules {
+        market_price: None,
+        wage_response: None,
+        ..country()
+    }
+}
+
+/// Ülke kuralları, pazar fiyatıyla (gönderilen kurallarda yoksa Victoria 3 bandı,
+/// ayda %25 yaklaşma) ve ücret tepkisiyle (yoksa eşik %90, adım %2).
+fn with_market() -> CompanyRules {
+    let rules = country();
+    CompanyRules {
+        market_price: rules.market_price.or(Some(MarketPriceRules {
+            price_follow_bps: 2_500,
+            market_low_bps: 2_500,
+            market_high_bps: 17_500,
+        })),
+        wage_response: rules.wage_response.or(Some(WageResponseRules {
+            raise_fill_bps: 9_000,
+            step_bps: 200,
+        })),
+        ..rules
+    }
 }
 
 /// Kaynak tablosu (`docs/goods-chains-plan.md` §4.7): kaynağı olmayan bölgede
@@ -95,10 +125,51 @@ fn food_stays_available() {
     }
 }
 
+/// Maliyet-artı fiyat kuralının güvencesi (gıda fiyatı maliyetin %102,5–115'i,
+/// ayda en çok %2); pazar fiyatı kuralında anlamı yoktur, eski kuralla koşar.
 #[test]
 fn prices_stay_near_cost_and_move_slowly() {
     for name in SCENARIOS {
-        check_prices(name, &play(&scenario(name), &country(), STEPS));
+        check_prices(name, &play(&scenario(name), &cost_plus(), STEPS));
+    }
+}
+
+/// Pazar fiyatının güvencesi: yerleşmeden sonra her pazarın gelecek fiyatı
+/// bazın bandındadır (%25–175) ve hedefe her ay farkın en çok `price_follow_bps`'i
+/// kadar yaklaşır (bant kırpması hariç); gıdanın fiyatı ayda en çok %5 oynar
+/// (yerleşmeden sonra).
+#[test]
+fn market_prices_stay_in_their_band_and_move_slowly() {
+    let rules = with_market();
+    let market = rules.market_price.unwrap();
+    for name in SCENARIOS {
+        let h = play(&scenario(name), &rules, STEPS);
+        for (m, report) in h.reports().iter().enumerate().skip(SETTLED) {
+            assert!(!report.prices.is_empty(), "{name}, ay {}: pazar yok", m + 1);
+            for p in &report.prices {
+                let at = format!(
+                    "{name}, ay {} bölge {} mal {}",
+                    m + 1,
+                    p.region,
+                    p.good.index()
+                );
+                check_market(&at, p, market);
+            }
+        }
+    }
+}
+
+fn check_market(at: &str, p: &PriceReport, market: MarketPriceRules) {
+    let low = (p.base * u64::from(market.market_low_bps) / 10_000).max(1);
+    let high = (p.base * u64::from(market.market_high_bps) / 10_000).max(1);
+    assert!((low..=high).contains(&p.next_price), "{at}: {p:?}");
+    let step = p.next_price.abs_diff(p.price);
+    let gap = p.target.abs_diff(p.price);
+    let follow = (gap * u64::from(market.price_follow_bps)).div_ceil(10_000);
+    let is_clipped = p.next_price == low || p.next_price == high;
+    assert!(step <= follow.max(1) || is_clipped, "{at}: {p:?}");
+    if p.good == Kind::FOOD && !p.closed {
+        assert!(step * 100 <= p.price * 5, "{at}: gıda {step} / {}", p.price);
     }
 }
 

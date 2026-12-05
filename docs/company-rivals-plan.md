@@ -2476,6 +2476,189 @@ hane talebi hiç karşılanmıyor.
 - K1'in `price_crisis`'teki sepet düşüşü ve K2/K3b'nin Marmara/Ege ormanlarını erken
   kapatmasının sebebi ayrıca incelenmedi.
 
+## Pazar fiyatı kuralı (uygulandı), 2026-12-05
+
+Deneydeki K4s biçimi kalıcı kod oldu (`src/pricing.rs`), ama **ülke senaryosunda kapalı**:
+sabit karar kuralının üç koşulu tutmadı (aşağıda). Anahtar yokken oyun satır satır aynı:
+gıda ve ülke iz kayıtları değişmedi (`company-trace check`), `food.json` değişmedi.
+Ölçüm düzeneği ve çıktılar `target/backup/s22/` (`exp/`, `out/`, `analyze22.py`, `money.py`).
+
+### Kural
+
+Anahtarlar (`CompanyRules`, ikisi de isteğe bağlı):
+`market_price { price_follow_bps, market_low_bps, market_high_bps }` ve
+`wage_response { raise_fill_bps, step_bps }`.
+
+- **Pazar**: bölge × mal; ay sonunda, ticaretten sonra bütün dünyada tek geçiş
+  (`Simulation::close` → `pricing::settle`). Tesis fiyat alıcıdır: pazarın fiyatı gelecek
+  ayın satış fiyatı olur (`company.price`, raporda `next_price`).
+- **Baz**: bölgeye gelen malın normal bedeli, miktar ağırlıklı. Yerelin sattığı × kendi bazı
+  (birim maliyet × (1 + `normal_margin_bps`)); başka bölgeden gelen × (gönderenin bazı +
+  taşıma); yurt dışından gelen × (fiyat + deniz + iç taşıma + gümrük). Hiç mal yoksa yerel
+  üreticinin bazı. Gerekçe: Vic3'te baz malın sabit değeridir; bizde sabit tablo yok, ona
+  en yakın şey malın bölgeye normal kârla varış bedeli. İthal mal ucuzsa bazı da aşağı
+  çeker (Vic3'te ithalat yalnız arzı artırır); sabit tablo maliyet değişince (ücret,
+  girdi) bayatlar, bu yüzden seçilmedi.
+- **Arz**: ay başı stok − yedek (`spare_stock_bps` × beklenen talep, en az 0) + gelenler
+  (yurt içi ve yurt dışı). **Talep**: tesislerin talep kaydı (karşılanan + karşılanmayan) +
+  ucuz dış alım.
+- **Hedef** (Vic3): baz × (1 + 0,75 × clamp((talep − arz) / min(talep, arz), −1, 1)); bant
+  baz × `market_low_bps`…`market_high_bps` (2.500…17.500). Fiyat hedefe her ay farkın
+  `price_follow_bps`'i kadar yaklaşır, sonra banda kırpılır.
+- **Kapalı tesis**: arz yalnız gelenlerdir; hiç mal gelmiyorsa fiyat donar. Yapımdaki tesisin
+  fiyatı donar. **Atıl tesis**: kural varken maliyeti sıfır sayılmaz (`month::idle_cost`:
+  birim maliyet + çekirdek kadro), baz hesaplanabilsin diye; kural yokken eski 0.
+- **Ücret tepkisi**: doluluk `raise_fill_bps`'in altında 3 ay → prim `step_bps` artar
+  (kârlı ve kasa yeterliyse, eski şartlar); `loss_months` zarar → prim `step_bps` düşer,
+  kural varken kasa şartı aranmaz (zarar eden tesis primi düşürür). Ölçülen: 2.500 + (9.000,
+  200).
+- **Prim 0'ın altına inmez.** Toplum yalnız ortalama ücreti görür, onu bozmaz; kırılan
+  şirket tarafının kendi varsayımları olur: `staff::assign` işçiyi yalnız prime doğru
+  çeker, `paid_premium` ve `premium_bps` işaretsiz, `average_wage` diğer ücretin altına
+  kırpılır, defter denetimi (`books::is_wage_right`) ücretin diğer ücretten küçük
+  olmadığını varsayar. Zarardaki tesisin kaldıracı primi sıfıra indirmek ve `loss_months`
+  ile kadro kesmektir.
+
+**Fiyat maliyetin altındayken üretimi kısan kural yok** (ölçüldü). Fiyat < birim maliyet
+olan işli tesis-ay: kontrol 2,5, 2.500 ile 19,6 /oyun. O aylarda üretim/talep %96,3 (diğer
+aylar %99,99); kararlar 50 oyunda Steady 378, Cutting 348 (stok hedefin üstünde), Waiting
+233, CashLimit 15. Üretim beklenen talebi izler; fiyat yalnız işe almayı durdurur
+(`plan::choose` NotProfitable). `CuttingLosses` (`loss_months` + kasa az ya da girdi yok)
+oyun başına 1,3 → 2,5 tesis-ay. Asıl fren kasadır: kasa bir aylık maaşın altına inince
+"kasa sınırı" (aşağıda orman hikâyesi).
+
+### Tutarlılık
+
+- Pazar fiyatını kullananlar (tutarlı): ara mal alıcılarının fiyatı ve dış ticaret varış
+  karşılaştırması (`trade`, `trade/abroad`: satıcı tezgâh fiyatı = `company.price`),
+  ihracat primi (tezgâh fiyatının payı), devlet alımı ve ihale (tezgâh fiyatı), kuruluşun
+  girdi fiyatı (`found::input_price` → `c.price`), harita ve rapor sayfası.
+- Gerçekleşen kârla çalışanlar (kendiliğinden tutarlı): `growth::passes`, `stake::profit`,
+  `build_gain` / `new_levels_profit` (son 12 ayın kârı), satın alma.
+- **Tutarsız kalanlar**: (1) `found.rs` kuruluş gelirini ve yeni tesisin ilk fiyatını
+  normal fiyattan (baz) tahmin eder, pazar fiyatından değil; gerekçe: dengede pazar fiyatı
+  bazdır, ama baz üstünde süren bir pazarda kuruluş geliri eksik tahmin edilir. (2) Yeniden
+  kurma fiyat sınırı (`is_affordable`) normal fiyatı dış alım fiyatıyla ya da kapalı tesisin
+  fiyatıyla karşılaştırır; kapalı tesisin fiyatı yalnız mal geliyorsa oynar, gelmiyorsa
+  donuktur. (3) Yapımdaki tesisin fiyatı donuk. (4) Kapalı yuvada "alıcı var, satıcı yok →
+  %175" uygulanmadı (arz yalnız gelenler). (5) `pay::raise`'in "fiyat yeni maliyete
+  yetiyor mu" şartı ayın pazar fiyatıyla sınanır (tutarlı ama gecikmeli).
+
+### Raporlar
+
+`MonthReport.prices` (`PriceReport`: bölge, mal, kapalı mı, baz, arz, talep, hedef, fiyat,
+gelecek fiyat; kural yoksa boş ve yazılmaz). Olay `market.price` (mal × bölge, fiyat
+değişince; kural yokken eski `facility.price`), `kayit.js` etiketi "pazar fiyatı değişti".
+Rapor sayfası birim fiyat grafiğinde "Baz" çizgisi; harita tesis tablosunda "Pazar fiyatı"
+ve "Baz" sütunları (`FacilitySummary.base`, kural yoksa "–").
+
+### Testler
+
+- `prices_stay_near_cost_and_move_slowly` (country): silinmedi, sınırı aynı (%102,5–115,
+  ayda ≤%2); anahtarsız ülke kopyasıyla (`cost_plus()`) koşar.
+- Yeni `market_prices_stay_in_their_band_and_move_slowly` (country, 10 senaryo, 24. aydan
+  sonra): her pazarın gelecek fiyatı baz × %25–%175'tedir; bir ayda en çok
+  ⌈fark × `price_follow_bps`⌉ oynar (banda kırpılma hariç); açık gıda pazarının fiyatı
+  ayda en çok %5 oynar. %5: ölçümde 50 oyunda (ilk 24 ay dahil) en büyük aylık gıda
+  adımı %7,92, ortalaması 14 bps; 10 senaryoda yerleştikten sonra sınır tuttu.
+  Gönderilen kurallarda anahtar yoksa 2.500 / 2.500 / 17.500 ve (9.000, 200) ile koşar.
+- `pricing` birim testleri (6): formül, bant, yaklaşma, hatalı kural, karışık baz, kapalı pazar.
+  `pay`: yeni ücret tepkisi testi (zararda 800 → 300 kasa şartsız; eşik 9.000'de 88 kadroda
+  artış, eski kuralda yok).
+- Diğer ülke güvenceleri (`food_stays_available`, `staffing_is_calm…`, `no_facility_stops`)
+  gönderilen kurallarla (kapalı) koşar. Anahtar açıkken (geçici `country.json`,
+  `test-on*.txt`): `food_stays_available` ve sakinlik geçiyor; **`no_facility_stops`
+  kırılıyor** (baseline 12. ay Marmara 2 durmuş iş yeri: orman); **`public::the_state_builds_
+  from_the_pool…` kırılıyor** (devlet beklenen kuruluşu yapmıyor); ülke hızlı izi değişiyor
+  (beklenen); iki olay birim testi (`facility.price` yerine `market.price`) temsil değişikliği.
+
+### Ölçüm (ülke, 50 oyun × 500 ay, eşli)
+
+c0 = bugünkü `country.json`; p25 = pazar fiyatı 2.500; pw25 = p25 + ücret tepkisi (9.000,
+200); p10 / p50 = yaklaşma 1.000 / 5.000. Tam tablo `out/table1.md`.
+
+| ölçü | c0 | p25 | pw25 | p10 | p50 |
+|---|---|---|---|---|---|
+| hazine 500. ay TL ort | 4.048.528 | 4.108.893 | 4.111.390 | 4.076.675 | 4.098.033 |
+| en büyük firma seviye payı bps ort / en çok | 1.824 / 1.954 | 1.814 / 1.936 | 1.794 / 1.910 | 1.773 / 1.889 | 1.804 / 1.961 |
+| en büyük firma ciro payı bps ort / en çok | 2.045 / 2.533 | 2.055 / 2.575 | 1.980 / 2.334 | 2.036 / 2.346 | 2.060 / 2.682 |
+| bağımsız seviye payı bps | 1.245 | 1.320 | 1.354 | 1.520 | 1.352 |
+| sepet <%95 bölge-ay (toplam) / oyun | 9 / 3 | 155 / 20 | 143 / 20 | 15 / 5 | 0 / 0 |
+| gıda / ısınma / sepet min bps | 13.012 / 12.155 / 9.256 | 13.113 / 12.479 / 8.849 | 13.361 / 12.933 / 8.849 | 13.174 / 12.235 / 9.232 | 13.100 / 12.341 / 9.807 |
+| işsiz son 60 ay / bps | 2.695 / 958 | 2.755 / 977 | 2.763 / 980 | 2.699 / 958 | 2.739 / 972 |
+| boş iş ; işgücü − iş | 1.647 ; 1.057 | 1.635 ; 1.129 | 1.622 ; 1.149 | 1.640 ; 1.068 | 1.639 ; 1.108 |
+| tesis işi / kadro / iş yeri | 6.475 / 6.173 / 8.148 | 6.411 / 6.115 / 7.963 | 6.391 / 6.112 / 7.940 | 6.464 / 6.164 / 8.081 | 6.427 / 6.128 / 7.896 |
+| karşılanmayan hane (24+, birim) | 219 | 4.507 | 3.691 | 249 | 40 |
+| girdi eksiği (24+, birim) | 3 | 59.008 | 56.897 | 1.745 | 45.587 |
+| kurdurma / kuruluş | 208,6 / 0 | 212,5 / 0 | 210,1 / 0 | 221,4 / 0 | 181,3 / 0 |
+| kaldırılan iş yeri | 100,5 | 174,1 | 179,0 | 90,9 | 161,3 |
+| **kapanan tesis** | **0,00** | **1,98** | **2,00** | 0,36 | 2,00 |
+| zarar tesis-ay bps (24+, işli) | 145 | 175 | 191 | 260 | 287 |
+| 12+ ay üst üste zarar eden yuva | 2,30 | 3,74 | 3,10 | 4,22 | 2,64 |
+| marj −%10…0 / 0…%5 / %5…%10 / %10…%20 / ≥%20 (bps) | 24 / 977 / 7.799 / 1.199 / 0 | 34 / 1.248 / 6.733 / 1.936 / 47 | 38 / 1.278 / 6.756 / 1.880 / 47 | 32 / 1.393 / 6.928 / 1.645 / 0 | 118 / 1.671 / 5.697 / 2.435 / 74 |
+| ücret artış / indirim / zarar indirimi /oyun | 96,9 / 135,4 / 0 | 86,2 / 107,4 / 0 | 143,5 / 284,4 / 17,1 | 87,6 / 117,2 / 0 | 81,3 / 88,2 / 0 |
+| prim (kadro ağırlıklı) 60/250/500. ay bps | 1 / 89 / 283 | 0 / 84 / 280 | 26 / 135 / 311 | 0 / 85 / 278 | 0 / 84 / 277 |
+| 500. ay primli tesis payı bps | 1.224 | 1.170 | 1.536 | 1.159 | 1.160 |
+| ortalama maaş ay 1/60/250/500 | 9.460 / 9.543 / 9.561 / 9.690 | 9.460 / 9.554 / 9.562 / 9.683 | 9.460 / 9.566 / 9.583 / 9.701 | 9.460 / 9.543 / 9.559 / 9.700 | 9.460 / 9.551 / 9.561 / 9.677 |
+| reel ücret (maaş × 1000 / sepet) ort / en düşük | 2.359 / 1.806 | 2.357 / 1.819 | 2.360 / 1.820 | 2.359 / 1.805 | 2.356 / 1.828 |
+| firma nakdi 500. ay TL (5 firma) | 26,68 M | 26,76 M | 26,64 M | 27,01 M | 26,66 M |
+| en zengin ÷ en fakir firma | 1,20 | 1,25 | 1,20 | 1,25 | 1,27 |
+| kurdurma / alım 1–60 | 54,5 / 190,5 | 52,9 / 192,1 | 52,9 / 192,1 | 65,8 / 179,2 | 41,8 / 203,2 |
+| kurdurma / alım 251–500 | 33,9 / 1.128 | 52,6 / 1.039 | 58,2 / 1.028 | 40,0 / 1.025 | 47,2 / 1.042 |
+| satış TL/yıl 1–60 / 261–500 | 31,50 M / 31,57 M | 31,79 M / 31,46 M | 31,80 M / 31,51 M | 31,57 M / 31,56 M | 31,85 M / 31,44 M |
+| tesis kadrosu 1–60 / 261–500 | 6.161 / 6.159 | 6.114 / 6.103 | 6.117 / 6.101 | 6.163 / 6.150 | 6.113 / 6.113 |
+| gelir TL/yıl: ithalat gümrüğü / kâr payı vergisi | 8.130 / 173.735 | 7.573 / 177.003 | 7.591 / 176.981 | 7.892 / 174.321 | 7.351 / 176.438 |
+| ithalat ; ihracat TL/yıl | 83.574 ; 66.244 | 80.975 ; 57.833 | 81.159 ; 56.449 | 81.184 ; 63.342 | 79.274 ; 46.917 |
+
+Fiyat ÷ baz (bps, 50 oyun, yuvaların min / ortanca / maks) ve aylık oynaklık (ort / en büyük
+bps): c0'da bütün mallarda ortanca 10.000, min 7.648 (yakıt) … maks 11.250 (tomruk),
+oynaklık 0–6. p25'te ortanca 10.000–10.173; uçlar tomruk 7.777–13.750, kereste
+8.978–13.772, mobilya 8.448–13.512, giysi 8.277–12.547; en oynak plastik (153 / 1.584), kimya
+107, gübre 103, alet 86 (en büyük 1.672); gıda 14 / 792. p50'de oynaklık 3–4 katı (gübre 435
+/ 4.875, çelik 406 / 4.912), fiyat bandı 5.965–16.277. Mal tablosu `out/table1.md`.
+
+Eşli (p25 − c0): kadro 50 oyunun 50'sinde düştü (ort −56), satış 45'inde düştü (ort −110 bin
+TL/yıl), kapanış 50 oyunun hepsinde +1 ya da +2, sepet <%95 20 oyunda arttı.
+
+**Kapanışların hepsi aynı yerde**: p25'te 99 kapanışın 99'u Marmara (50) ve Ege (49)
+tomruğu, 80'i ilk 60 ayda; yeniden kurulmuyor. Sepet ve girdi eksiği bunun ardından
+(tomruk → kereste → mobilya). s20'nin K2 ve K3b'sindeki orman kapanışı aynı olay.
+
+### Hikâye
+
+**1. Kapanış: `aging`, Marmara tomruk** (`out/story-p25-aging-marmara-tomruk.txt`, kontrol
+`story-c0-…`). Senaryo tesisi beklenen talebin üstünde stokla başlatıyor (1. ay stok 8.449,
+talep 5.603). Arz (stok − yedek + gelen) 7.032 > talep → hedef bazın altında (86 / baz 106),
+fiyat 113 → 4. ayda 94 → 7. ayda 88; birim maliyet 105. Üretim talebi izlediği için yalnız
+"stok fazlası" kadar kısılıyor (5.276 → 3.742); ayda 160–185 bin kuruş zarar, kasa 1,36 M
+→ 10. ayda 0,36 M. 10–11. aylarda kasa bir aylık maaşın altına inince üretim 165 → 0,
+fiyat toparlanırken (12. ay 111 > maliyet) tesis "kasa sınırı"nda kalıyor: kasa 4.708 kuruşta
+donuyor, 13. aydan sonra kadro 0, her ay bir iş yeri kaldırılıyor, 60. ay civarında kapanış.
+Kontrolde fiyat 3 ayda %2 adımla 113 → 108'e iniyor, zarar ayda 15–100 bin, kasa 0,91 M'de
+dönüyor. Kasası tükenen ama fiyatı maliyetin üstüne dönen tesisi yeniden canlandıran bir yol
+yok (kapsam dışı, raporlandı).
+
+**2. En çok oynayan mal: `away`, Güneydoğu plastik** (`out/story-p25-away-gd-plastik.txt`).
+Talep üç aylık bir ritimle gidip geliyor (≈760 → 1.340 → 1.000; alıcı tesislerin sipariş
+ritmi, tahmin), arz bir ay gecikmeli. Fiyat buna göre 667–754 arasında, ayda ±%7 oynuyor
+(baz 654–677, birim maliyet 602–623); kâr her ay artı (64–124 bin), kadro 16–17 sabit. 300
+ay boyunca dalga sönmüyor ama büyümüyor; tesis zarar etmiyor.
+
+### Karar kuralı (2.500 ile)
+
+| koşul | sonuç |
+|---|---|
+| bütün güvence testleri (dönüşümle) | **tutmadı**: `no_facility_stops`, `public::the_state_builds_from_the_pool…` |
+| kapanış oyun başı ≤ 0,5 | **tutmadı**: 1,98 |
+| sepet <%95 bölge-ay ≤ kontrol (9) | **tutmadı**: 155 |
+| gıda min ≥ 9.500 | tuttu: 13.113 |
+
+**Anahtar `country.json`'da kapalı**, iz yeniden kaydedilmedi. Ücret tepkisi (pw25) üç
+koşulu da değiştirmiyor (2,00; 143). Duyarlılıkta p10 kapanışı 0,36'ya indiriyor ama
+sepet 15 > 9; p50 sepeti sıfırlıyor ama kapanış 2,00. Ayar karar kuralının dışında
+tutuldu. Engel tek bir olay: başlangıç stoğu fazla olan iki ormanın fiyatı hızla maliyetin
+altına inince kasası bitiyor ve kasa sınırından çıkamıyor.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.

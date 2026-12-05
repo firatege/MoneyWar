@@ -293,7 +293,7 @@ fn render_panel(data: &MapData, region: Region, r: &RegionSummary, scale: &Scale
 <p class="panel-month">Ay {month}</p>
 <dl class="figures">{figures}</dl>
 <h3>Tesisler</h3>
-<div class="scroll" tabindex="0" role="region" aria-label="{name}: tesisler"><table class="plants"><thead><tr><th scope="col">Tesis</th><th scope="col">Seviye</th><th scope="col">Çalışan / iş</th><th scope="col">Fiyat</th><th scope="col">Kâr (ay)</th></tr></thead><tbody>{plants}</tbody></table></div>
+<div class="scroll" tabindex="0" role="region" aria-label="{name}: tesisler"><table class="plants"><thead><tr><th scope="col">Tesis</th><th scope="col">Seviye</th><th scope="col">Çalışan / iş</th><th scope="col">Pazar fiyatı</th><th scope="col">Baz</th><th scope="col">Kâr (ay)</th></tr></thead><tbody>{plants}</tbody></table></div>
 <h3>En büyük sahipler</h3>
 <ol class="owners">{owners}</ol>
 <h3>Ticaret (ay, birim)</h3>
@@ -325,16 +325,26 @@ fn render_plants(data: &MapData, r: &RegionSummary) -> String {
         };
         let _ = write!(
             html,
-            r"<tr><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td{class}>{sign}{}</td></tr>",
+            r"<tr><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td{class}>{sign}{}</td></tr>",
             escape(name),
             f.levels,
             group(f.staff.into()),
             group(f.jobs.into()),
             lira_kurus(f.price),
+            base_cell(f.base),
             lira(u128::from(f.profit.unsigned_abs())),
         );
         html
     })
+}
+
+/// Pazarın bazı; pazar fiyatı kuralı yoksa (0) tire.
+fn base_cell(base: u64) -> String {
+    if base == 0 {
+        "–".to_owned()
+    } else {
+        lira_kurus(base)
+    }
 }
 
 /// Panelde gösterilen sahipler: en büyük `TOP_OWNERS`; devletin bölgede seviyesi

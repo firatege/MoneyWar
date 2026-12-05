@@ -102,7 +102,7 @@ pub(crate) fn review(
     let unfilled = if is_limited {
         company.streaks.unfilled
     } else {
-        count(is_below(rules.pay_low_fill_bps), company.streaks.unfilled)
+        count(is_below(raise_fill(rules)), company.streaks.unfilled)
     };
     // Geri alınmış indirimin yasağı, kadro indirimdeki sayıya dönünce kalkar.
     let cut = company
@@ -178,9 +178,11 @@ fn choose(
     month: u32,
 ) -> Result<(u32, PayDecision), CompanyError> {
     let premium = company.premium_bps;
-    let lower = premium.saturating_sub(rules.pay_step_bps);
+    let lower = premium.saturating_sub(pay_step(rules));
     let wage = company_wage(now.other_wage, premium)?;
-    let has_losses = streaks.loss >= rules.loss_months && company.is_short_of_cash(wage, rules)?;
+    // Ücret tepkisinde zarar eden tesis kasası azalmasını beklemeden indirir.
+    let is_pressed = rules.wage_response.is_some() || company.is_short_of_cash(wage, rules)?;
+    let has_losses = streaks.loss >= rules.loss_months && is_pressed;
     if premium > 0 && has_losses {
         return Ok(if month.is_multiple_of(rules.pay_rise_months) {
             (lower, PayDecision::LoweredForLosses)
@@ -214,7 +216,7 @@ fn raise(
     rules: &TypeRules,
 ) -> Result<(u32, PayDecision), CompanyError> {
     let premium = company.premium_bps;
-    let higher = (premium + rules.pay_step_bps).min(rules.max_premium_bps);
+    let higher = (premium + pay_step(rules)).min(rules.max_premium_bps);
     let wage = company_wage(now.other_wage, higher)?;
     if wage <= company_wage(now.other_wage, premium)? {
         return Ok((premium, PayDecision::AtLimit));
@@ -232,6 +234,21 @@ fn raise(
     } else {
         (higher, PayDecision::Raised)
     })
+}
+
+/// Artışı başlatan doluluk eşiği: ücret tepkisinde onunki, yoksa
+/// `pay_low_fill_bps`.
+fn raise_fill(rules: &TypeRules) -> u32 {
+    rules
+        .wage_response
+        .map_or(rules.pay_low_fill_bps, |w| w.raise_fill_bps)
+}
+
+/// Primin bir adımı: ücret tepkisinde onunki, yoksa `pay_step_bps`.
+fn pay_step(rules: &TypeRules) -> u32 {
+    rules
+        .wage_response
+        .map_or(rules.pay_step_bps, |w| w.step_bps)
 }
 
 /// Bir işverenin işçileri ve ödediği maaş.
@@ -449,6 +466,55 @@ mod tests {
         assert_eq!(reviewed(&poor), (200, PayDecision::LoweredForLosses));
         let (next, decision) = review(&poor, &conditions(), &rules(), 4).unwrap();
         assert_eq!((next.premium_bps, decision), (400, PayDecision::Waiting));
+    }
+
+    /// Ücret tepkisi: zarar eden tesis kasası bol olsa da primini indirir; artış
+    /// kendi eşiğinin (9.000) altında sayılır ve kendi adımıyla (500) yapılır.
+    /// Kuralsız tesiste eski kural sürer.
+    #[test]
+    fn the_wage_response_cuts_on_losses_and_raises_below_its_own_threshold() {
+        let responsive = TypeRules {
+            common: crate::CompanyRules {
+                wage_response: Some(crate::WageResponseRules {
+                    raise_fill_bps: 9_000,
+                    step_bps: 500,
+                }),
+                ..rules().common
+            },
+            ..rules()
+        };
+        let at = |company: &Company, rules: &TypeRules| {
+            let (next, decision) = review(company, &conditions(), rules, 3).unwrap();
+            (next.premium_bps, decision)
+        };
+        let losing = company(
+            90,
+            800,
+            Streaks {
+                loss: 3,
+                ..Streaks::default()
+            },
+        );
+        assert_eq!(
+            at(&losing, &responsive),
+            (300, PayDecision::LoweredForLosses)
+        );
+        assert_eq!(at(&losing, &rules()), (800, PayDecision::Steady));
+        // Doluluk %88: eski eşiğin (8.500) üstü, yenisinin altı.
+        let short = company(
+            88,
+            0,
+            Streaks {
+                unfilled: 2,
+                ..Streaks::default()
+            },
+        );
+        let price = Company {
+            price: 1_000_000,
+            ..short
+        };
+        assert_eq!(at(&price, &responsive), (500, PayDecision::Raised));
+        assert_eq!(at(&price, &rules()), (0, PayDecision::Steady));
     }
 
     /// Kurallar geçen her ay; `staff` her ayın kadrosu, işler 100.

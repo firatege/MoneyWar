@@ -8,8 +8,8 @@ use serde::Serialize;
 
 use crate::{
     Build, CompanyError, CompanyReport, CompanyRules, Direction, Firm, FirmReport, FirmRules,
-    ForeignReport, ForeignRoute, GateReport, History, Kind, MonthReport, Plant, Purchase,
-    QuoteReport, ResourceRules, Route, TradeRules, books,
+    ForeignReport, ForeignRoute, GateReport, History, Kind, MonthReport, Plant, PriceReport,
+    Purchase, QuoteReport, ResourceRules, Route, TradeRules, books,
     choose::{self, Decided, Site},
     company::Local,
     firm::{self, Owners, Reports},
@@ -19,6 +19,7 @@ use crate::{
     kinds::Types,
     math::add,
     month::{self, Closing, Midmonth, Office, Opening},
+    pricing,
     purchase::{self, Book, Books, Selling},
     report::{RegionReport, Ties},
     rules::REGION_KEYS,
@@ -121,7 +122,10 @@ type Ended<'a> = (
 type Closed = (
     [Local; Region::COUNT],
     [Closing; Region::COUNT],
-    (Vec<Route>, Vec<ForeignRoute>, Vec<(Kind, u64)>),
+    (
+        (Vec<Route>, Vec<ForeignRoute>, Vec<(Kind, u64)>),
+        Vec<PriceReport>,
+    ),
 );
 
 /// Kuralları ve senaryosu doğrulanmış simülasyon.
@@ -314,7 +318,7 @@ impl Simulation {
         })?;
         let offers = self.offers(&quotes, (&world.policy.tariffs, &backed.1), month);
         let trading = (&world.owners, (offers.as_slice(), orders.as_ref()));
-        let (locals, closings, (routes, foreign, needs)) =
+        let (locals, closings, ((routes, foreign, needs), prices)) =
             self.close(&openings, middles, trading, month)?;
         let paid = (&workers, &other_wages, &input);
         self.check_books(world, (&locals, &closings), (&society, &report), paid)?;
@@ -372,6 +376,7 @@ impl Simulation {
             ties,
             regions: closings.map(|c| c.region),
             routes,
+            prices,
             foreign,
             state,
         };
@@ -659,8 +664,18 @@ impl Simulation {
             offices[i].close(&openings[i], middle, &traded.deals[i], &owners[i])
         })?;
         let locals = closed.each_ref().map(|(local, _)| local.clone());
+        let closings = closed.map(|(_, closing)| closing);
+        let opening = openings.each_ref().map(|o| {
+            (o.desks.iter())
+                .map(|p| (p.desk.company.stock, p.desk.company.expected_demand))
+                .collect()
+        });
+        let trade = (&traded.deals, &traded.routes[..], &traded.foreign[..]);
+        let common = &self.rules[0].common;
+        let (locals, closings, prices) =
+            pricing::settle((locals, closings), &opening, trade, common)?;
         let sent = (traded.routes, traded.foreign, traded.premium_needs);
-        Ok((locals, closed.map(|(_, closing)| closing), sent))
+        Ok((locals, closings, (sent, prices)))
     }
 
     /// Ayın teklifleri, mal başına (tür numarasıyla); dış ticaret yoksa boş.
