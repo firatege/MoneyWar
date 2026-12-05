@@ -3672,6 +3672,102 @@ dosya s28'in `country.owncap.json`'uyla JSON olarak aynı). Kod değişmedi.
   devletin gelirini gösteriyor; sahip geliri devlet geliri değil); eklenmedi. Tarayıcıda
   bakılmadı.
 
+## Pazar fiyatı `owncap` üstünde: açılmadı, 2026-12-06
+
+**Sahibin kararı:** pazar fiyatı açılırsa Marmara ve Ege'nin yoksul ormanlarının (verim 4.000,
+öbürleri 18.000) kapanması kabul; senaryo verimleri değişmez. Ayar `mp`: `market_price {
+price_follow_bps 2500, market_low_bps 2500, market_high_bps 17500 }` + `wage_response {
+raise_fill_bps 9000, step_bps 200 }`. Açma koşulları: yalnız gelen malla maliyette yenilen
+tesisler kapanır; sepet <%95 ≤ kontrol; gıda min ≥ 9.500; işsizlik kontrolden gürültüden fazla
+yüksek değil; güvencenin pazar fiyatlı ikizi (kapalı tesisin bölgesinde sepet ≥ %95 ve o malın
+alıcılarının girdisi eksiksiz) tutar.
+
+**Sonuç: pazar fiyatı kapalı kaldı.** İki koşul tutmadı (aşağıda). Kod değişmedi; bu bölüm
+yalnız ölçüm. Düzenek `target/backup/s29` (`exp/` = s27 koşucusu + durma/kapanış anında birim
+maliyet ile bölgeye gelen malın en ucuz varış fiyatı, sepet düşüşünün ayı, girdi eksiğinin yeri
+ve dönemi; `run.sh`, `analyze29.py`, `pair.py`, `runtests.sh`); ham `out/c.jsonl`,
+`out/mp.jsonl`, tablo `out/table-s29.md`, eşli `out/pair-mp.txt`, testler `out/test-mp.txt`.
+
+### Standart tablo (50 oyun × 500 ay, eşli; `c` = İş 1'in `owncap` ülkesi; ölçüldü)
+
+| ölçü | c | mp |
+|---|---|---|
+| **kapanan tesis /oyun** | 0 | 1,94 (47 oyunda 2, 3 oyunda 1) |
+| kapananlar | — | Ege tomruk 50 (ortanca 92. ay), Marmara tomruk 47 (65. ay); başka tür yok, yeniden kuruluş yok |
+| **sepet <%95 bölge-ay / oyun** | 0 / 0 | **0 / 0** |
+| gıda / ısınma / sepet min bps | 13.513 / 13.307 / 10.000 | 13.621 / 13.427 / 10.000 |
+| işsiz son 60 kişi / bps | 2.024 / 731 | 2.042 / 737 |
+| boş iş ; işgücü − iş | 1.949 ; 83 | 1.837 ; 214 |
+| tesis işi / genel kadro / iş yeri (son 60) | 7.106 / 5.933 / 8.863 | 6.970 / 5.871 / 8.493 |
+| karşılanmayan hane ; **girdi eksiği** ; artık (24+, birim/oyun) | 0 ; **0** ; 16.902 | 0 ; **13.629** ; 129.514 |
+| kurdurma ; satın alma /oyun | 259,3 ; 2.180 | 236,8 ; 2.172 |
+| kaldırılan iş yeri /oyun | 96,6 | 204,5 |
+| zarar ayı (24+) /oyun ; 12+ ay zarar eden yuva | 134 ; 0,94 | 138 ; 1,96 |
+| kasa sınırı tesis-ay /oyun (500. ayda) | 0 (0) | 87,9 (0) |
+| sermaye çağrısı /oyun ; firmadan / dışarıdan TL/yıl | 0 ; 0 / 0 | 1,20 ; 1 / 467 |
+| BelowCost tesis-ay ; fiyat < maliyet tesis-ay /oyun | 0 ; 2,2 | 65,8 ; 57,7 |
+| tesis satışı M TL/yıl 1–60 / 261–500 / 441–500 | 35,14 / 35,81 / 35,91 | 36,12 / 36,01 / 35,98 |
+| tesis satışı M birim/yıl 1–60 / 261–500 / 441–500 | 9,722 / 9,897 / 9,922 | 9,618 / 9,881 / 9,909 |
+| tesis kadrosu 1–60 / 261–500 | 5.840 / 5.902 | 5.789 / 5.841 |
+| tesis ücreti (kadro ağırlıklı) 1–60 / 261–500 / 441–500 | 9.546 / 9.769 / 9.802 | 9.572 / 9.855 / 9.861 |
+| ücret kararı artış / indirim / geri alma tesis-ay /oyun | 139 / 340 / 284 | 220 / 604 / 490 |
+| hazine 500. ay M TL ; firma nakdi M TL | 10,29 ; 2,13 | 10,91 ; 2,31 |
+| ithalat ; ihracat TL/yıl | 112.961 ; 43.080 | 115.601 ; 25.357 |
+
+Eşli (mp − c, 50 oyun): işsiz son 60 ay **+18,6 kişi** (std. hata 5,9; medyan −0,3; 21 oyunda
+arttı, 29'unda azaldı); kadro 261–500 −61 (46 oyunda düştü); satış birimi 261–500 −16 bin/yıl
+(42 düştü), satış TL +199 bin/yıl (43 arttı); tesis ücreti 261–500 +86 kuruş (50/0); kapanış
+50 oyunun hepsinde; girdi eksiği 50 oyunun hepsinde arttı.
+
+### Kapananlar yenilmiş mi (ölçüldü)
+
+Her durup küçülme ayında ve her kapanışta tesisin son 12 aydaki birim maliyeti, aynı malın
+bölgeye gelen en ucuz varış fiyatıyla (başka bölgeden fiyat + taşıma; yurt dışından fiyat + deniz
+ve iç taşıma + gümrük; son 12 ay) karşılaştırıldı: Marmara tomruk 1.933 durma-ayı + 47 kapanış,
+Ege tomruk 1.985 + 50; **hepsinde maliyet gelen malın üstünde** (ör. maliyet 103–113, gelen
+72–90 kuruş); başka hiçbir tesis durmuyor. Ormanlar 12–18. ayda (ortanca 15) duruyor.
+
+### Kalıntı (önceki bölümün 4 oyunda 5 bölge-ayı)
+
+`owncap` üstünde **yok**: sepet <%95 bölge-ay 0, sepet min 10.000. Fiyat gecikmesi için izin
+verilen tek düzeltme bu yüzden denenmedi.
+
+### Tutmayan koşullar
+
+1. **Alıcıların girdisi (güvencenin ikizi).** Girdi eksiği (`missing`, üretimi durduran) kontrolde
+   0, `mp`'de oyun başına 13.629 birim, 50 oyunun hepsinde; tamamı tomruk → kereste (İç Anadolu
+   191 bin, Güneydoğu 172 bin, Marmara 160 bin, Doğu 106 bin, Ege 49 bin; 50 oyun toplamı) ve
+   birkaç kereste → mobilya. Zamanı: %93'ü 24–59. ay, kalanı 60–119. ay; 120. aydan sonra 0.
+   Marmara ve Ege'de orman durmuş/kapanmışken o bölgenin kerestecisi girdisiz kalıyor; yani
+   ikiz test ("kapalı tesisin alıcıları girdisini alır") bu oyunla geçmez. Çıkarım (ölçülmedi):
+   yoksul ormanlar 12–18. ayda küçülmeye başlayınca ülkenin tomruğu azalıyor, Akdeniz ve
+   Karadeniz ormanları ancak kurdurmayla büyüyor; geçiş ~100 ay sürüyor. (s27'nin `mp`'sinde,
+   `owncap`'siz, bu sayı 5.661 idi; `owncap`'le kurdurma 259 → 237.)
+2. **İşsizlik.** Ortalama +18,6 kişi (2.024 → 2.042), ortalamanın ~3 standart hatası; ama
+   oyunların çoğunda (29/50) azalıyor, medyan −0,3. Sapmayı birkaç oyunun büyük artışı yapıyor.
+   Gürültü sınırında değil, üstünde sayıldı.
+
+Tutan koşullar: kapanan yalnız yenilen iki orman; sepet <%95 0 (kontrol 0); gıda min 13.621.
+
+### Güvence testleri (anahtar açık; `country.json` geçici değiştirildi, geri kondu, `cmp` ile aynı)
+
+534 geçti, 4 kırıldı: `no_facility_stops` (beklenen: ormanlar duruyor),
+`the_quick_country_trace_matches_the_record` (beklenen: iz anahtarsız kayıtlı), iki `events`
+testi (`facility.price` gösterimi). **`public::the_state_builds_from_the_pool_and_owns_the_new_levels`
+artık geçiyor**: s26/s27'de devletin 12. ayda Güneydoğu petrolüne kurmasıyla kırılıyordu;
+`owncap` üstünde kırılmıyor (sebebi ayrıca izlenmedi). Pazar fiyatı açılmadığı için hiçbir test
+değiştirilmedi; güvencelerin ikizleri (maliyet-artı kopya + pazar fiyatlı ikiz) açılışla birlikte
+yazılacak.
+
+**Sahip adına verilen kararlar:** (a) "Alıcılar girdisini alır" koşulu yalnız kapanan tesisin
+bölgesindeki alıcılar için değil, tablodaki ülke geneli girdi eksiğiyle de okundu; bölgeyle
+sınırlansa da tutmuyor (Marmara 47, Ege 28 oyunda eksik). (b) İşsizlikte ortalama farkın
+standart hatası ölçü alındı. (c) Girdi eksiği için kural ya da sayı değişikliği denenmedi (görev
+yalnız sepet kalıntısı için bir düzeltmeye izin veriyordu).
+
+**Açmak için sahibe:** geçişte (ilk ~120 ay) tomruk açığını kabul etmek ya da kapatacak bir kural
+(ör. yenilen ormanın küçülmesi rakip ormanların büyümesine bağlanır) istemek.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
