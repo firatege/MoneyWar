@@ -1,22 +1,35 @@
-//! Devlet (`docs/state-plan.md`): kâr payı vergisi.
+//! Devlet (`docs/state-plan.md`): kâr payı vergisi ve otomatik gümrük.
 //!
 //! - Vergi yalnız oyundan çıkan paradan alınır: aynı oyun vergili ve vergisiz,
 //!   hazine ve dışarı giden tutar dışında bayt bayt aynıdır.
 //! - Hazine her ay: sonu = başı + gümrük + vergi − harcama; hiç eksiye düşmez.
+//! - Otomatik gümrük yalnız yerli üreticiyi ithalat yeniyorsa yükselir; yurt içi
+//!   rakibe yenilen üreticiyi (Doğu–Güneydoğu petrolü) korumaz.
 
 mod common;
 
 use common::{play, scenario};
 use moneywar_companies::{
-    CompanyRules, EventKind, History, Kind, Outcome, events, trace::trace_game,
+    CompanyRules, EventKind, History, Kind, Outcome, Section, Simulation, events, render_html,
+    trace::trace_game,
 };
+use moneywar_society::Region;
 use serde_json::{Value, json};
 
 const COUNTRY: &str = include_str!("../scenarios/country.json");
+const TREE: &str = include_str!("common/tree.json");
+const MARKETS: &str = include_str!("common/foreign.json");
 
 /// Ham petrolün türü (tür numarası 6); `Kind`'ın kurucusu crate'e kapalı.
 fn oil(history: &History) -> Kind {
     history.reports()[0].facilities[0][6].kind
+}
+
+fn policy() -> Value {
+    json!({
+        "review_months": 6, "step_bps": 500, "min_bps": 0, "max_bps": 5000,
+        "scarce_bps": 500, "import_share_bps": 2000, "wait_months": 12, "max_run": 4
+    })
 }
 
 /// Ülke kuralları, `state` anahtarı verilen değerle (ya da hiç yok).
@@ -27,6 +40,23 @@ fn country(state: Option<Value>) -> CompanyRules {
     if let Some(state) = state {
         object.insert("state".to_owned(), state);
     }
+    CompanyRules::from_json(&json.to_string()).unwrap()
+}
+
+/// Ağaç + beş pazar, bütün ithalat gümrüğü `import_bps`, otomatik gümrüklü.
+fn tree(import_bps: u64) -> CompanyRules {
+    let mut json: Value = serde_json::from_str(include_str!("../scenarios/food.json")).unwrap();
+    let tree: Value = serde_json::from_str(TREE).unwrap();
+    for key in ["goods", "facilities", "regions"] {
+        json[key] = tree[key].clone();
+    }
+    let mut markets: Value = serde_json::from_str(MARKETS).unwrap();
+    markets["tariffs"]["default"]["import_bps"] = import_bps.into();
+    for (_, tariff) in markets["tariffs"]["goods"].as_object_mut().unwrap() {
+        tariff["import_bps"] = import_bps.into();
+    }
+    json["foreign"] = markets;
+    json["state"] = json!({ "tariff_policy": policy() });
     CompanyRules::from_json(&json.to_string()).unwrap()
 }
 
@@ -157,4 +187,97 @@ fn without_a_policy_tariffs_never_change() {
             .iter()
             .all(|v| v.outcome == Outcome::DryRun && v.before == v.after)
     );
+}
+
+/// Doğu'nun %30 verimli kuyusu (s12/s13) Güneydoğu'nun yurt içi petrolüne
+/// yeniliyor: Doğu'nun alıcıları petrolün çoğunu Güneydoğu'dan alıyor. Kuyu yine
+/// kapanır; ham petrol gümrüğü onun için hiç yükselmez. İthalat payı eşiği %10'a
+/// indirilir: Doğu'nun alıcılarının ~%15–18'i yurt dışından aldığı için kuyuyu
+/// yalnız "yurt içinden gelen yurt dışından gelenden çok" koşulu korur.
+#[test]
+fn a_well_beaten_by_a_domestic_rival_is_not_protected() {
+    let mut low = policy();
+    low["import_share_bps"] = 1_000.into();
+    let mut rules = country(Some(json!({ "tariff_policy": low })));
+    let dogu = rules.regions.get_mut("dogu_anadolu").unwrap();
+    dogu.insert(
+        "oil".to_owned(),
+        moneywar_companies::ResourceRules { yield_bps: 3_000 },
+    );
+    let history = play(&scenario("baseline"), &rules, 120);
+    let good = oil(&history);
+    let closed = (1..=120).any(|m| {
+        history.worlds()[m].facilities(Region::DoguAnadolu)[6]
+            .company
+            .capacity
+            == 0
+    });
+    assert!(closed, "Doğu kuyusu kapanmadı");
+    let start = history.worlds()[0].import_tariff(good);
+    for (m, r) in history.reports().iter().enumerate() {
+        for v in r.state.reviews.iter().filter(|v| v.good == good) {
+            assert!(!v.is_beaten, "ay {}: {v:?}", m + 1);
+            assert_ne!(v.outcome, Outcome::Raised);
+        }
+        assert!(history.worlds()[m + 1].import_tariff(good) <= start);
+    }
+}
+
+/// Ağaç + beş pazar, gümrüksüz: ithalat Ege'nin kuyusunu durdurur (alıcıları
+/// petrolü yurt dışından alıyor); gümrük inceleme aylarında birer adım yükselir,
+/// aynı yöne en çok dört adım, sınırların içinde; değişimler olaya ve sayfaya yazılır.
+#[test]
+fn a_well_beaten_by_imports_raises_the_tariff_step_by_step() {
+    let rules = tree(0);
+    let sim = Simulation::new(&scenario("baseline"), &rules).unwrap();
+    let history = sim.run(72).unwrap();
+    let good = oil(&history);
+    let path: Vec<u32> = (history.worlds().iter())
+        .map(|w| w.import_tariff(good).unwrap())
+        .collect();
+    let raised: Vec<_> = (history.reports().iter())
+        .flat_map(|r| r.state.reviews.iter().map(move |v| (r.society.month, v)))
+        .filter(|(_, v)| v.good == good && v.outcome == Outcome::Raised)
+        .collect();
+    assert!(!raised.is_empty(), "petrol korunmadı: {path:?}");
+    assert!(raised.iter().any(|(_, v)| v.beaten_regions.contains(&1)));
+    for (month, v) in &raised {
+        assert_eq!(month % 6, 0);
+        assert_eq!(v.after, v.before + 500);
+    }
+    assert!(path.iter().all(|t| *t <= 2_000), "{path:?}");
+    // Ticaret ayın gümrüğüyle yapılır: birim gümrük sınırdaki değerin o ayki payı.
+    let mut charged = 0;
+    for (m, r) in history.reports().iter().enumerate() {
+        let routes = r.foreign.as_ref().map_or(&[][..], |f| &f.routes[..]);
+        for route in routes.iter().filter(|x| x.good == good) {
+            let border = u128::from(route.price + route.sea_freight);
+            let due = border * u128::from(path[m]) / 10_000;
+            assert_eq!(u128::from(route.tariff), due, "ay {}", m + 1);
+            charged += usize::from(path[m] > 0 && route.tariff > 0);
+        }
+    }
+    assert!(charged > 0, "yükselen gümrükle ithalat yok");
+    for pair in path.windows(2) {
+        assert!(pair[0].abs_diff(pair[1]) <= 500);
+    }
+    let changes: Vec<_> = (history.reports().iter())
+        .flat_map(|r| events(None, r).unwrap())
+        .filter(|e| e.kind == EventKind::TariffChange && e.good == Some(good))
+        .collect();
+    assert_eq!(
+        changes.len(),
+        path.windows(2).filter(|p| p[0] != p[1]).count()
+    );
+    assert!(changes.iter().any(|e| e.reason == Some("protect")));
+    let section = Section {
+        title: "ağaç",
+        text: "",
+        regions: vec![Region::Ege],
+        names: rules.names(),
+        control: sim.control(72).unwrap(),
+        history,
+    };
+    let page = render_html(&[section]);
+    assert!(page.contains("Otomatik gümrük") && page.contains("ithalata yeniliyor"));
 }

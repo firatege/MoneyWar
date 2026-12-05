@@ -37,6 +37,7 @@
     "foreign.export": "dış satım",
     "state.treasury": "hazine",
     "state.tax": "kâr payı vergisi",
+    "state.tariff": "gümrük değişti",
   };
   const ACTOR_LABELS = {
     firm: "firma",

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::{CompanyError, CompanyRules, math::BPS};
+use crate::{CompanyError, CompanyRules, Kind, math::BPS};
 
 /// Devlet: her parça isteğe bağlıdır.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -13,6 +13,8 @@ use crate::{CompanyError, CompanyRules, math::BPS};
 pub struct StateRules {
     #[serde(default)]
     pub taxes: Option<TaxRules>,
+    #[serde(default)]
+    pub tariff_policy: Option<TariffPolicy>,
 }
 
 /// Vergiler. Yalnız oyundan zaten çıkan paradan alınır: bağımsız sahiplerin kâr
@@ -70,6 +72,12 @@ fn bad<T>(reason: &'static str) -> Result<T, CompanyError> {
     Err(CompanyError::InvalidRules(reason))
 }
 
+/// `goods[].id` → malı üreten türün numarası.
+pub(crate) fn kind_of(rules: &CompanyRules, id: &str) -> Option<Kind> {
+    let at = rules.facilities.iter().position(|f| f.output == id)?;
+    Kind::new(at).ok()
+}
+
 /// Doğrulama; kural yoksa geçer.
 pub(crate) fn validate(rules: &CompanyRules) -> Result<(), CompanyError> {
     let Some(state) = &rules.state else {
@@ -77,6 +85,46 @@ pub(crate) fn validate(rules: &CompanyRules) -> Result<(), CompanyError> {
     };
     if state.taxes.is_some_and(|t| t.dividend_bps > BPS) {
         return bad("kâr payı vergisi en çok %100 olmalı");
+    }
+    match &state.tariff_policy {
+        Some(policy) => validate_policy(rules, policy),
+        None => Ok(()),
+    }
+}
+
+fn validate_policy(rules: &CompanyRules, p: &TariffPolicy) -> Result<(), CompanyError> {
+    let Some(foreign) = &rules.foreign else {
+        return bad("otomatik gümrük dış ticaret ister");
+    };
+    if !(1..=120).contains(&p.review_months)
+        || !(1..=BPS).contains(&p.step_bps)
+        || p.min_bps > p.max_bps
+        || p.max_bps > 10 * BPS
+        || p.scarce_bps.max(p.import_share_bps) > BPS
+        || p.wait_months > 600
+        || p.max_run == 0
+    {
+        return bad("otomatik gümrük: süre 1–120, adım 1–10.000, sınırlar sıralı ve en çok %1.000");
+    }
+    for (id, b) in &p.goods {
+        if kind_of(rules, id).is_none() || b.min_bps > b.max_bps {
+            return bad("otomatik gümrük: mal bilinmeli, sınırları sıralı olmalı");
+        }
+        if b.min_bps < p.min_bps || b.max_bps > p.max_bps {
+            return bad("otomatik gümrük: malın sınırları genel sınırların içinde olmalı");
+        }
+    }
+    for f in &rules.facilities {
+        let start = foreign
+            .tariffs
+            .goods
+            .get(&f.output)
+            .unwrap_or(&foreign.tariffs.default)
+            .import_bps;
+        let (lo, hi) = bounds(p, &f.output);
+        if !(lo..=hi).contains(&start) {
+            return bad("otomatik gümrük: başlangıç gümrüğü sınırların dışında");
+        }
     }
     Ok(())
 }

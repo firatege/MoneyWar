@@ -103,6 +103,7 @@ kinds! {
     Export => "foreign.export",
     Treasury => "state.treasury",
     DividendTax => "state.tax",
+    TariffChange => "state.tariff",
     FirmDividend => "firm.dividend",
     FirmToOwner => "firm.to_owner",
 }
@@ -576,8 +577,8 @@ fn foreign(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError>
 }
 
 /// Devlet: kâr payı vergisi (`amount` vergi, `before` vergiden önce dışarı giden,
-/// `price` bağımsızların payı, `extra` firma sahiplerine giden) ve hazinenin
-/// değişimi.
+/// `price` bağımsızların payı, `extra` firma sahiplerine giden), gümrük
+/// değişimleri (`before`/`after` bps, `reason` sebep) ve hazinenin değişimi.
 fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
     let s = &report.state;
     let mut out = Vec::new();
@@ -590,6 +591,20 @@ fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
             extra: some(s.owners_out)?,
             before: some(gross)?,
             ..Event::new(month, EventKind::DividendTax, Actor::State)
+        });
+    }
+    for review in &s.reviews {
+        let Some(reason) = review.outcome.code() else {
+            continue;
+        };
+        out.push(Event {
+            good: Some(review.good),
+            reason: Some(reason),
+            units: some(review.import_share_bps)?,
+            extra: some(review.unmet_bps)?,
+            before: some(review.before)?,
+            after: some(review.after)?,
+            ..Event::new(month, EventKind::TariffChange, Actor::State)
         });
     }
     if s.closing != s.opening {

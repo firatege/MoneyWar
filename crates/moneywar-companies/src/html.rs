@@ -166,13 +166,46 @@ fn render_foreign(section: &Section) -> String {
         r#"<div class="scroll" tabindex="0" role="region" aria-label="Dış ticaret: {title}"><table>
 <caption>Dış ticaret, bütün oyun (yedi bölge). Ticareti devletin ofisi yapar; üretici kendi fiyatını alır, gümrük hazineye gider. İthalatın değeri sınırdadır (pazar fiyatı ve dış taşıma). İthalat {}, ihracat {}; ithalat gümrüğü {}, ihracat vergisi {}; oyundan çıkan kâr paylarının vergisi {}; son ay hazine {}.</caption>
 <thead><tr><th scope="col">Pazar</th><th scope="col">Mal</th><th scope="col">Yön</th><th scope="col">Birim</th><th scope="col">Değer</th></tr></thead>
-<tbody>{rows}</tbody></table></div>"#,
+<tbody>{rows}</tbody></table></div>{}"#,
         show_lira(spent(Direction::Import)),
         show_lira(spent(Direction::Export)),
         show_lira(total(|r| r.import_tariffs)),
         show_lira(total(|r| r.export_tariffs)),
         show_lira(tax),
         show_lira(u128::from(last.treasury)),
+        render_tariffs(section),
+        title = escape(section.title),
+    )
+}
+
+/// Otomatik gümrüğün değişimleri, ay sırasıyla; değişim yoksa boş.
+fn render_tariffs(section: &Section) -> String {
+    let rows = (section.history.reports().iter())
+        .flat_map(|r| r.state.reviews.iter().map(move |v| (r.society.month, v)))
+        .filter_map(|(month, v)| Some((month, v, v.outcome.code()?)))
+        .fold(String::new(), |mut html, (month, v, code)| {
+            let reason = match code {
+                "protect" => "yerli üretici ithalata yeniliyor",
+                "scarce" => "kıtlık",
+                _ => "başlangıç değerine dönüş",
+            };
+            let _ = write!(
+                html,
+                r#"<tr><th scope="row">{month}</th><td>{}</td><td>{}</td><td>{}</td><td>{reason}</td></tr>"#,
+                escape(section.names.good(v.good)),
+                show_percent(u64::from(v.before)),
+                show_percent(u64::from(v.after)),
+            );
+            html
+        });
+    if rows.is_empty() {
+        return String::new();
+    }
+    format!(
+        r#"<div class="scroll" tabindex="0" role="region" aria-label="Gümrük değişimleri: {title}"><table>
+<caption>Otomatik gümrük: devlet her malın ithalat gümrüğünü dönem dönem gözden geçirir. Yerli üreticiyi ithalat yeniyorsa yükseltir, kıtlıkta indirir, ikisi de yoksa başlangıç değerine döner.</caption>
+<thead><tr><th scope="col">Ay</th><th scope="col">Mal</th><th scope="col">Önce</th><th scope="col">Sonra</th><th scope="col">Sebep</th></tr></thead>
+<tbody>{rows}</tbody></table></div>"#,
         title = escape(section.title),
     )
 }

@@ -10,8 +10,7 @@
 use moneywar_society::{Need, Region, StepReport};
 use serde::Serialize;
 
-pub(crate) use rules::TariffPolicy;
-pub use rules::{StateRules, TaxRules};
+pub use rules::{Bounds, StateRules, TariffPolicy, TaxRules};
 pub(crate) use tariff::{Month, Seen, observe};
 pub use tariff::{Outcome, TariffReview};
 
@@ -74,8 +73,9 @@ impl Government {
         foreign: Option<&Foreign>,
     ) -> Result<Self, CompanyError> {
         let state = rules.state.as_ref();
-        // Gümrük kuralı yok: sinyaller yalnız sayılır.
-        let (acts, policy) = (false, rules::DRY_RUN);
+        let given = state.and_then(|s| s.tariff_policy.clone());
+        let acts = given.is_some();
+        let policy = given.unwrap_or(rules::DRY_RUN);
         let sold = crate::foreign::sold_abroad(rules);
         let lanes = match foreign {
             Some(foreign) => (rules.facilities.iter().enumerate())

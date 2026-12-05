@@ -292,14 +292,49 @@ fn rules_with(state: serde_json::Value) -> Result<CompanyRules, CompanyError> {
     CompanyRules::from_json(&json.to_string())
 }
 
+fn plan_policy() -> serde_json::Value {
+    serde_json::json!({
+        "review_months": 6, "step_bps": 500, "min_bps": 0, "max_bps": 5000,
+        "scarce_bps": 500, "import_share_bps": 2000, "wait_months": 12, "max_run": 4
+    })
+}
+
 #[test]
 fn state_rules_are_read_and_checked() {
-    assert!(rules_with(serde_json::json!({ "taxes": { "dividend_bps": 1000 } })).is_ok());
+    let ok =
+        serde_json::json!({ "taxes": { "dividend_bps": 1000 }, "tariff_policy": plan_policy() });
+    assert!(rules_with(ok).is_ok());
     assert!(rules_with(serde_json::json!({})).is_ok());
     let bad = |state| assert!(rules_with(state).is_err());
     bad(serde_json::json!({ "taxes": { "dividend_bps": 10_001 } }));
     bad(serde_json::json!({ "taxes": { "dividend_bps": 1000, "extra": 1 } }));
     bad(serde_json::json!({ "budget": {} }));
+    let mut p = plan_policy();
+    p["review_months"] = 0.into();
+    bad(serde_json::json!({ "tariff_policy": p }));
+    let mut p = plan_policy();
+    p["min_bps"] = 6000.into();
+    bad(serde_json::json!({ "tariff_policy": p }));
+    // Başlangıç gümrüğü (çelik %30) malın sınırının dışında.
+    let mut p = plan_policy();
+    p["goods"] = serde_json::json!({ "steel": { "min_bps": 0, "max_bps": 2000 } });
+    bad(serde_json::json!({ "tariff_policy": p }));
+    let mut p = plan_policy();
+    p["goods"] = serde_json::json!({ "steel": { "min_bps": 0, "max_bps": 6000 } });
+    bad(serde_json::json!({ "tariff_policy": p }));
+    let mut p = plan_policy();
+    p["goods"] = serde_json::json!({ "gold": { "min_bps": 0, "max_bps": 1000 } });
+    bad(serde_json::json!({ "tariff_policy": p }));
+}
+
+#[test]
+fn the_tariff_policy_needs_foreign_trade() {
+    let mut json: serde_json::Value =
+        serde_json::from_str(include_str!("../../scenarios/food.json")).unwrap();
+    json["state"] = serde_json::json!({ "tariff_policy": plan_policy() });
+    assert!(CompanyRules::from_json(&json.to_string()).is_err());
+    json["state"] = serde_json::json!({ "taxes": { "dividend_bps": 1000 } });
+    assert!(CompanyRules::from_json(&json.to_string()).is_ok());
 }
 
 /// Hazine defteri: her satır ayrı ayrı bozulunca denetim yakalar.
