@@ -2659,6 +2659,108 @@ sepet 15 > 9; p50 sepeti sıfırlıyor ama kapanış 2,00. Ayar karar kuralını
 tutuldu. Engel tek bir olay: başlangıç stoğu fazla olan iki ormanın fiyatı hızla maliyetin
 altına inince kasası bitiyor ve kasa sınırından çıkamıyor.
 
+## Para haritası, 2026-12-05
+
+Yalnız ölçüm ve tasarım önerisi; kural değişmedi. Ülke senaryosu, İş 1'in son hâli (pazar
+fiyatı kapalı = bugünkü `country.json`), 50 oyun × 500 ay; değerler yıllık ortalama TL
+(500 ay ÷ 12), 50 oyunun ortalaması (`target/backup/s22/money.py c0`, deney `table2.md`).
+Ölçüm raporlardan toplandı; hanenin toplumdaki geliri `StepReport.income`'dan.
+
+### Akışlar (TL/yıl)
+
+| hesap | giren | çıkan |
+|---|---|---|
+| **haneler** | gelir 46,94 M: ücret 36,48 M (tesis ve genel işler 14,15 M = tesis maaşı 7,08 + genel iş 6,99 + devlet payı 0,08; teknik, uzman ve zanaat 22,33 M, senaryo sabiti), destek 10,44 M, başka bölgedeki aileden 0,02 M | tesislerden alım 19,01 M (gıda 9,00, giysi 3,31, yakıt 2,59, ev eşyası 2,43, mobilya 1,68); **harcanmayan 27,93 M** (toplumda para stoku yok: `State`/`RegionState`'te alan yok, ay sonunda yok olur) |
+| **tesisler** | satış 31,42 M = haneler 19,01 + başka tesisler 12,35 + ihracat 0,07; ihracat primi 0,0004 | maaş 7,08; dış girdi 8,55 (dış hesap); ara mal 12,35 (yerel 9,16, başka bölge 3,19); taşıma 0,71; yurt dışı alım 0,06 + gümrük 0,008; yapım 0,009; kâr payı 2,65 (firmalara 1,35, bağımsızlara 1,29); kasa artışı 0,03 |
+| **firmalar** | kâr payı 1,35 M | kasada kalan 1,01; sahibine 0,44 (oyun dışı); seviye alımı 0,28 (bağımsız sahiplere, oyun dışı); kurdurma 0,0066 (ustalara, dış hesap); kasa artışı ≈ 0,62 |
+| **devlet** | kâr payı vergisi 0,174 M, ithalat gümrüğü 0,008 M | eğitim 0,084 (hanelere maaş olarak), ihracat primi 0,0004; hazine artışı ≈ 0,097 |
+| **dış dünya** | ithalat 0,084 M (deniz taşıması dahil) | ihracat 0,066 M |
+
+**Kaynaklar** (oyuna dışarıdan giren): teknik/uzman/zanaat ücretleri 22,33 M, destek 10,44
+M, genel iş ücreti 6,99 M (işverensiz, senaryo), ihracat 0,07 M; toplam ≈ 39,8 M.
+**Lavabolar**: harcanmayan hane geliri 27,93 M, dış girdi 8,55 M, taşıma 0,71 M, oyun
+dışına kâr payı (vergiden sonra) 1,56 M, seviye alımı 0,28 M, yurt dışı alım 0,06 M,
+kurdurma + yapım 0,016 M; toplam ≈ 39,1 M. **Birikim** ≈ 0,75 M (firma kasası 0,62,
+hazine 0,10, tesis kasası 0,03). Fark ≈ 0 (yuvarlama, kuruluş ve hibe kalemleri).
+
+**Para stoku** (ay sonu TL; 1. ay / 1. / 5. / 10. / 20. / 30. / 40. yıl / 500. ay):
+
+| stok | | | | | | | | |
+|---|---|---|---|---|---|---|---|---|
+| tesis kasaları | 1,94 M | 2,53 M | 2,99 M | 3,02 M | 3,07 M | 3,14 M | 3,20 M | 3,21 M |
+| firma kasaları | 0,77 M | 0,77 M | 0,18 M | 1,07 M | 6,95 M | 16,25 M | 25,05 M | 26,68 M |
+| hazine | 0,01 M | 0,16 M | 0,76 M | 1,31 M | 2,26 M | 3,12 M | 3,87 M | 4,05 M |
+| haneler | yok | | | | | | | |
+
+### Hane talebini ne belirliyor
+
+Birim olarak **nüfus × kişi başı ihtiyaç**, para yalnız tavan. Kodda: arz besleyen malda
+(gıda, yakıt) ihtiyaç × `essentials_bps`, sepet malında kişi başı bir birim ×
+`remaining_bps` (`kinds::Households`, `setup.rs` / `month.rs` `market::demand`). İki oran da
+toplumun `income::summarize`'ında gelir grubunun `min(gelir, sepet)`'inden çıkar: gelir
+sepeti aşınca talep artmaz. Ülkede gelir harcamanın 2,47 katı; sepetin altında kalan kişi
+bölge-ay başına ≈ 757 (nüfusun ≈ %7'si). Nüfus da sabit (500. ay 71.690). Bu yüzden satış
+1–60. ay ile 441–500. ay arasında aynı (31,50 → 31,64 M TL; birim 8,58 → 8,60 M).
+
+**Tesis ücretleri iki katına çıksa hane harcaması artmaz** (ölçüldü, deney `md`: tesis
+ücreti × 2, toplum değişmeden). Tesis maaşı hane gelirinin %15'i; gelirin geri kalanı
+senaryo sabiti. Ücret maliyet olarak fiyata geçiyor: hane geliri 261–500. ayda 47,39 →
+47,09 M, hane harcaması 19,13 → 16,08 M TL, hane alımı 3,60 → 2,18 M birim; tesis
+kadrosu 6.159 → 3.254, kapanış 316/oyun, sepet <%95 166.600 bölge-ay. Yön kesin; boyutu
+başlangıç şoku büyütüyor (başlangıç kasaları eski ücrete göre, 1. ayda ortalama maaş 14.282),
+birimdeki düşüşün ne kadarının arzdan (kapanış) ne kadarının paradan geldiği ayrılmadı.
+
+### Deney: genel ücret tesis ücretini izlesin
+
+Yama `target/backup/s22/wage-track.patch` (commit'lenmedi, toplum crate'i değişmedi):
+bölgenin genel ücreti (`economy.wages[GENERAL]`, şirketler yazar) geçen ayın kadro ağırlıklı
+tesis ücretine ayda %10 yaklaşır, senaryo ücretinin altına inmez (`mt`); `mtw` buna ücret
+tepkisini (9.000, 200; kârlı ve boş kadrolu tesis artırır) ekler. Yama `S22_MODE` yokken
+kontrolle para akışları birebir aynı.
+
+| (1–60 / 261–500 / 441–500 ay) | kontrol | mt | mtw |
+|---|---|---|---|
+| tesis satışı M TL/yıl | 31,50 / 31,57 / 31,64 | 31,51 / 33,80 / 34,38 | 31,59 / 37,06 / 39,12 |
+| tesis satışı M birim/yıl | 8,58 / 8,59 / 8,60 | 8,58 / 8,32 / 8,12 | 8,58 / 8,16 / 7,93 |
+| hane alımı M birim/yıl | 3,60 / 3,60 / 3,61 | 3,60 / 3,50 / 3,42 | 3,60 / 3,46 / 3,36 |
+| hane geliri M TL/yıl | 46,1 / 47,4 / 47,7 | 46,1 / 55,2 / 65,5 | 46,2 / 60,2 / 71,8 |
+| ortalama maaş 1/120/250/500. ay | 9.460 / 9.532 / 9.561 / 9.690 | 9.460 / 9.551 / 9.912 / 37.731 | 9.460 / 9.893 / 11.221 / 40.459 |
+| reel ücret ort | 2.359 | 2.616 | 2.827 |
+| kapanış / sepet <%95 bölge-ay / gıda min | 0 / 9 / 13.012 | 6,8 / 4.688 / 0 | 6,4 / 4.410 / 2.721 |
+| kadro 261–500 / işsiz son 60 | 6.159 / 2.695 | 6.011 / 2.701 | 5.954 / 2.773 |
+
+**Toplam satış nominal büyüyor (+%9, +%24), birimde küçülüyor (−%6, −%8).** Tesis ücreti
+genel ücret × (1 + prim), genel ücret de tesis ücretini izleyince bileşik bir sarmal çıkıyor
+(250. aydan sonra hızlanıyor, 500. ayda 4×). Fiyat maliyeti izlediği için para enflasyona
+gidiyor; talep birimi ihtiyaçla sınırlı olduğundan büyüme yok, sepet düşen ücret dışı gelir
+grupları (emekli, işsiz, destek) yüzünden 4.400+ bölge-ayda %95'in altına iniyor (tahmin:
+destek ve teknik ücretler sabit kalırken sepet fiyatı yükseliyor; grup kırılımı ölçülmedi).
+
+### Üç adım (öneri, uygulanmadı)
+
+1. **Gelirle esneyen hane talebi.** Sepet malında kişi başı talep, gelirin sepeti aşan
+   kısmıyla (doyum tavanlı) artsın; Vic3'te yaşam standardı yükselen nüfus daha çok mal
+   alır. Harcanmayan 27,9 M TL/yılın bir kısmı talebe döner; tek başına en büyük kaldıraç.
+   Toplum crate'ine dokunmak **gerekmez**: `IncomeReport.groups[].income/people` ve
+   `economy.basket` raporda; şirketler `market::demand`'ın girdisini (`remaining_bps`
+   yerine tavansız kendi oranı) `setup.rs`/`month.rs`'te hesaplar. Hanenin birikim yapması
+   istenirse toplum değişir (`RegionState`'e para alanı, `income::calculate`/`summarize`).
+2. **Kâr ücrete dönsün, çapalı.** Deney bileşik sarmalı gösterdi: genel ücret tesis primine
+   bir kez (seviye olarak) ya da verimliliğe (çıktı/işçi) bağlansın, kendini izlemesin.
+   Toplum crate'ine dokunmak **gerekmez**: genel ücret zaten şirketlerden (`setup::connect`
+   → `economy.wages[GENERAL]`). Gelirin %48'i olan teknik/uzman/zanaat ücretleri de aynı
+   girdinin alanları (`EconomyInput.wages[1..4]`), şirketler aynı yerde yazabilir; toplumun
+   kodu değişmez ama `books` denetiminin `economy.wages[GENERAL] == average_wage` gibi
+   eşitlikleri genişler. Firmalarda biriken nakit (500. ayda 26,7 M) ve oyun dışına giden kâr
+   payı (1,56 M/yıl) yatırıma ya da haneye dönmeli.
+3. **İnşaat mal tüketsin (Vic3).** Kurdurma ve kuruluşun "ustalara" ödenen bedeli çelik,
+   kereste, alet, … alımına dönsün. Boy (tahmin): `growth.rs`/`found.rs` bedelinin mal
+   sepetine bölünmesi, yapım süresince sipariş, satıcı tezgâhından alım (devlet alımının
+   `state::buying` `BuyLine` yolu yeniden kullanılabilir), defter denetimi ve iz kaydı;
+   ~300–500 satır + testler. Toplum crate'ine dokunmak **gerekmez**. Ölçek uyarısı:
+   kurdurma bugün yılda 6.649 TL, yapım 9.291 TL (satışın ≈ %0,05'i); seviye alımı 0,28 M.
+   Yatırım hacmi büyümeden (iş yeri bedeli 6 maaş) talebi oynatmaz; 1. ve 2. adımdan sonra.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
