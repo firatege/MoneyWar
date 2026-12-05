@@ -6,6 +6,9 @@
 FROM rust:1.96-bookworm AS rust-builder
 
 WORKDIR /app
+# Derleme daemon'da çalıştığı için `nice` işlemez; proje kuralı en çok 6 iş
+# parçacığı. Bu aşamadaki iki cargo komutu da bunu okur.
+ENV CARGO_BUILD_JOBS=6
 COPY . .
 RUN cargo build --release -p moneywar-web
 # Şirket oyununun salt okunur sayfaları (/sirketler/): imaj yapılırken bir kez
