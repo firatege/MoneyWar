@@ -854,6 +854,7 @@ impl Simulation {
             closing,
             allowance,
             reserve,
+            has_budget: self.government.has_budget(),
             independents_out: out.0,
             owners_out: out.1,
             school_gaps: state::school_gaps(society),

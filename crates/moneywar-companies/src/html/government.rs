@@ -54,11 +54,12 @@ impl Year {
     }
 }
 
-/// Devletin bir harcama kuralı var mı: bütçe tavanı, eğitim, prim ya da kamu
-/// tesisi kaydı.
+/// Devletin bir harcama kuralı var mı: bütçe kuralı (ilk yıl tavan sıfırken
+/// de), bütçe tavanı, eğitim, prim ya da kamu tesisi kaydı.
 fn has_spending(reports: &[MonthReport]) -> bool {
     reports.iter().map(|r| &r.state).any(|s| {
-        s.allowance > 0
+        s.has_budget
+            || s.allowance > 0
             || s.public.is_some()
             || !s.premiums.is_empty()
             || s.schools.iter().any(|x| x.spent > 0 || x.quality_bps > 0)

@@ -61,6 +61,11 @@ pub struct StateReport {
     /// hazinede kalacak en az para (geçen yılın gelirinden).
     pub allowance: u64,
     pub reserve: u64,
+    /// Bütçe kuralı var mı (ilk yıl tavan sıfırken de)? Yalnız rapor sayfası
+    /// içindir, kayda yazılmaz: kural hiçbir şey harcamıyorsa kayıt kuralsız
+    /// oyunla aynı kalır.
+    #[serde(skip)]
+    pub has_budget: bool,
     /// Oyundan dışarı giden kâr payları, vergiden önce: bağımsız sahiplerin payı
     /// ve firmaların sahibine verdiği para. Vergiden sonra dışarı giden, bunların
     /// toplamı − `dividend_tax`'tir.
@@ -189,6 +194,11 @@ impl Government {
             short: Vec::new(),
             public: public::Book::default(),
         }
+    }
+
+    /// Bütçe kuralı var mı?
+    pub(crate) const fn has_budget(&self) -> bool {
+        self.budget.is_some()
     }
 
     /// Kamu tesisi kuralı.

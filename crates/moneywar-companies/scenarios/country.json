@@ -147,8 +147,7 @@
                        "max_run": 4, "hold_months": 60 },
     "budget": { "spend_bps": 5000, "reserve_bps": 10000 },
     "education": { "step_bps": 1000, "max_bps": 10000, "cost_wage_bps": 500 },
-    "public_plants": { "max": 3, "every_months": 60, "scarce_months": 12,
-                       "sell_after_profit_months": 24, "sell_every_months": 12 }
+    "export_support": { "max_bps": 500 }
   },
   "foreign": {
     "gateways": ["marmara", "ege", "akdeniz", "karadeniz", "dogu_anadolu", "guneydogu_anadolu"],

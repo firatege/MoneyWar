@@ -1258,3 +1258,48 @@ sahibe 96 ayda dönmüyor; aynı tesislerdeki bağımsız seviyeler de hiç sat�
 
 **Hata bulunmadı.** Satış kuralı yazıldığı gibi çalışıyor; tek uyuşmazlık
 `state/public.rs` modül yorumu (yukarıda).
+
+### 6.11 Kamu tesisi kapalı, ihracat primi açık; devlet alımı (2026-12-05)
+
+Ülke, 50 oyun × 500 ay (`trace::games`), eşli; standart ölçüm §6.10 tanımlarıyla. Düzenek
+`target/backup/s21/exp/src/main.rs` (s20'nin düzeneği; ayar `;` ile ayrılmış noktalı
+yollar), çözümleme `analyze.py`, `pair2.py`, ham çıktı `out/*.jsonl` (hepsi
+`target/backup/s21/`).
+
+#### İş A: iki anahtar
+
+Planlayanın kararı (§6.9 ölçümü: net iş 0, özelleştirme 0, kaldırılan iş yeri +%14):
+`country.json`'dan `state.public_plants` çıktı (kod ve testler kalır); `state.export_support
+{ max_bps: 500 }` (§6.8'deki değer) eklendi. Ülke izi yeniden kaydedildi.
+
+| ölçü | önce (a0) | sonra (a1) |
+|---|---|---|
+| hazine 500. ay TL ort / en düşük | 4.067.527 / 3.627.955 | 4.048.528 / 3.602.747 |
+| en büyük firma seviye payı bps en çok / ort | 1.935 / 1.822 | 1.954 / 1.824 |
+| en büyük firma ciro payı bps en çok / ort | 2.590 / 2.074 | 2.533 / 2.045 |
+| bağımsız seviye payı bps ort / medyan | 1.214 / 1.197 | 1.245 / 1.227 |
+| sepet <%95 bölge-ay (oyun) | 12 (4) | 9 (3) |
+| gıda / ısınma / sepet min bps | 12.916 / 12.104 / 9.345 | 13.012 / 12.155 / 9.256 |
+| işsiz son 60 ay kişi / bps | 2.698 / 959 | 2.695 / 958 |
+| boş iş / işgücü − iş | 1.642 / 1.064 | 1.647 / 1.057 |
+| tesis işi / kadro / iş yeri | 6.468 / 6.169 / 8.146 | 6.475 / 6.173 / 8.148 |
+| karşılanmayan hane / missing / artık | 206 / 4 / 17.022 | 219 / 3 / 17.071 |
+| kurdurma + kuruluş oyun başı | 207,2 | 208,6 |
+| kaldırılan iş yeri / kapanan tesis oyun başı | 113,7 / 0 | 100,5 / 0 |
+| satış TL/yıl 1–60 / 261–500 | 31.488.130 / 31.556.075 | 31.502.969 / 31.572.053 |
+| gelir TL/yıl (gümrük / vergi / kamu) | 8.121 / 173.674 / 543 | 8.130 / 173.735 / 0 |
+| eğitim harcaması TL/yıl | 84.461 | 84.253 |
+| net dış akış TL/yıl | −26.475 | −17.330 |
+| firma nakdi 500. ay TL (5 firma) | 26.646.907 | 26.682.056 |
+
+Eşli (a1 − a0, ort / artan-azalan-aynı): gıda min +24,7 (33/16/1), ısınma min −23,3 (17/28/5;
+en kötü oyun −1.158, en iyi +1.317), sepet min −0,8 (1/4/45), sepet <%95 −0,1 (0/1/49),
+işsiz −2,6 kişi (19/31), satış 261–500 +15.979 TL/yıl (41/9), kaldırılan iş yeri −13,2 (2/48),
+hazine −19.000 TL (11/39). Güvence testlerinin hepsi geçti. Ham: `pairA.txt`, `tableA.txt`.
+
+Kırılan tek test güvence değil, rapor testiydi:
+`html::government::tests::the_country_game_shows_the_budget_and_every_region` (3 ay oynayıp
+devlet bölümünü bekliyor). Bölüm, harcama kaydından anlaşılıyordu; ilk yıl tavan sıfır, kamu
+kaydı da artık yok, bölüm ilk 12 ayda yazılmıyordu. Test değişmedi; düzeltme koddadır:
+`StateReport.has_budget` (bütçe kuralı varsa `true`, yoksa yazılmaz) ve bölüm onunla da
+açılır.
