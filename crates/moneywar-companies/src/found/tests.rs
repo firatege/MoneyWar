@@ -393,12 +393,23 @@ fn the_first_step_holds_the_core_crew_and_one_maker() {
     assert_eq!((p.price, p.profit(10_000).unwrap()), (911, 1_068));
 }
 
-/// Ağaç (gönderilen ortak kurallarla), ham petrol yalnız Ege'de.
-fn tree_with_oil_only_in_ege() -> crate::CompanyRules {
+/// Ağaç (gönderilen ortak kurallarla), ham petrol yalnız Ege'de; kimya
+/// tesisinin iş karışımı `skills` (teknik, uzmanlık bps; yoksa karışımsız).
+fn tree_with_oil_only_in_ege(skills: Option<(u32, u32)>) -> crate::CompanyRules {
     let shipped: serde_json::Value =
         serde_json::from_str(include_str!("../../scenarios/food.json")).unwrap();
-    let tree: serde_json::Value =
+    let mut tree: serde_json::Value =
         serde_json::from_str(include_str!("../../tests/common/tree.json")).unwrap();
+    if let Some((technical, professional)) = skills {
+        let facilities = tree["facilities"].as_array_mut().unwrap();
+        let chemical = facilities
+            .iter_mut()
+            .find(|f| f["id"] == "chemical_plant")
+            .unwrap();
+        chemical["skills"] = serde_json::json!({
+            "technical_bps": technical, "professional_bps": professional
+        });
+    }
     let mut json = shipped.as_object().unwrap().clone();
     for key in ["goods", "facilities", "regions"] {
         json.insert(key.to_owned(), tree[key].clone());
@@ -413,21 +424,20 @@ fn tree_with_oil_only_in_ege() -> crate::CompanyRules {
     rules
 }
 
-/// Kapalı tesisin malı ve girdisi yurt dışından da gelir: varış, yurt içi ve
-/// yurt dışı varışın en ucuzudur; ikisi de yoksa `None`. Ege'nin petrol kuyusu
-/// ve kimya tesisi kapatılır; ülkede başka petrol yok.
-#[test]
-fn a_closed_plant_sees_foreign_arrivals_for_its_good_and_inputs() {
-    const OIL: usize = 6;
-    const CHEMICAL: usize = 7;
-    let rules = tree_with_oil_only_in_ege();
+const OIL: usize = 6;
+const CHEMICAL: usize = 7;
+
+/// Bir ay oynanmış ağaçta Ege'nin petrol kuyusu ve kimya tesisi kapatılır;
+/// Ege'nin kapalı tesislerinin gördükleri (genel maaş 9.500) ve kimya
+/// tesisinin o ayki kaydının nitelikli maaşları.
+fn ege_seens(rules: &crate::CompanyRules, abroad: &Abroad) -> (Vec<Option<Seen>>, [u64; 2]) {
     let json = include_str!("../../../moneywar-society/scenarios/baseline.json");
     let scenario = moneywar_society::Scenario::from_json(json).unwrap();
-    let sim = crate::Simulation::new(&scenario, &rules).unwrap();
+    let sim = crate::Simulation::new(&scenario, rules).unwrap();
     let (world, report) = sim.step(&sim.start()).unwrap();
-    let types = Types::new(&rules).unwrap();
+    let types = Types::new(rules).unwrap();
     let books: [Rulebook; Region::COUNT] =
-        std::array::from_fn(|i| Rulebook::new(&rules, &types, Region::ALL[i]).unwrap());
+        std::array::from_fn(|i| Rulebook::new(rules, &types, Region::ALL[i]).unwrap());
     let shut = |plant: &Plant| Plant {
         company: Company {
             capacity: 0,
@@ -436,9 +446,10 @@ fn a_closed_plant_sees_foreign_arrivals_for_its_good_and_inputs() {
         },
         ..plant.clone()
     };
+    let ege = Region::Ege.index();
     let locals: [Local; Region::COUNT] = std::array::from_fn(|i| {
         let local = world.locals[i].clone();
-        if i != Region::Ege.index() {
+        if i != ege {
             return local;
         }
         let plants = (local.facilities().enumerate())
@@ -468,10 +479,20 @@ fn a_closed_plant_sees_foreign_arrivals_for_its_good_and_inputs() {
         outside_costs: &outside,
     });
     let freights = vec![crate::trade::Freights::default(); types.len()];
-    let ege = Region::Ege.index();
+    let mut seens = seens(&areas, &types, (&freights, abroad)).unwrap();
+    let skilled = reports[ege][CHEMICAL].skilled_wages;
+    (std::mem::take(&mut seens[ege]), skilled)
+}
+
+/// Kapalı tesisin malı ve girdisi yurt dışından da gelir: varış, yurt içi ve
+/// yurt dışı varışın en ucuzudur; ikisi de yoksa `None`. Ege'nin petrol kuyusu
+/// ve kimya tesisi kapatılır; ülkede başka petrol yok.
+#[test]
+fn a_closed_plant_sees_foreign_arrivals_for_its_good_and_inputs() {
+    let rules = tree_with_oil_only_in_ege(None);
     let seen_with = |abroad: &Abroad| {
-        let seens = seens(&areas, &types, (&freights, abroad)).unwrap();
-        let at = |k: usize| seens[ege][k].clone().unwrap();
+        let (seens, _) = ege_seens(&rules, abroad);
+        let at = |k: usize| seens[k].clone().unwrap();
         (
             at(OIL).import_price,
             at(CHEMICAL).inputs[0].1,
@@ -479,8 +500,29 @@ fn a_closed_plant_sees_foreign_arrivals_for_its_good_and_inputs() {
         )
     };
     assert_eq!(seen_with(&[]), (None, None, None));
+    let types = Types::new(&rules).unwrap();
+    let ege = Region::Ege.index();
     let mut abroad = vec![[None; Region::COUNT]; types.len()];
     abroad[OIL][ege] = Some(500);
     abroad[CHEMICAL][ege] = Some(900);
     assert_eq!(seen_with(&abroad), (Some(500), Some(500), Some(900)));
+}
+
+/// Kapalı tesisin yeniden kuruluş hesabı bir işin maaşını türün iş
+/// karışımıyla görür: kimya tesisinin %30 teknik, %15 uzmanlık işi toplumun o
+/// işteki maaşıyla (`Skills::labor_wage`); karışımsız tür (petrol kuyusu) ve
+/// karışımsız ağaç genel maaşla (9.500).
+#[test]
+fn a_closed_plant_with_skilled_jobs_is_costed_with_the_blended_wage() {
+    let (plain, _) = ege_seens(&tree_with_oil_only_in_ege(None), &[]);
+    let (mixed, skilled) = ege_seens(&tree_with_oil_only_in_ege(Some((3_000, 1_500))), &[]);
+    let wage = |seens: &[Option<Seen>], k: usize| seens[k].as_ref().unwrap().wage;
+    assert!(skilled[0] > 9_500 && skilled[1] > skilled[0]);
+    let blended = crate::skills::Skills([3_000, 1_500])
+        .labor_wage(9_500, skilled)
+        .unwrap();
+    assert!(blended > 9_500);
+    assert_eq!(wage(&mixed, CHEMICAL), blended);
+    assert_eq!(wage(&mixed, OIL), 9_500);
+    assert_eq!((wage(&plain, CHEMICAL), wage(&plain, OIL)), (9_500, 9_500));
 }

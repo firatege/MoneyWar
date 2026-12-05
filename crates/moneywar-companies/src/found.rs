@@ -84,6 +84,7 @@ pub(crate) struct Seen {
     pub demand: u64,
     pub sold: u64,
     pub harvest_bps: u64,
+    /// Bir işin maaşı: genel maaş, türün iş karışımıyla (`Skills::labor_wage`).
     pub wage: u64,
     pub place_value: u64,
     pub outside_cost: u64,
@@ -461,11 +462,14 @@ pub(crate) fn seens(
                     .collect::<Result<Vec<_>, CompanyError>>()?;
                 let outside_cost = (area.outside_costs.get(plant.kind.index()).copied())
                     .ok_or(CompanyError::Inconsistent("türün dış girdi bedeli yok"))?;
+                // Bir işin maaşı türün iş karışımıyla; nitelikli maaşlar
+                // tesisin bu ayki kaydından (karışımsız türde `area.wage`).
+                let skills = area.rules.of(plant.kind)?.skills;
                 Ok(Some(Seen {
                     demand: r.demand,
                     sold: r.sold,
                     harvest_bps: r.harvest_bps,
-                    wage: area.wage,
+                    wage: skills.labor_wage(area.wage, r.skilled_wages)?,
                     place_value: area.place_value,
                     outside_cost,
                     inputs,

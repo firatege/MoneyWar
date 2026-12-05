@@ -222,9 +222,16 @@ fn raise(
     if wage <= company_wage(now.other_wage, premium)? {
         return Ok((premium, PayDecision::AtLimit));
     }
-    let cost = unit_cost(wage, now.input_cost, company.expected_yield_bps, rules)?;
+    // Maliyet ve maaş yükü bir işin maaşıyla: nitelikli işler toplumun maaşıyla.
+    let labor_wage = rules.skills.labor_wage(wage, now.skilled_wages)?;
+    let cost = unit_cost(
+        labor_wage,
+        now.input_cost,
+        company.expected_yield_bps,
+        rules,
+    )?;
     let lowest_price = add(cost, share(cost, rules.min_margin_bps)?)?;
-    let payroll = mul(company.jobs, wage)?;
+    let payroll = mul(company.jobs, labor_wage)?;
     let year: i128 = company.profits.iter().map(|p| i128::from(*p)).sum();
     Ok(if year <= 0 {
         (premium, PayDecision::NotProfitable)
@@ -453,6 +460,60 @@ mod tests {
         }
         let top = company(80, 5_000, short);
         assert_eq!(reviewed(&top), (5_000, PayDecision::AtLimit));
+    }
+
+    /// Karışımlı türde artışın fiyat ve kasa şartı bir işin maaşıyla
+    /// (`labor_wage`): genel maaşın yettiği fiyat ve kasa artık yetmez.
+    #[test]
+    fn a_raise_is_costed_with_the_blended_wage_of_a_mixed_plant() {
+        let short = Streaks {
+            unfilled: 2,
+            ..Streaks::default()
+        };
+        let mixed = TypeRules {
+            skills: crate::skills::Skills([2_500, 500]),
+            ..rules()
+        };
+        let now = Conditions {
+            skilled_wages: [13_000, 18_000],
+            ..conditions()
+        };
+        let wage = 9_690;
+        let blended = mixed.skills.labor_wage(wage, now.skilled_wages).unwrap();
+        assert!(blended > wage);
+        let at = |wage| {
+            let cost = unit_cost(wage, 730, 10_000, &rules()).unwrap();
+            (cost + cost * 250 / 10_000, 2 * 100 * wage)
+        };
+        // 70 genel işin 56'sı dolu (%80): artış eşiğinin altında.
+        let ready = company(56, 0, short);
+        let with = |(price, cash): (u64, u64)| Company {
+            cash,
+            price,
+            ..ready.clone()
+        };
+        let decided = |company: &Company| {
+            let (next, decision) = review(company, &now, &mixed, 3).unwrap();
+            (next.premium_bps, decision)
+        };
+        let (general_price, general_cash) = at(wage);
+        let (price, cash) = at(blended);
+        assert!(general_price < price && general_cash < cash);
+        assert_eq!(decided(&with((price, cash))), (200, PayDecision::Raised));
+        let cases = [
+            ((general_price, cash), PayDecision::PriceTooLow),
+            ((price, general_cash), PayDecision::ShortOfCash),
+        ];
+        for (money, decision) in cases {
+            assert_eq!(decided(&with(money)), (0, decision));
+        }
+        let general = TypeRules {
+            skills: crate::skills::Skills::default(),
+            ..mixed
+        };
+        let (next, decision) =
+            review(&with((general_price, general_cash)), &now, &general, 3).unwrap();
+        assert_eq!((next.premium_bps, decision), (200, PayDecision::Raised));
     }
 
     #[test]
