@@ -3114,6 +3114,158 @@ kuruluşta da aynı yol kullanılıyor.
 10.000); ülke izi yeniden kaydedildi. 2.500'ün tek eksiği 45 bps'lik gıda tabanı (yukarıda:
 yaşlanan bölgede emek kıtlığı).
 
+## Pazar fiyatı bugünkü ülkede ve orman verimi, 2026-12-05
+
+Yalnız ölçüm; `country.json` ve kod değişmedi (pazar fiyatı ülkede hâlâ kapalı). Sahibin
+sorusu "Marmara ve Ege ormanlarının pazar fiyatında kapanması kabul mü, yoksa veri mi
+değişsin" için iki cevabın sayıları. Ölçümden önce §6.13'ün iki açığı kapandı (commit
+`ba6b4c7`): yeniden kuruluş hesabı (`found::Seen`) ve prim artırma kararının maliyet ve kasa
+şartı (`pay::raise`) artık bir işin karışık maaşıyla (`Skills::labor_wage`); iz 100/100, ülke
+izi 20/20 (yeniden kayıt gerekmedi). Düzenek `target/backup/s26` (`exp/src/main.rs`,
+`run.sh`, `analyze26.py`, `runtests.sh`; ham `out/*.jsonl`, tablo `out/table-s26.md`).
+
+Sütunlar (ülke, 50 oyun × 500 ay, eşli; §6.10 tanımları):
+- `c`: bugünkü `country.json` (hane talebi 1.000, iş karışımı, eğitim talebi, tam nitelikli maaş).
+- `mp`: `c` + `market_price { price_follow_bps 2500, market_low_bps 2500, market_high_bps
+  17500 }` + `wage_response { raise_fill_bps 9000, step_bps 200 }` (s23'ün pw25'i).
+- `mpY`: `mp` + Marmara ve Ege tomruk verimi 4.000 → **6.000** (yalnız bellekteki kopyada).
+
+### Ormanların kalması için en küçük yuvarlak verim (ölçüldü)
+
+| tomruk verimi (Marmara, Ege) | 4.000 (`mp`) | 4.500 | 5.000 | 5.500 | **6.000** | 6.500 | 7.000 |
+|---|---|---|---|---|---|---|---|
+| kapanan tesis /oyun | 1,88 | 1,88 | 1,34 | 0,10 | **0** | 0 | 0 |
+| tomruk zarar ayı /oyun Marmara / Ege | — | — | — | 191 / 197 | 155 / 209 | 90 / 85 | 35 / 14 |
+| kasa sınırı tesis-ay /oyun | 85,1 | — | — | 68,3 | 24,3 | 9,7 | 0,4 |
+| sermaye çağrısı /oyun ; dış para TL/yıl | 1,62 ; 532 | — | — | 15,3 ; — | 5,72 ; 1.783 | 2,32 ; 1.069 | 0,10 ; 10 |
+| zarar ayı (bütün tesisler, 24+) /oyun | 188 | — | — | 663 | 552 | 305 | 164 |
+
+Kapanmamanın en küçük yuvarlak değeri **6.000** (§6.14'ün hesabı ~6.300 idi; 5.500'de 50 oyunun
+4'ünde kapanış var). Ama 6.000 sınırda: orman fiyatı birim maliyetinin dibinde (≈77'ye 77,
+`out/story-mpY-baseline-marmara-tomruk.txt`), aylarca küçük zarar ediyor, ara sıra kasa sınırına düşüp
+kadrosu sıfırlanıyor, sermaye çağrısıyla (bağımsız payı dışarıdan) yeniden açılıyor ve döngü
+tekrarlıyor. Zarar ayları 7.000'de c düzeyine iniyor (164 ≈ 157), sermaye çağrısı ~0.
+
+### Standart tablo
+
+| ölçü | c | mp | mpY (6.000) |
+|---|---|---|---|
+| hazine 500. ay M TL ort / en düşük | 7,86 / 5,61 | 8,38 / 5,75 | 8,37 / 5,69 |
+| en büyük firma seviye payı bps ort / en çok | 1.800 / 1.955 | 1.797 / 1.987 | 1.759 / 1.882 |
+| en büyük firma ciro payı bps ort / en çok | 1.747 / 2.371 | 1.728 / 2.298 | 1.798 / 2.324 |
+| bağımsız seviye payı bps ort / medyan | 1.328 / 1.345 | 1.346 / 1.304 | 1.534 / 1.485 |
+| **sepet <%95 bölge-ay (toplam) / oyun** | **0 / 0** | 27 / 5 | 41 / 5 |
+| gıda / ısınma / sepet min bps | 13.601 / 13.859 / 10.000 | 13.396 / 12.981 / 8.214 | 13.762 / 12.986 / 7.659 |
+| işsiz son 60 kişi / bps | 2.060 / 744 | 2.080 / 750 | 2.018 / 729 |
+| boş iş ; işgücü − iş | 1.916 ; 153 | 1.810 ; 278 | 1.843 ; 184 |
+| tesis işi / genel kadro / iş yeri (son 60) | 7.031 / 5.881 / 8.768 | 6.901 / 5.823 / 8.424 | 6.949 / 5.868 / 8.506 |
+| tesis çalışanı (genel + dolu nitelikli) | 6.535 | 6.471 | 6.516 |
+| karşılanmayan hane ; girdi eksiği ; artık (24+, birim/oyun) | 0 ; 0 ; 16.392 | 583 ; 8.446 ; 105.687 | 918 ; 956 ; 69.692 |
+| kurdurma ; kuruluş /oyun | 241,3 ; 0 | 225,4 ; 0 | 222,4 ; 0 |
+| satın alma /oyun (1–60 ; 251–500) | 2.201 (172 ; 1.209) | 2.179 (169 ; 1.150) | 2.177 (171 ; 1.145) |
+| kurdurma 1–60 ; 251–500 | 72,9 ; 38,0 | 75,9 ; 59,8 | 74,2 ; 59,7 |
+| kaldırılan iş yeri /oyun | 100,2 | 201,0 | 50,3 |
+| **kapanan tesis /oyun** | **0** | **1,88** | **0** |
+| zarar ayı (tesis-ay, 24+) /oyun ; bps | 157 ; 31 | 188 ; 37 | 552 ; 107 |
+| 12+ ay üst üste zarar eden yuva /oyun | 2,28 | 2,70 | 2,90 |
+| kasa sınırı tesis-ay /oyun (500. ayda hâlâ) | 0 (0) | 85,1 (0) | 24,3 (0) |
+| sermaye çağrısı /oyun ; firmadan / dışarıdan (`capital_outside`) TL/yıl | 0 ; 0 / 0 | 1,62 ; 0 / 532 | 5,72 ; 0 / 1.783 |
+| BelowCost tesis-ay ; fiyat < birim maliyet tesis-ay /oyun | 0 ; 2,3 | 75,5 ; 62,3 | 35,2 ; 76,4 |
+| hane geliri M TL/yıl | 47,51 | 47,53 | 47,59 |
+| tesis satışı M TL/yıl 1–60 / 261–500 / 441–500 | 34,73 / 35,30 / 35,44 | 35,41 / 35,50 / 35,55 | 35,20 / 35,60 / 35,64 |
+| tesis satışı **M birim**/yıl 1–60 / 261–500 / 441–500 | 9,559 / 9,697 / 9,738 | 9,462 / 9,679 / 9,725 | 9,522 / 9,685 / 9,734 |
+| hane alımı M birim/yıl 1–60 / 261–500 / 441–500 | 3,623 / 3,651 / 3,662 | 3,619 / 3,649 / 3,660 | 3,622 / 3,653 / 3,665 |
+| tesis kadrosu 1–60 / 261–500 | 5.805 / 5.848 | 5.754 / 5.793 | 5.772 / 5.835 |
+| firma nakdi 500. ay M TL (5 firma) ; en zengin ÷ en fakir | 25,82 ; 1,14 | 26,41 ; 1,15 | 27,23 ; 1,18 |
+| eğitim harcaması TL/yıl | 36.893 | 35.347 | 32.708 |
+| gelir TL/yıl: gümrük / kâr payı vergisi | 11.061 / 215.034 | 11.210 / 225.522 | 11.190 / 222.663 |
+| ithalat ; ihracat TL/yıl | 113.010 ; 43.251 | 116.224 ; 26.422 | 114.803 ; 26.198 |
+| tesis ücreti (kadro ağırlıklı) 1–60 / 261–500 / 441–500 | 9.542 / 9.750 / 9.782 | 9.562 / 9.829 / 9.839 | 9.571 / 9.856 / 9.867 |
+| ücret kararı tesis-ay /oyun: artış / indirim / zarar indirimi / geri alma | 124,6 / 310,9 / 0 / 260,0 | 199,3 / 555,7 / 9,1 / 453,8 | 216,4 / 606,4 / 14,3 / 497,0 |
+| artış engeli: kâr yok / kasa az / fiyat düşük / tavan | 0,1 / 0 / 0 / 1,6 | 14,9 / 4,8 / 0,1 / 17,9 | 53,2 / 23,5 / 0 / 20,2 |
+
+Eşli (− c, 50 oyun): `mp` kadro 261–500 −55 (45 oyunda düştü), satış birimi −18 bin/yıl (45
+düştü), satış TL +202 bin/yıl (45 arttı), gıda min −55; `mpY` kadro −13 (35 düştü), birim −12
+bin/yıl (29 düştü), TL +298 bin/yıl (45 arttı), işsiz −42 kişi (41 oyunda azaldı), firma nakdi
++1,41 M TL (40 arttı).
+
+### Kapanan tesisler
+
+`mp`: 94 kapanış (6 oyunda 1, 44 oyunda 2): Marmara tomruk 49 (ortanca 52. ay), Ege tomruk 45
+(ortanca 106. ay). Başka tür kapanmıyor, hiçbiri yeniden kurulmuyor. Sebep §6.14'teki gibi
+maliyet farkı. `mpY`: kapanış yok.
+
+### Sepet <%95: orman değil, `price_crisis`
+
+İki sütunda da sepet düşüşünün **hepsi aynı beş oyun** (`price_crisis` ve dev-32…35-price_crisis),
+**Karadeniz giysi ve mobilya, 74–80. ay** (`mp` giysi 24 + mobilya 3, `mpY` mobilya 25 + giysi
+16 bölge-ay); ormanla ilgisi yok (6.500 ve 7.000'de de 32 ve 43). Hikâye (`mpY`, `price_crisis`,
+Karadeniz mobilya, `out/story-mpY-price_crisis-karadeniz-mobilya.txt`): senaryonun fiyat krizinde stok 18 bin, pazar fiyatı (174) birim
+maliyetin (221) altında; `BelowCost` kadroyu 31 → 22'ye kesiyor, 71. ayda kasa sınırı, 73. ayda
+sermaye çağrısı (695.700 kuruş dışarıdan). Stok eriyince üretim (6.300) talebin (9.100) altında
+kalıyor, tesis `Hiring` ile ayda bir adım işe alıyor; 74–80. aylarda temel talebin %77–94'ü
+satılıyor. Yani bu, pazar fiyatının "maliyetin altında küçül" kuralının fiyat krizinde stoğu
+eritirken kadroyu fazla kesmesi; sonra geri büyüme yavaş (çıkarım: kesim stok bittikten sonraki
+talebi hesaba katmıyor; ölçülmedi).
+
+### Ücret oynuyor mu, ekonomi büyüyor mu
+
+- **Ücret oynuyor, ama azınlıkta.** Prim (bps; en küçük / tesislerin ortancası / en büyük; primli
+  tesis payı): `c` 60. ay 0/0/1.400 (%7), 250. ay 0/0/2.200 (%22), 500. ay 0/0/5.000 (%17);
+  `mp` 0/0/2.200 (%15), 0/0/3.200 (%25), 0/0/5.000 (%21); `mpY` 0/0/2.200 (%14), 0/0/3.000 (%27),
+  0/0/5.000 (%23). Ortanca tesis hiç prim vermiyor; artış pazar fiyatıyla ~%60–75, indirim ~%80–95 daha
+  sık. Kadro ağırlıklı tesis ücreti 40 yılda +%2,5 (c) / +%2,9 (mp) / +%3,1 (mpY).
+- **Ekonomi bir kez sıçrayıp düz değil, çok yavaş büyüyor.** On yıllık ortalama, M birim/yıl
+  (M TL/yıl): `c` 1–10. yıl 9,559 (34,84), 11–20. 9,580 (34,86), 21–30. 9,655 (35,14), 31–40.
+  9,719 (35,39), 41. yıl 9,742 (35,46); `mp` 9,488 → 9,560 → 9,633 → 9,702 → 9,730; `mpY`
+  9,528 → 9,566 → 9,638 → 9,710 → 9,739. Birimde 40 yılda +%1,9–2,6 (kadro +%1,5–1,7); TL'deki
+  artış birimdekine yakın. Pazar fiyatı TL satışı artırıyor ama birimi azaltıyor: `mp`'nin +0,2 M
+  TL'si fiyat, büyüme değil.
+
+### Gümrük (tomruk, çelik, alet)
+
+50 oyun toplamı, yükseltme / indirme: tomruk `c` 0/0, `mp` 128/128, `mpY` 17/17 (6.500'de 60/60,
+7.000'de 0/0); alet `c` 0/0, `mp` 5/5, `mpY` 1/1; çelik hiçbirinde oynamıyor. Hepsi süre dolunca
+geri iniyor; 500. ayda tomruk 1.000, çelik ve alet 3.000 bps (başlangıçtaki gibi). `c`'deki
+hareket gübre ve kimya (13 ve 9 kez). Tomruktaki inip çıkma, pazar fiyatında yenilen yoksul
+ormanın korunması; korunma kalıcı olmadığı için kapanışı önlemiyor (`mp`).
+
+### Güvence testleri (anahtar açık; `country.json` geçici değiştirildi, geri kondu, `cmp` ile aynı)
+
+| test | mp | mpY 6.000 | mpY 6.500 | mpY 7.000 |
+|---|---|---|---|---|
+| `no_facility_stops` | **kırılıyor** (baseline 15. ay Marmara, 2 yer) | **kırılıyor** (baseline 53. ay Marmara, 2 yer: orman kasa sınırında durup küçülüyor) | geçiyor | geçiyor |
+| `public::the_state_builds_from_the_pool_and_owns_the_new_levels` | **kırılıyor** (devlet 12. ayda Güneydoğu petrolüne kuruyor) | geçiyor | geçiyor | geçiyor |
+| `the_quick_country_trace_matches_the_record` | kırılıyor (beklenen, iz anahtarsız kayıtlı) | kırılıyor (beklenen) | kırılıyor | kırılıyor |
+| `events` iki birim testi (`facility.price` → `market.price`) | kırılıyor (gösterim) | kırılıyor (gösterim) | kırılıyor | kırılıyor |
+| diğerleri (`food_stays_available`, sakinlik, `prices_stay_near_cost…`, `market_prices_stay_in_their_band…`) | geçiyor | geçiyor | geçiyor | geçiyor |
+
+Ham: `out/test-mp.txt`, `test-mpY.txt`, `test-mpY6500.txt`, `test-mpY7000.txt`.
+
+### Karar kuralı (§ "Pazar fiyatı kuralı"daki dört koşul)
+
+| koşul | mp | mpY 6.000 | 6.500 | 7.000 |
+|---|---|---|---|---|
+| güvence testleri (iz ve iki `events` gösterim testi hariç) | tutmadı (`no_facility_stops`, `public`) | tutmadı (`no_facility_stops`) | tuttu | tuttu |
+| kapanış ≤ 0,5 | tutmadı (1,88) | tuttu (0) | tuttu (0) | tuttu (0) |
+| sepet <%95 ≤ kontrol (0) | tutmadı (27) | tutmadı (41) | tutmadı (32) | tutmadı (43) |
+| gıda min ≥ 9.500 | tuttu (13.396) | tuttu (13.762) | tuttu (13.740) | tuttu (13.738) |
+
+**Sahibe iki cevabın sayıları:**
+1. **Kapanışı kabul (veri aynı):** iki orman 50 oyunun 44'ünde ikisi birden kapanıyor (Marmara
+   ~52., Ege ~106. ay); tomruk zinciri Akdeniz ve Karadeniz'den taşınıyor; girdi eksiği 8.446
+   birim/oyun, kaldırılan iş yeri ×2. Açmak için `no_facility_stops` (durmuş tesis küçülmez) ve
+   `public` testinin pazar fiyatıyla ne demek istediği sahibin kararı.
+2. **Veriyi değiştir:** kapanmamanın en küçük yuvarlak değeri 6.000 (kapanış 0, girdi eksiği
+   956), ama orman sınırda yaşıyor (zarar ayı ×3,5, kasa sınırı/sermaye çağrısı döngüsü,
+   `no_facility_stops` kırık). **Güvence testlerinin hepsinin geçtiği en küçük ölçülen değer
+   6.500**; 7.000'de zarar ayları c düzeyinde (164 ↔ 157), sermaye çağrısı ~0. Her iki cevapta
+   da sepet koşulu `price_crisis` oyunlarındaki ayrı bir olay yüzünden tutmuyor (verimden
+   bağımsız); pazar fiyatını açmadan önce kapanması gereken son engel o.
+
+**Ölçülmedi / çıkarım:** `price_crisis` kesiminin fazla olduğu (kural değişikliği denenmedi);
+6.000 ile 7.000 arasında 6.500'den başka değer; ücret tepkisi kapalı pazar fiyatı.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
