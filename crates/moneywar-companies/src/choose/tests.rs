@@ -14,6 +14,7 @@ fn purchase(firm: usize, region: usize, payback: u32, price: u64) -> Purchase {
         price,
         gain: 10,
         payback,
+        from_state: false,
     }
 }
 

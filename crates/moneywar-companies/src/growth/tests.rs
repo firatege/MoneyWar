@@ -144,6 +144,7 @@ fn only_a_plant_that_wants_to_grow_is_offered() {
                 places: 2,
                 months_left: 2,
                 firm: None,
+                public: false,
             }),
             ..plant(120_000).company
         },

@@ -19,6 +19,14 @@ pub struct Project {
     /// Parasını ödeyen firma: biten seviyeler onundur. `None`: tesisin kendi
     /// kasasıyla; biten seviyeler bağımsızdır.
     pub firm: Option<usize>,
+    /// Parasını devlet ödedi: biten seviyeler kamunundur (`firm` yoktur).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub public: bool,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde bu imzayı ister")]
+pub(crate) const fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Koşulun üst üste kaç aydır sürdüğü.
@@ -98,6 +106,17 @@ pub struct Company {
     /// Kapalı tesisi yeniden kuranların getirdiği, gelecek ay başlayacak ilk
     /// adımın parası (`found`).
     pub(crate) founding: Option<Founding>,
+    /// Devletin ödediği, gelecek ay başlayacak yapımın parası (`state::public`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) public_grant: Option<PublicGrant>,
+}
+
+/// Devletin bir tesisin büyüme adımı için hazineden ödediği para. Biten
+/// seviyeler kamunundur; kullanılmayan kısmı hazineye döner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct PublicGrant {
+    pub places: u64,
+    pub money: u64,
 }
 
 /// Kapalı tesisin yeniden kurulması: ilk büyüme adımının iş yerleri ve

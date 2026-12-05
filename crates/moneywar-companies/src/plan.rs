@@ -396,6 +396,7 @@ mod tests {
             wanted: None,
             grant: None,
             founding: None,
+            public_grant: None,
         }
     }
 
@@ -747,6 +748,7 @@ mod tests {
                 places: 6,
                 months_left: 3,
                 firm: None,
+                public: false,
             }),
             ..company()
         };
@@ -809,6 +811,7 @@ mod tests {
                 places: 10,
                 months_left: 2,
                 firm: None,
+                public: false,
             }),
             ..closed
         };

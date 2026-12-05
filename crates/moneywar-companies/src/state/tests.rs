@@ -388,8 +388,13 @@ fn the_state_books_catch_every_wrong_line() {
         ..StateReport::default()
     };
     assert!(
-        crate::books::check_state(&good, (&plants, &[]), (1_000, &[(0, 0, 0); N]), (&[], 1))
-            .is_ok()
+        crate::books::check_state(
+            &good,
+            (&plants, &[]),
+            (1_000, &[(0, 0, 0); N]),
+            (&[], &[], 1)
+        )
+        .is_ok()
     );
     let wrong = [
         StateReport {
@@ -413,8 +418,13 @@ fn the_state_books_catch_every_wrong_line() {
     ];
     for report in wrong {
         assert!(
-            crate::books::check_state(&report, (&plants, &[]), (1_000, &[(0, 0, 0); N]), (&[], 1))
-                .is_err()
+            crate::books::check_state(
+                &report,
+                (&plants, &[]),
+                (1_000, &[(0, 0, 0); N]),
+                (&[], &[], 1)
+            )
+            .is_err()
         );
     }
 }
@@ -630,7 +640,7 @@ fn the_spending_books_catch_every_wrong_line() {
     let mut paid = [(0, 0, 0); N];
     paid[3] = (40, 0, 0);
     let check = |r: &StateReport, paid: &[(u64, u64, u64); N]| {
-        crate::books::check_state(r, (&plants, &[]), (0, paid), (&[], 1)).is_ok()
+        crate::books::check_state(r, (&plants, &[]), (0, paid), (&[], &[], 1)).is_ok()
     };
     assert!(check(&good, &paid));
     let mut elsewhere = [(0, 0, 0); N];
@@ -778,7 +788,7 @@ fn the_premium_books_catch_every_wrong_line() {
     };
     let check = |r: &StateReport, routes: &[crate::ForeignRoute]| {
         let homes = [(0, 0, 0); N];
-        crate::books::check_state(r, (&plants, &[]), (0, &homes), (routes, 1)).is_ok()
+        crate::books::check_state(r, (&plants, &[]), (0, &homes), (routes, &[], 1)).is_ok()
     };
     assert!(check(&good, &routes));
     let mut over = good.clone();

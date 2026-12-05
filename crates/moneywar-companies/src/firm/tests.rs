@@ -565,3 +565,44 @@ fn the_raw_facility_uses_the_same_money_paths() {
     );
     assert_eq!((told[4][RAW].payout, told[4][FOOD].payout), (7, 10));
 }
+
+/// Devletin parasıyla biten seviyeler kamunundur; kaldırmada devlet, bağımsızlardan
+/// sonra bir sahip olarak sıraya girer; kontrol bunu `Holdings` kullanmadan kurar.
+#[test]
+fn public_levels_follow_builds_and_removals() {
+    let resize = |held: Holdings, r: CompanyReport, capacity: u64| {
+        let mut owners = free();
+        owners[0][0] = held;
+        let mut now = locals();
+        now[0].facilities[0].company.capacity = capacity;
+        let mut plants = calm();
+        plants[0][0] = r;
+        let after = resized(&owners, (&plants, &now)).unwrap();
+        let checked = check_ledgers((&owners, &after), (&plants, &now), 1).is_ok();
+        (after[0][0].clone(), checked)
+    };
+    let public = CompanyReport {
+        opened_public: true,
+        ..report((2, None), 0, 0)
+    };
+    let (built, ok) = resize(forty(), public, 42);
+    assert_eq!((built.public_levels(), built.independent_levels()), (2, 25));
+    assert!(ok);
+    // 1 bağımsız + firma 1: 10 + firma 3: 5 + kamu 10 → 3 kaldırma: bağımsız,
+    // sonra en çok seviyeli iki sahip (firma 1 ve devlet) birer.
+    let held = Holdings::independent(16)
+        .and_then(|h| h.transfer(1, 10))
+        .and_then(|h| h.transfer(3, 5))
+        .and_then(|h| h.grown_public(10))
+        .unwrap();
+    let (shrunk, ok) = resize(held, report((0, None), 3, 0), 23);
+    assert_eq!(
+        (
+            shrunk.levels_of(1),
+            shrunk.public_levels(),
+            shrunk.levels_of(3)
+        ),
+        (9, 9, 5)
+    );
+    assert!(ok);
+}

@@ -43,14 +43,24 @@ pub(crate) fn level_step(levels: u64, step_bps: u32) -> Result<u64, CompanyError
     step_size(levels, step_bps)
 }
 
-/// Bir tesisin sahiplik defteri. Bağımsız seviyeler ile firmaların seviyelerinin
-/// toplamı her zaman `total`'dır; sıfır seviyeli firma kaydı tutulmaz.
+/// Bir tesisin sahiplik defteri. Bağımsız seviyeler, devletin (kamu) seviyeleri
+/// ve firmaların seviyelerinin toplamı her zaman `total`'dır; sıfır seviyeli
+/// firma kaydı tutulmaz. Kamu seviyeleri (`state::public`) firmalardan ayrı bir
+/// sayaçtır: devlet firma numarası almaz.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Holdings {
     total: u32,
     independent: u32,
     /// Firma numarası → seviye.
     firms: BTreeMap<usize, u32>,
+    /// Devletin seviyeleri; sıfırken yazılmaz (eski kayıtlar aynı kalır).
+    #[serde(skip_serializing_if = "is_zero")]
+    public: u32,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde bu imzayı ister")]
+const fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 impl Holdings {
@@ -67,6 +77,7 @@ impl Holdings {
             total: levels,
             independent: levels,
             firms: BTreeMap::new(),
+            public: 0,
         })
     }
 
@@ -77,6 +88,7 @@ impl Holdings {
             total: 0,
             independent: 0,
             firms: BTreeMap::new(),
+            public: 0,
         }
     }
 
@@ -105,11 +117,12 @@ impl Holdings {
     }
 
     /// En çok `n` seviye kaldırılır (karar 4, çözülen soru 2): önce bağımsız
-    /// seviyeler; sonra en çok seviyesi olan firma birer seviye kaybeder, en çok
-    /// seviyede eşit kalan firmaların her biri birer seviye kaybeder. Eşit kalan
-    /// firma sayısı kalan kaldırılacak seviyeden çoksa o ay hiçbir firma seviyesi
-    /// kaldırılmaz. Sıra ya da numara kullanılmaz. Son seviye de kaldırılabilir:
-    /// defter seviyesiz kalır (tesis kapanır). Yeni defter ve kaldırılan sayı.
+    /// seviyeler; sonra en çok seviyesi olan sahip (firma ya da devlet) birer
+    /// seviye kaybeder, en çok seviyede eşit kalan sahiplerin her biri birer
+    /// seviye kaybeder. Eşit kalan sahip sayısı kalan kaldırılacak seviyeden
+    /// çoksa o ay hiçbir sahibin seviyesi kaldırılmaz. Sıra ya da numara
+    /// kullanılmaz. Son seviye de kaldırılabilir: defter seviyesiz kalır (tesis
+    /// kapanır). Yeni defter ve kaldırılan sayı.
     ///
     /// # Errors
     ///
@@ -117,16 +130,24 @@ impl Holdings {
     pub(crate) fn shrunk(&self, n: u32) -> Result<(Self, u32), CompanyError> {
         let from_independent = self.independent.min(n);
         let mut firms = self.firms.clone();
+        let mut public = self.public;
         let mut rest = n - from_independent;
         while rest > 0 {
-            let Some(most) = firms.values().copied().max() else {
+            let Some(most) = firms.values().copied().chain([public]).max() else {
                 break;
             };
+            if most == 0 {
+                break;
+            }
             let tied: Vec<usize> = (firms.iter())
                 .filter(|(_, levels)| **levels == most)
                 .map(|(firm, _)| *firm)
                 .collect();
-            let count = u32::try_from(tied.len()).map_err(|_| CompanyError::Overflow)?;
+            let state = u32::from(public == most);
+            let count = u32::try_from(tied.len())
+                .map_err(|_| CompanyError::Overflow)?
+                .checked_add(state)
+                .ok_or(CompanyError::Overflow)?;
             if count > rest {
                 break;
             }
@@ -136,6 +157,7 @@ impl Holdings {
                     _ => firms.insert(firm, most - 1),
                 };
             }
+            public -= state;
             rest -= count;
         }
         let removed = n - rest;
@@ -143,12 +165,14 @@ impl Holdings {
             total: self.total - removed,
             independent: self.independent - from_independent,
             firms,
+            public,
         };
         Ok((next, removed))
     }
 
     /// Tesisin dış girdi bedeli, seviye ağırlıklı firma verimiyle (yukarı):
-    /// `⌈base × (bağımsız × 10.000 + Σ k_f × verim_f) / (L × 10.000)⌉`. Bütün
+    /// `⌈base × ((bağımsız + kamu) × 10.000 + Σ k_f × verim_f) / (L × 10.000)⌉`.
+    /// Kamu seviyeleri bağımsızlar gibi verimsizdir (ayrıcalık yok). Bütün
     /// seviyeler bağımsızken `base`'dir.
     ///
     /// # Errors
@@ -166,7 +190,7 @@ impl Holdings {
         if self.total == 0 {
             return Ok(base);
         }
-        let weight = u128::from(self.independent) * full + firms;
+        let weight = u128::from(self.base_levels()) * full + firms;
         let scaled = (u128::from(base) * weight).div_ceil(u128::from(self.total) * full);
         u32::try_from(scaled).map_err(|_| CompanyError::Overflow)
     }
@@ -179,6 +203,16 @@ impl Holdings {
     /// Bağımsız sahipteki seviyeler.
     pub fn independent_levels(&self) -> u32 {
         self.independent
+    }
+
+    /// Devletin (kamu) seviyeleri.
+    pub fn public_levels(&self) -> u32 {
+        self.public
+    }
+
+    /// Verimi tesisin kendi bedeli olan seviyeler: bağımsız ve kamu.
+    pub(crate) fn base_levels(&self) -> u32 {
+        self.independent.saturating_add(self.public)
     }
 
     /// Firma `firm`'nin seviyeleri; yoksa sıfır.
@@ -218,6 +252,49 @@ impl Holdings {
             total: self.total,
             independent: self.independent - k,
             firms,
+            ..self.clone()
+        })
+    }
+
+    /// `k` yeni kamu seviyesi eklenir (devletin parasıyla biten yapım).
+    ///
+    /// # Errors
+    ///
+    /// Sayı sınırı aşılırsa.
+    pub(crate) fn grown_public(&self, k: u32) -> Result<Self, CompanyError> {
+        Ok(Self {
+            total: self.total.checked_add(k).ok_or(CompanyError::Overflow)?,
+            public: self.public.checked_add(k).ok_or(CompanyError::Overflow)?,
+            ..self.clone()
+        })
+    }
+
+    /// `k` kamu seviyesi firma `firm`'e satılır (özelleştirme).
+    ///
+    /// # Errors
+    ///
+    /// `k` sıfırsa ya da kamu seviyelerinden çoksa.
+    pub(crate) fn sold_public(&self, firm: usize, k: u32) -> Result<Self, CompanyError> {
+        if k == 0 || k > self.public {
+            return Err(CompanyError::Inconsistent("kamu seviyesi yetmiyor"));
+        }
+        let levels = (self.levels_of(firm).checked_add(k)).ok_or(CompanyError::Overflow)?;
+        let mut firms = self.firms.clone();
+        firms.insert(firm, levels);
+        Ok(Self {
+            public: self.public - k,
+            firms,
+            ..self.clone()
+        })
+    }
+
+    /// `k` bağımsız seviye devlete geçer (yalnız denetimin yeniden kuruluşu
+    /// için: oyunda devlet seviye satın almaz).
+    pub(crate) fn nationalized(&self, k: u32) -> Option<Self> {
+        Some(Self {
+            independent: self.independent.checked_sub(k)?,
+            public: self.public.checked_add(k)?,
+            ..self.clone()
         })
     }
 
@@ -226,7 +303,7 @@ impl Holdings {
     pub fn is_valid(&self) -> bool {
         let firms: Option<u32> = (self.firms.values()).try_fold(0u32, |sum, l| sum.checked_add(*l));
         self.firms.values().all(|levels| *levels > 0)
-            && firms.and_then(|f| f.checked_add(self.independent)) == Some(self.total)
+            && firms.and_then(|f| f.checked_add(self.base_levels())) == Some(self.total)
     }
 }
 
@@ -236,6 +313,8 @@ pub(crate) struct Split {
     /// Firma → `⌊tutar × k_f / L⌋` (firma numarasıyla sıralı; sıra karar için
     /// kullanılmaz).
     pub firms: Vec<(usize, u64)>,
+    /// Devlete (hazineye) giden: `⌊tutar × kamu / L⌋`.
+    pub public: u64,
     /// Bağımsız sahiplere giden: firmaların paylarından kalanın tamamı.
     pub independent: u64,
     /// Bütün seviyeler firmalardayken dağıtılamayan kalan: tesiste kalır.
@@ -258,8 +337,8 @@ impl Holdings {
     }
 
     /// `amount`'u seviyelere göre böler. Kural hiçbir sıraya ya da kimliğe bakmaz:
-    /// her firma kendi tabanını alır, kalan bağımsız sahiplere gider; bağımsız
-    /// seviye yoksa kalan tesiste kalır.
+    /// her firma ve devlet kendi tabanını alır, kalan bağımsız sahiplere gider;
+    /// bağımsız seviye yoksa kalan tesiste kalır.
     ///
     /// # Errors
     ///
@@ -268,7 +347,8 @@ impl Holdings {
         let firms = (self.holders())
             .map(|(firm, _)| Ok((firm, self.share_of(firm, amount)?)))
             .collect::<Result<Vec<_>, CompanyError>>()?;
-        let paid = (firms.iter()).try_fold(0, |sum, (_, part)| add(sum, *part))?;
+        let public = self.public_share(amount)?;
+        let paid = (firms.iter()).try_fold(public, |sum, (_, part)| add(sum, *part))?;
         let rest =
             (amount.checked_sub(paid)).ok_or(CompanyError::Inconsistent("pay tutardan büyük"))?;
         let (independent, unpaid) = match self.independent {
@@ -277,9 +357,23 @@ impl Holdings {
         };
         Ok(Split {
             firms,
+            public,
             independent,
             unpaid,
         })
+    }
+
+    /// Devletin `amount`'taki payı: `⌊amount × kamu / L⌋`; seviyesiz defterde
+    /// sıfır.
+    ///
+    /// # Errors
+    ///
+    /// Sonuç sınırı aşarsa (aşamaz).
+    pub(crate) fn public_share(&self, amount: u64) -> Result<u64, CompanyError> {
+        let part = (u128::from(amount) * u128::from(self.public))
+            .checked_div(u128::from(self.total))
+            .unwrap_or(0);
+        u64::try_from(part).map_err(|_| CompanyError::Overflow)
     }
 }
 

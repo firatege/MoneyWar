@@ -7,8 +7,8 @@
 use moneywar_society::{Region, RegionInput, StepReport};
 
 use crate::{
-    Company, CompanyError, CompanyReport, CompanyRules, Decision, FacilityReport, Founding, Grant,
-    Kind, MarketReport, Materials, MaterialsReport, PayDecision, Plant, Project, RegionReport,
+    Company, CompanyError, CompanyReport, CompanyRules, Decision, FacilityReport, Founding, Kind,
+    MarketReport, Materials, MaterialsReport, PayDecision, Plant, Project, RegionReport,
     company::{Local, Streaks},
     finance,
     holdings::Holdings,
@@ -402,6 +402,9 @@ impl Office<'_> {
             founding_firm: spending.founding_firm,
             opened_places: spending.opened.map_or(0, |p| p.places),
             opened_for: spending.opened.and_then(|p| p.firm),
+            public_grant: spending.public_grant,
+            public_returned: spending.public_returned,
+            opened_public: spending.opened.is_some_and(|p| p.public),
             payout: spending.payout,
             closed_places: spending.closed_places,
             scrapped: shift.scrapped,
@@ -751,6 +754,9 @@ struct Spending {
     /// Kuranların kasaya giren parası ve kuran firma.
     founding: u64,
     founding_firm: Option<usize>,
+    /// Devletin kullanılan ve hazineye dönen yapım parası.
+    public_grant: u64,
+    public_returned: u64,
     payout: u64,
     closed_places: u64,
     /// Bu ay biten yapım.
@@ -777,7 +783,9 @@ fn spend(
         Some(founding) if !is_closing => founded_project(&built, founding, place_value, rules)?,
         _ => None,
     };
-    let started = match built.grant {
+    let paid = (built.grant.map(|g| (g.places, g.money, Some(g.firm))))
+        .or(built.public_grant.map(|g| (g.places, g.money, None)));
+    let started = match paid {
         _ if is_closing => None,
         _ if founded.is_some() => founded,
         Some(granted) => granted_project(&built, granted, place_value, rules)?,
@@ -794,6 +802,14 @@ fn spend(
     } else {
         0
     };
+    // Devletin parası da yalnız yapıma gider; kalan hazineye döner.
+    let (public_grant, public_returned) = match built.public_grant {
+        Some(g) if built.grant.is_none() && founded.is_none() => {
+            (construction, g.money - construction)
+        }
+        Some(g) => (0, g.money),
+        None => (0, 0),
+    };
     // Kuranların parası bütünüyle kasaya girer (yapım + açılış kasası); kuruluş
     // yapılamazsa firmanın parası ona döner, bağımsızların parası hiç gelmez.
     let (founding, founding_firm, unused) = match (built.founding, founded) {
@@ -803,7 +819,7 @@ fn spend(
     };
     let returned = offered - grant + unused;
     let returned_to = built.founding.and_then(|f| f.firm).filter(|_| unused > 0);
-    let cash = add(add(cash, grant)?, founding)? - construction;
+    let cash = add(add(add(cash, grant)?, founding)?, public_grant)? - construction;
     // Kapanan tesisin bütün kasası sahiplerine ödenir (ay başı defteriyle bölünür).
     // İşi olmayan tesis (durmuş ya da yeniden kuruluyor) kâr payı ödemez.
     let payout = if is_closing {
@@ -829,6 +845,7 @@ fn spend(
         streaks,
         grant: None,
         founding: None,
+        public_grant: None,
         wanted: None,
         ..built
     };
@@ -841,6 +858,8 @@ fn spend(
         returned_to,
         founding,
         founding_firm,
+        public_grant,
+        public_returned,
         payout,
         closed_places,
         opened,
@@ -901,27 +920,28 @@ fn closes(
     Ok(closed > 0 && closed == built.capacity)
 }
 
-/// Firmanın parasıyla yapım: o ayın iş yeri değeriyle, yalnız firmanın parasının
+/// Firmanın (ya da devletin: `firm` yok) parasıyla yapım: o ayın iş yeri değeriyle, yalnız ödeyenin parasının
 /// yettiği kadar tam seviye (tesisin kasası katılmaz). Biten seviyeler firmanındır.
 fn granted_project(
     company: &Company,
-    grant: Grant,
+    (wanted, money, firm): (u64, u64, Option<usize>),
     place_value: u64,
     rules: &CompanyRules,
 ) -> Result<Option<(Project, u64)>, CompanyError> {
     let level_value = mul(place_value, company.level_places)?;
     let affordable = mul(
-        grant.money.checked_div(level_value).unwrap_or(0),
+        money.checked_div(level_value).unwrap_or(0),
         company.level_places,
     )?;
-    let places = grant.places.min(affordable);
+    let places = wanted.min(affordable);
     if places == 0 || company.project.is_some() {
         return Ok(None);
     }
     let project = Project {
         places,
         months_left: rules.build_months,
-        firm: Some(grant.firm),
+        firm,
+        public: firm.is_none(),
     };
     Ok(Some((project, mul(places, place_value)?)))
 }
@@ -948,6 +968,7 @@ fn founded_project(
         places,
         months_left: rules.build_months,
         firm: founding.firm,
+        public: false,
     };
     Ok(Some((project, mul(places, place_value)?)))
 }
@@ -1053,7 +1074,11 @@ fn describe(desk: &Desk, shift: &Shift, values: Values) -> CompanyReport {
         founding_firm: None,
         opened_places: 0,
         opened_for: None,
+        public_grant: 0,
+        public_returned: 0,
+        opened_public: false,
         payout: 0,
+        public_payout: 0,
         closing_cash: shift.cash,
         profit: 0,
         stock_value: values.stock,
@@ -1066,6 +1091,7 @@ fn describe(desk: &Desk, shift: &Shift, values: Values) -> CompanyReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Grant;
     use crate::finance::tests::{ready, rules};
 
     /// 100 seviyeli, bütünüyle bağımsız tesisin defteri.
@@ -1191,6 +1217,7 @@ mod tests {
                 places: 11,
                 months_left: 3,
                 firm: Some(2),
+                public: false,
             }),
             ..founding(Some(2))
         };
@@ -1234,6 +1261,7 @@ mod tests {
                 places: 1,
                 months_left: 2,
                 firm: None,
+                public: false,
             }),
             ..granted()
         };
@@ -1310,6 +1338,7 @@ mod tests {
                 places: 5,
                 months_left: 1,
                 firm,
+                public: false,
             }),
             ..ready()
         };

@@ -275,6 +275,7 @@ mod tests {
             wanted: None,
             grant: None,
             founding: None,
+            public_grant: None,
         };
         let made = |cash| {
             let output = produce(&company, &now, 100, 0, cash, 5_000, &rules()).unwrap();

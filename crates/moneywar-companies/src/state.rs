@@ -9,6 +9,8 @@
 //! - **Gümrük** mal başına dönem dönem gözden geçirilir (`tariff`).
 //! - **Harcama** eğitim kalitesi (`budget`; para bölgenin hanelerine maaş olarak
 //!   döner) ve ihracat primidir (`premium`; eğitimden kalanla, para üreticiye).
+//! - **Kamu tesisleri** (`public`): havuzdan büyüme adımı, kâr payı ve
+//!   özelleştirme bedeli hazineye.
 
 use moneywar_society::{Need as Want, Region, State, StepReport};
 use serde::Serialize;
@@ -17,8 +19,10 @@ pub use budget::SchoolReport;
 pub(crate) use budget::educate;
 pub(crate) use premium::Candidate;
 pub use premium::PremiumReport;
+pub use public::{PublicBuild, PublicPlant, PublicReport};
 pub use rules::{
-    Bounds, BudgetRules, EducationRules, ExportSupport, StateRules, TariffPolicy, TaxRules,
+    Bounds, BudgetRules, EducationRules, ExportSupport, PublicPlants, StateRules, TariffPolicy,
+    TaxRules,
 };
 pub(crate) use tariff::{Month, Seen, observe};
 pub use tariff::{Outcome, TariffReview};
@@ -34,14 +38,16 @@ use tariff::{Lane, Watch, review};
 
 mod budget;
 mod premium;
+pub(crate) mod public;
 pub(crate) mod rules;
 mod tariff;
 
 const N: usize = Region::COUNT;
 
 /// Ayın devlet kaydı. Hazine: `closing = opening + import_tariffs +
-/// export_tariffs + dividend_tax − spending` (`books::check_state`);
-/// `spending ≤ allowance`, harcanınca `opening − spending ≥ reserve`.
+/// export_tariffs + dividend_tax + kamu geliri − spending − kamu yatırımı`
+/// (`books::check_state`); `spending ≤ allowance`, harcanınca `opening −
+/// spending ≥ reserve`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct StateReport {
     pub opening: u64,
@@ -70,6 +76,9 @@ pub struct StateReport {
     /// boş).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub premiums: Vec<PremiumReport>,
+    /// Kamu tesisleri (kural yoksa yok).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public: Option<PublicReport>,
 }
 
 /// Dünyada tutulan: mal başına (tür numarasıyla) güncel ithalat gümrüğü ve
@@ -85,6 +94,8 @@ pub(crate) struct Policy {
     /// kuralı yoksa boş.
     need: Vec<u64>,
     short: Vec<bool>,
+    /// Kamu tesisi sayaçları (kural yoksa boş kalır).
+    pub(crate) public: public::Book,
 }
 
 /// Ayın eğitim harcaması, toplum adımından önce: yılı dönmüş hesap ve bölge
@@ -107,6 +118,7 @@ pub(crate) struct Government {
     budget: Option<BudgetRules>,
     education: Option<EducationRules>,
     support: Option<ExportSupport>,
+    public: Option<PublicPlants>,
     /// Mal başına: bir dış pazar alıyor mu (ihraç edilebilir mi)?
     exported: Vec<bool>,
     /// Eşitlik kurasının tohumu (`firms.tie_seed`, yoksa 0).
@@ -151,6 +163,7 @@ impl Government {
             budget: state.and_then(|s| s.budget),
             education: state.and_then(|s| s.education),
             support: state.and_then(|s| s.export_support),
+            public: state.and_then(|s| s.public_plants),
             exported: crate::foreign::bought_abroad(rules),
             seed: rules.firms.as_ref().and_then(|f| f.tie_seed).unwrap_or(0),
         })
@@ -174,7 +187,30 @@ impl Government {
             owed: [0; N],
             need: Vec::new(),
             short: Vec::new(),
+            public: public::Book::default(),
         }
+    }
+
+    /// Kamu tesisi kuralı.
+    pub(crate) const fn public(&self) -> Option<PublicPlants> {
+        self.public
+    }
+
+    /// Eşitlik kurasının tohumu.
+    pub(crate) const fn seed(&self) -> u64 {
+        self.seed
+    }
+
+    /// Bu ay kamu seviyeleri satılık olan tesisler (kural yoksa boş).
+    pub(crate) fn selling(
+        &self,
+        policy: &Policy,
+        owners: &crate::firm::Owners,
+        month: u32,
+    ) -> Vec<(usize, usize)> {
+        self.public.map_or_else(Vec::new, |rules| {
+            public::selling(rules, &policy.public, owners, (self.seed, month))
+        })
     }
 
     /// Ay başı: mal başına (tür numarasıyla) ihracat primi; `left`, eğitimden
@@ -341,6 +377,11 @@ impl Schools {
 }
 
 impl Policy {
+    /// Ay sonu kamu tesisi sayaçları.
+    pub(crate) fn with_public(self, public: public::Book) -> Self {
+        Self { public, ..self }
+    }
+
     /// Ay sonu: gelecek ayın prim bütçesi için mal başına (tür numarasıyla) bu
     /// ayın prim isteği ve kıtlığı. Prim kuralı yoksa çağrılmaz.
     pub(crate) fn with_premium(self, need: Vec<u64>, short: Vec<bool>) -> Self {
@@ -361,13 +402,17 @@ pub(crate) fn premium_reports(
 }
 
 /// Oyundan dışarı giden kâr payları: bağımsız sahiplerin payı (tesislerin
-/// ödediği − firmaların aldığı) ve firmaların sahibine verdiği.
+/// ödediği − firmaların aldığı − kamu payı) ve firmaların sahibine verdiği.
 pub(crate) fn outgoing(
     plants: &[Vec<CompanyReport>; N],
     firms: &[FirmReport],
 ) -> Result<(u64, u64), CompanyError> {
     let paid = (plants.iter().flatten()).try_fold(0, |sum, c| add(sum, c.payout))?;
-    let taken = (firms.iter()).try_fold(0, |sum, f| add(sum, f.payouts))?;
+    let public = (plants.iter().flatten()).try_fold(0, |sum, c| add(sum, c.public_payout))?;
+    let taken = add(
+        (firms.iter()).try_fold(0, |sum, f| add(sum, f.payouts))?,
+        public,
+    )?;
     let owners = (firms.iter()).try_fold(0, |sum, f| add(sum, f.to_owner))?;
     let independents = (paid.checked_sub(taken)).ok_or(CompanyError::Inconsistent(
         "firmaların payı ödenenden büyük",

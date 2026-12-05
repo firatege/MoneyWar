@@ -456,10 +456,11 @@ fn render_owners(section: &Section) -> String {
             html
         });
         format!(
-            r#"<tr><th scope="row">{} {name}</th><td>{}</td><td>{}</td>{cells}</tr>"#,
+            r#"<tr><th scope="row">{} {name}</th><td>{}</td><td>{}</td><td>{}</td>{cells}</tr>"#,
             region.name(),
             held.total(),
             held.independent_levels(),
+            held.public_levels(),
         )
     };
     let rows = (section.regions.iter()).fold(String::new(), |html, region| {
@@ -484,7 +485,7 @@ fn render_owners(section: &Section) -> String {
     format!(
         r#"<div class="scroll" tabindex="0" role="region" aria-label="Seviye sahipleri: {title}"><table>
 <caption>Seviye sahipleri, son ay. Oyun boyunca firmaların işleri (yedi bölge):{done}</caption>
-<thead><tr><th scope="col">Bölge ve tesis</th><th scope="col">Seviye</th><th scope="col">Bağımsız</th>{head}</tr></thead>
+<thead><tr><th scope="col">Bölge ve tesis</th><th scope="col">Seviye</th><th scope="col">Bağımsız</th><th scope="col">Devlet</th>{head}</tr></thead>
 <tbody>{rows}</tbody></table></div>"#,
         title = escape(section.title),
     )

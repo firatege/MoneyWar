@@ -22,6 +22,25 @@ pub struct StateRules {
     pub education: Option<EducationRules>,
     #[serde(default)]
     pub export_support: Option<ExportSupport>,
+    #[serde(default)]
+    pub public_plants: Option<PublicPlants>,
+}
+
+/// Kamu tesisleri (§3.3, aşama 5): devlet, büyümek isteyen ama kimsenin
+/// kurdurmadığı, yerel talebi karşılanmayan tesiste bir büyüme adımının parasını
+/// hazineden öder; yeni seviyeler kamunundur. Aynı anda en çok `max` kamu
+/// tesisi; yeni yatırım en çok `every_months` ayda bir; aday `scarce_months` ay
+/// üst üste beklemiş olmalı. `sell_after_profit_months` ay üst üste kâr eden
+/// kamu tesisinin seviyeleri firmalara satılık olur; en çok
+/// `sell_every_months` ayda bir adım satılır.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublicPlants {
+    pub max: u32,
+    pub every_months: u32,
+    pub scarce_months: u32,
+    pub sell_after_profit_months: u32,
+    pub sell_every_months: u32,
 }
 
 /// İhracat primi (§3.2, aşama 4): yurt içinde artan ama primsiz ihracatı
@@ -135,6 +154,7 @@ pub(crate) fn validate(rules: &CompanyRules) -> Result<(), CompanyError> {
         return bad("kâr payı vergisi en çok %100 olmalı");
     }
     validate_spending(state)?;
+    validate_public(state)?;
     if state.export_support.is_some() && rules.foreign.is_none() {
         return bad("ihracat primi dış ticaret ister");
     }
@@ -168,6 +188,26 @@ fn validate_spending(state: &StateRules) -> Result<(), CompanyError> {
         }
         _ => Ok(()),
     }
+}
+
+fn validate_public(state: &StateRules) -> Result<(), CompanyError> {
+    let Some(p) = state.public_plants else {
+        return Ok(());
+    };
+    // Firmasız oyunda devlet beklemez ve satamaz; yalnız kurar.
+    if state.budget.is_none() {
+        return bad("kamu tesisi bütçe kuralı ister");
+    }
+    let months = [
+        p.every_months,
+        p.scarce_months,
+        p.sell_after_profit_months,
+        p.sell_every_months,
+    ];
+    if p.max > 100 || months.iter().any(|m| !(1..=600).contains(m)) {
+        return bad("kamu tesisi: en çok 100 tesis, süreler 1–600 ay");
+    }
+    Ok(())
 }
 
 /// Devletin ekleyebileceği en büyük kalite: toplumun yatırımı en çok iki kat

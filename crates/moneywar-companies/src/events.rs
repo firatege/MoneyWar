@@ -106,6 +106,9 @@ kinds! {
     TariffChange => "state.tariff",
     StateSpend => "state.spend",
     ExportPremium => "state.premium",
+    StateBuild => "state.build",
+    StateSell => "state.sell",
+    PlantIncome => "state.plant_income",
     FirmDividend => "firm.dividend",
     FirmToOwner => "firm.to_owner",
 }
@@ -636,12 +639,51 @@ fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
             ..Event::new(month, EventKind::ExportPremium, Actor::State)
         });
     }
+    out.extend(public(month, report)?);
     if s.closing != s.opening {
         out.push(Event {
             amount: some(i128::from(s.closing) - i128::from(s.opening))?,
             before: some(s.opening)?,
             after: some(s.closing)?,
             ..Event::new(month, EventKind::Treasury, Actor::State)
+        });
+    }
+    Ok(out)
+}
+
+/// Kamu tesisleri: yatırım (`amount` bedel, `units` iş yeri, `extra` bölgenin
+/// işsizi, `before` karşılanmayan talep), özelleştirme (`amount` bedel, `units`
+/// seviye, alan firma `extra`) ve kamu kâr payı (`amount`).
+fn public(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
+    let Some(p) = &report.state.public else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    if let Some(b) = p.build {
+        out.push(Event {
+            region: Some(b.region),
+            facility: Some(b.kind),
+            amount: some(b.cost)?,
+            units: some(b.places)?,
+            extra: some(b.unemployed)?,
+            before: some(b.unmet)?,
+            ..Event::new(month, EventKind::StateBuild, Actor::State)
+        });
+    }
+    for d in report.purchases.iter().filter(|d| d.from_state) {
+        out.push(Event {
+            region: Some(d.region),
+            facility: Some(d.kind),
+            amount: some(d.price)?,
+            units: some(d.levels)?,
+            extra: some(d.firm)?,
+            ..Event::new(month, EventKind::StateSell, Actor::State)
+        });
+    }
+    if p.income > 0 {
+        out.push(Event {
+            amount: some(p.income)?,
+            ..Event::new(month, EventKind::PlantIncome, Actor::State)
         });
     }
     Ok(out)

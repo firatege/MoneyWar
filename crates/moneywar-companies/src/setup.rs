@@ -363,6 +363,7 @@ fn absent(t: &FacilityType, price: u64, inputs: &[Option<(Input, u64)>], fill: u
         wanted: None,
         grant: None,
         founding: None,
+        public_grant: None,
     };
     Opened {
         plant: Plant {
@@ -791,6 +792,7 @@ fn found(
         wanted: None,
         grant: None,
         founding: None,
+        public_grant: None,
     };
     Ok((company, cost))
 }

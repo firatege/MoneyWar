@@ -65,8 +65,19 @@ pub struct CompanyReport {
     /// kendi kasası; yeni seviyeler bağımsızdır).
     pub opened_places: u64,
     pub opened_for: Option<usize>,
+    /// Devletin hazineden gelen ve yapıma giden parası, kullanılmayıp hazineye
+    /// dönen kısmı ve bu ay biten yapımın kamunun olması (`state::public`).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub public_grant: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub public_returned: u64,
+    #[serde(skip_serializing_if = "crate::company::is_false")]
+    pub opened_public: bool,
     /// Sahiplere (dış hesap).
     pub payout: u64,
+    /// `payout`'un kamu seviyelerine düşen, hazineye giden payı.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub public_payout: u64,
     pub closing_cash: u64,
 
     pub profit: i64,
@@ -216,6 +227,11 @@ pub struct ForeignReport {
 }
 
 impl ForeignReport {
+    /// Aynı kayıt, ay sonu hazinesiyle.
+    pub(crate) fn with_treasury(self, treasury: u64) -> Self {
+        Self { treasury, ..self }
+    }
+
     /// Yöne göre gönderilen birim ve değer (ithalatta sınırdaki değer: pazar
     /// fiyatı + dış taşıma; ihracatta dış alıcının ödediği: üreticinin fiyatı −
     /// ihracat primi).

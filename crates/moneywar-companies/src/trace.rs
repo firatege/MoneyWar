@@ -218,8 +218,13 @@ impl Trace {
                 c.staff_part.into(),
             ],
         );
-        let project = c.project.map_or([-1, -1, -1], |p| {
-            [p.places.into(), p.months_left.into(), firm_of(p.firm)]
+        let project = c.project.map_or(vec![-1, -1, -1], |p| {
+            let mut v = vec![p.places.into(), p.months_left.into(), firm_of(p.firm)];
+            // Kamu yapımı yalnız varken yazılır: eski izler aynı kalır.
+            if p.public {
+                v.push(-2);
+            }
+            v
         });
         self.put("project", &project);
         let s = &c.streaks;
@@ -240,23 +245,27 @@ impl Trace {
         let grant = c.grant.map_or([-1, -1, -1], |g| {
             [g.places.into(), g.money.into(), wide(g.firm)]
         });
-        self.put(
-            "later",
-            &[
-                // Eski kurtarma ayı; kurtarma kalktı, kayıt biçimi aynı kalır.
-                -1,
-                c.wanted.map_or(-1, i128::from),
-                grant[0],
-                grant[1],
-                grant[2],
-            ],
-        );
+        let mut later = vec![
+            // Eski kurtarma ayı; kurtarma kalktı, kayıt biçimi aynı kalır.
+            -1,
+            c.wanted.map_or(-1, i128::from),
+            grant[0],
+            grant[1],
+            grant[2],
+        ];
+        if let Some(g) = c.public_grant {
+            later.extend([-2, g.places.into(), g.money.into()]);
+        }
+        self.put("later", &later);
     }
 
     fn ledger(&mut self, held: &Holdings) {
         let mut values = vec![held.total().into(), held.independent_levels().into()];
         for (firm, levels) in held.holders() {
             values.extend([wide(firm), levels.into()]);
+        }
+        if held.public_levels() > 0 {
+            values.extend([-2, held.public_levels().into()]);
         }
         self.put("ledger", &values);
     }
@@ -386,6 +395,13 @@ impl Trace {
                 r.closed_places.into(),
             ],
         );
+        // Kamu satırı yalnız devletin parası ya da payı varken yazılır.
+        let public = [r.public_grant, r.public_returned, r.public_payout];
+        if r.opened_public || public.iter().any(|v| *v > 0) {
+            let mut values: Vec<i128> = public.iter().map(|v| i128::from(*v)).collect();
+            values.push(i128::from(r.opened_public));
+            self.put("public", &values);
+        }
     }
 
     fn materials_report(&mut self, m: &MaterialsReport) {
@@ -487,6 +503,9 @@ impl Trace {
                     p.payback.into(),
                 ],
             );
+            if p.from_state {
+                self.put("public_sale", &[wide(p.region), wide(p.plant)]);
+            }
         }
         for b in &report.builds {
             self.put(

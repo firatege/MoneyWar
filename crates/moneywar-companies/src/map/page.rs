@@ -338,9 +338,11 @@ fn render_plants(data: &MapData, r: &RegionSummary) -> String {
 fn render_owners(data: &MapData, r: &RegionSummary) -> String {
     let most = r.owners.first().map_or(1, |o| o.levels.max(1));
     r.owners.iter().take(5).fold(String::new(), |mut html, o| {
-        let who = o.firm.map_or("Bağımsız", |f| {
-            data.firms.get(f).map_or("?", String::as_str)
-        });
+        let who = match (o.firm, o.public) {
+            (Some(f), _) => data.firms.get(f).map_or("?", String::as_str),
+            (None, true) => "Devlet",
+            (None, false) => "Bağımsız",
+        };
         let width = (o.levels * 100 / most).max(4);
         let _ = write!(
             html,

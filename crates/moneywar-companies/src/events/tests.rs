@@ -261,6 +261,7 @@ fn deals_become_events() {
         price: 20_000,
         gain: 900,
         payback: 23,
+        from_state: false,
     }];
     now.builds = vec![Build {
         firm: 4,

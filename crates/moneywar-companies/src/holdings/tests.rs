@@ -145,18 +145,21 @@ fn every_value_keeps_its_parts_equal_to_the_total() {
         total: 5,
         independent: 1,
         firms: [(0, 3)].into_iter().collect(),
+        public: 0,
     };
     assert!(!broken.is_valid(), "1 + 3 ≠ 5");
     let empty_part = Holdings {
         total: 3,
         independent: 3,
         firms: [(0, 0)].into_iter().collect(),
+        public: 0,
     };
     assert!(!empty_part.is_valid(), "sıfır seviyeli firma kaydı");
     let nothing = Holdings {
         total: 0,
         independent: 1,
         firms: BTreeMap::new(),
+        public: 0,
     };
     assert!(!nothing.is_valid(), "seviyesiz tesiste bağımsız seviye");
 }
@@ -333,4 +336,72 @@ fn the_blended_input_is_the_level_weighted_efficiency_rounded_up() {
             .blended_bps(10_000, &efficiency)
             .is_err()
     );
+}
+
+/// Kamu seviyeleri: toplam = bağımsız + kamu + Σ firma; kâr payında kamu tabanı
+/// hazineye, kalan bağımsızlara (bağımsız yoksa tesiste kalır); verimde
+/// bağımsız gibi; satışta firmaya geçer.
+#[test]
+fn public_levels_share_the_payout_and_can_be_sold() {
+    let held = Holdings::independent(10)
+        .and_then(|h| h.transfer(0, 3))
+        .and_then(|h| h.grown_public(2))
+        .unwrap();
+    assert_eq!(
+        (held.total(), held.public_levels(), held.base_levels()),
+        (12, 2, 9)
+    );
+    assert!(held.is_valid() && !held.is_independent());
+    let split = held.split(1_000).unwrap();
+    // 1.000 × 2 / 12 = 166,6 → 166; firma 3/12 → 250; kalan 584 bağımsızlara.
+    assert_eq!(
+        (split.public, split.firms.clone(), split.independent),
+        (166, vec![(0, 250)], 584)
+    );
+    let only = Holdings::independent(4)
+        .and_then(|h| h.transfer(1, 4))
+        .and_then(|h| h.grown_public(1))
+        .unwrap();
+    let left = only.split(1_001).unwrap();
+    assert_eq!((left.public, left.firms[0].1, left.unpaid), (200, 800, 1));
+    // ⌈1.000 × (9 × 10.000 + 3 × 5.000) / (12 × 10.000)⌉ = 875: kamu verimsizdir.
+    assert_eq!(held.blended_bps(1_000, &[5_000, 5_000]).unwrap(), 875);
+    let sold = held.sold_public(1, 2).unwrap();
+    assert_eq!(
+        (sold.public_levels(), sold.levels_of(1), sold.total()),
+        (0, 2, 12)
+    );
+    assert!(held.sold_public(1, 3).is_err() && held.sold_public(1, 0).is_err());
+    assert_eq!(held.nationalized(7).map(|h| h.public_levels()), Some(9));
+    assert!(held.nationalized(8).is_none());
+}
+
+/// Kaldırmada önce bağımsızlar gider; sonra devlet de "en çok seviyesi olan
+/// sahip" kuralına bir sahip olarak girer.
+#[test]
+fn the_state_joins_the_removal_order_after_independents() {
+    let held = Holdings::independent(1)
+        .and_then(|h| h.grown(Some(0), 3))
+        .and_then(|h| h.grown_public(3))
+        .unwrap();
+    // 1 bağımsız + firma 3 + kamu 3: 3 kaldırma → bağımsız 1, sonra eşit iki sahip birer.
+    let (after, removed) = held.shrunk(3).unwrap();
+    assert_eq!(removed, 3);
+    assert_eq!(
+        (
+            after.independent_levels(),
+            after.levels_of(0),
+            after.public_levels()
+        ),
+        (0, 2, 2)
+    );
+    // Eşit iki sahip, kalan 1 kaldırma: hiçbiri.
+    let (same, none) = after.shrunk(1).unwrap();
+    assert_eq!((none, same), (0, after.clone()));
+    let public_most = Holdings::closed()
+        .grown_public(4)
+        .and_then(|h| h.grown(Some(2), 1))
+        .unwrap();
+    let (fewer, one) = public_most.shrunk(1).unwrap();
+    assert_eq!((one, fewer.public_levels(), fewer.levels_of(2)), (1, 3, 1));
 }

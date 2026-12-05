@@ -58,6 +58,7 @@ pub(crate) fn expansion(
         places,
         months_left: rules.build_months,
         firm: None,
+        public: false,
     };
     Ok(Some((project, cost)))
 }
@@ -173,6 +174,7 @@ pub(crate) mod tests {
             wanted: None,
             grant: None,
             founding: None,
+            public_grant: None,
         }
     }
 
@@ -195,6 +197,7 @@ pub(crate) mod tests {
                 places: 1,
                 months_left: 1,
                 firm: None,
+                public: false,
             }),
             ..ready()
         };
@@ -293,6 +296,7 @@ pub(crate) mod tests {
                 places: 11,
                 months_left: 2,
                 firm: None,
+                public: false,
             }),
             ..stopped(440, 0)
         };

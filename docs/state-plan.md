@@ -981,3 +981,113 @@ Kötüleşen oyun sayısı farkının (ısınmada 28/18, sepette 4/1) prim yüz�
 yüzünden mi olduğu bu ölçümle de ayrılmıyor: oyun başına farklar iki yöne dağılıyor
 (ısınma −1.136…+1.317), düşüşlerin hiçbiri primli mala bağlanmıyor. Ham çıktı:
 `target/backup/s17/pair1.txt`, `pair1-detail.txt`.
+
+### 6.9 Aşama 5: kamu tesisleri (açık)
+
+#### Ne yazıldı
+
+- **Sahiplik:** yeni tesis türü yok. `Holdings`'e kamu sayacı eklendi (`public`; sıfırken
+  yazılmaz): `toplam = bağımsız + kamu + Σ firma`. Kâr payında kamu payı firmalar gibi
+  tabandan alınır (`⌊pay × kamu / L⌋`) ve hazineye gider; kalan bağımsızlara (bağımsız
+  yoksa tesiste kalır). Kaldırmada önce bağımsızlar, sonra devlet "en çok seviyesi olan
+  sahip" kuralına bir sahip olarak girer. Kamu seviyeleri verimde bağımsız gibidir. Devlet
+  zararı kapatmaz; kapanış ve boşta kalma kuralları aynı.
+- **Yatırım** (`src/state/public.rs`, `public/pick.rs`): devlet bir tesisin bir büyüme
+  adımının (`level_step(L) × seviye boyu`) parasını öder (`PublicGrant`); gelecek ay
+  yapım başlar (`Project.public`), biten seviyeler kamunundur; kullanılmayan para hazineye
+  döner. Bedel firmalarınkiyle aynı (iş yeri × ayın iş yeri değeri, ustalara).
+- **Satış:** `sell_after_profit_months` ay üst üste kâr eden kamu tesisi satılık olur
+  (en çok `sell_every_months` ayda bir, tek tesis: en uzun kâr eden, eşitlikte kura).
+  Firmalar onu bugünkü satın alma yoluyla görür (`purchase`, `from_state`): bağımsız
+  seviye yerine kamu seviyesi, aynı fiyat formülü, para hazineye.
+- **Veri:** `state.public_plants { max, every_months, scarce_months,
+  sell_after_profit_months, sell_every_months }`; `country.json`: 3, 60, 12, 24, 12.
+  Bütçe kuralı ister (kasada kalacak para için).
+- **Defter:** `check_state` kamu kâr payını (tesis kayıtlarından), özelleştirme bedelini
+  (satın almalardan, yalnız satılık tesisten), dönen parayı ve yatırımı yeniden kurar;
+  hazine = başı + gümrük + vergi + kamu kâr payı + özelleştirme + dönen − harcama −
+  yatırım; yatırımdan sonra hazine ≥ kasada kalacak para; dışarı giden bağımsız payı kamu
+  payı düşülerek. Kamu payı ayrıca `Holdings` kullanılmadan yeniden hesaplanır; seviye
+  defteri denetimi (`firm::expected`) devleti kaldırma sırasına koyar; tesis kasası
+  denetimi kamu parasını sayar.
+- **Kayıt:** `CompanyReport.public_grant / public_returned / opened_public /
+  public_payout`, `Purchase.from_state`, `MonthReport.state.public` (gelir, bedel, dönen,
+  yatırım, bekleme sayısı, satılık tesis, kamu tesisleri). Olaylar: `state.build`,
+  `state.sell`, `state.plant_income`. İz yalnız kamu varken yeni satır yazar; harita ve
+  rapor "Devlet" sahibini gösterir.
+- **Veri yokken:** gıda izi 100/100, ülke izi (anahtar eklenmeden önce) 20/20 aynı;
+  `tests/public.rs`: anahtar yokken ve `max: 0` iken oyun, devletin kamu kaydı dışında
+  aynı.
+
+#### Sahip adına verilen kararlar
+
+1. **Aday mal (brief'e göre, §3.3 (b)'nin yerine):** ülkede `scarce_months` ay üst üste
+   karşılanmayan yerel talebi (bölgelerin `shortfalls` toplamı) ya da dışarıdan alımı
+   olan mal. Önce §3.3 (b) yazıldı (tesis `wanted`, yerel açık, 12 ay): 50 oyunda
+   **hiç** yatırım olmadı (`target/backup/s17/pub1.txt`): açığı olan tesis ya kendi
+   kasasıyla büyüyor ya firma kurduruyor, `wanted` 12 ay boşta kalmıyor.
+2. **Yer:** o malın açık, çalışan, girdisi kısılmamış (girdiye ulaşan), yapımı ve ödenmiş
+   yapım parası olmayan tesisi. **Kapalı tesis kurulmaz** (§3.3 (a) yazılmadı): ülkede
+   kapalı yuvaların hepsi kaynaksız, kaynaklı tek kapalı yuva (patlayıcı) açıksız
+   (`gaps0.txt`); yol ölçülemeyecek bir kod olurdu.
+3. **Bekleme kuralı:** aynı adımlık kurdurmayı bir firma eşikten geçiriyorsa
+   (`growth::passes`: `stake::build_gain` ve iki geri ödeme sınırı; kasaya ve tesisin
+   büyümek isteyip istemediğine bakmadan) devlet orada bekler; sayısı her ay kaydedilir
+   (`waits`).
+4. **Sıra:** en çok işsizi (kişi) olan bölge, sonra malın ülkedeki açığı (karşılanmayan +
+   ithal), sonra kura (tohum, ay, bölge, sıra).
+5. **Para:** §2.3'ün sermaye kuralı (belge, brief'in "bütçe içinde" ifadesinden önce
+   geldi): yatırım yıllık bütçeden değil havuzdan; ayın gelirinden ve cari harcamadan
+   (eğitim, prim) **sonra** kalan hazine ≥ bedel + kasada kalacak para. Böylece sıra
+   eğitim → (prim) → kamu tesisi olur; biriktirme gerekmez. Aynı anda tek kamu yapımı;
+   ilk 12 ay yatırım yok (§2.3 "ilk yıl").
+6. **Firmasız oyun:** kural geçerli; devlet beklemez, satamaz (ülke izinin firmasız kolu).
+
+#### Ölçüm (50 oyun × 500 ay, ülke; kapalı → açık, prim kapalı)
+
+- Yatırım: oyun başına 8,2 (39 oyunda 9; en az 3), ilki 13., sonra ~60 ayda bir. Yerler:
+  Ege kereste-ham 249, Marmara kereste-ham 155, Karadeniz meyve 5, Karadeniz kereste-ham
+  3. Her biri 2–4 iş yeri. Kereste-hamın ülke açığı ~12.400 birim/ay (çoğu ithal); bekleme
+  oyun başına ~5.770 yuva-ay (firma eşiği geçen yerlerin çoğu, tesisler büyümek
+  istemediği için boş kalıyor).
+- Para: oyun başına harcanan 1,07 M, kamu kâr payı 2,26 M (≈2,1 kat); satış 0. Kâr serisi
+  24'e 122 kez ulaştı, tesis ortalama 451 ay satılık; hiçbir firma almadı: tek seviyenin
+  fiyatı ~183 bin, kazancı ~460/ay (geri ödeme ~400 ay > 96). Kamu seviyesi kapanmadı;
+  oyun sonunda ortalama 9,9 kamu seviyesi (en çok 18), seviyelerin %0,25'i.
+- Hazine (ort.): 100. ay 113,41 → 113,20 M; 250. ay 234,14 → 233,90 M; 500. ay 406,93 →
+  406,75 M. Eğitim harcaması ortalama +%0,2; 12 oyunda azaldı (yatırım ayında hazine
+  daha düşük, tavan bağlıyor).
+- İşsizlik (son 60 ay, bps / kişi): bütün bölgelerde fark ≤ 1,8 bps ve ≤ 1 kişi; işgücü
+  27.870, çalışan 25.172 iki kolda aynı.
+- Kapanan tesis 0 → 0. **Kaldırılan iş yeri oyun başına 99,4 → 113,7 (+%14):** kamu
+  seviyesi kaldırma sırasında bağımsızlardan sonra geldiği için talebin taşımadığı yeni
+  kamu seviyesinin yerine bağımsız seviye kalkıyor.
+- Karşılanmayan (24+, oyun başı) 17.191 → 17.227 (+%0,2; §4'teki "karşılanmayan talep
+  düşer" beklentisi **tutmadı**). İç fiyatlar son 60 ayda mal başına ±%0,03 içinde.
+- Sahiplik (son ay): en büyük firma payı en çok / ort. 1.935 / 1.822 → 1.934 / 1.822;
+  bağımsız payı 1.235 → 1.214; seviye tutan firma 5 → 5. Firmaların kurdurma + kuruluşu
+  10.351 → 10.361 (+%0,1).
+
+| | gıda min | ısınma min | sepet min |
+|---|---|---|---|
+| iyileşen / kötüleşen / aynı oyun | 10 / 13 / 27 | 15 / 11 / 24 | 0 / 0 / 50 |
+| fark ort / ortanca | −5,6 / 0 | +14,4 / 0 | 0 / 0 |
+| en büyük düşüş / artış | −239 (dev-02-aging) / +121 | −76 / +483 (growing) | 0 / 0 |
+| 50 oyunun en kötüsü kapalı / açık | 13.040 / 12.916 | 12.180 / 12.104 | 9.345 / 9.345 |
+
+Yollar her oyunda 14. ayda (ilk yatırımın parasının tesise geçtiği ay) ayrılıyor. <%95
+sepet bölge-ay 12 → 12.
+
+**Karar kuralı (planlayanın, ölçümden önce):**
+
+| koşul | sonuç |
+|---|---|
+| bütün mevcut güvence testleri geçiyor | tuttu (476 test; gıda izi 100/100) |
+| eşli fark ortalaması üç ölçüde ≥ −10 bps | tuttu (−5,6 / +14,4 / 0) |
+| toplam kapanış artmıyor | tuttu (kapanan tesis 0 → 0; kaldırılan iş yeri ayrıca +%14) |
+| firmaların kendi kurdurması en çok %10 düşüyor | tuttu (+%0,1) |
+
+**Sonuç: açık.** `country.json`'a eklendi, ülke izi yeniden kaydedildi (20/20). Etki çok
+küçük: devlet ithal edilen ham kerestede tek tesise ~60 ayda bir adım ekliyor; işsizliğe
+ölçülebilir etkisi yok, bağımsız seviyelerin bir kısmının yerini alıyor ve satışı hiç
+olmuyor. Ham çıktı: `target/backup/s17/pub5.txt` (ilk deneme `pub1.txt`).

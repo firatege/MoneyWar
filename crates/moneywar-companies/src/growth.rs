@@ -90,6 +90,31 @@ fn offer(
     }))
 }
 
+/// Herhangi bir firmanın bu tesiste `places` iş yerlik kurdurması eşiği geçer
+/// mi (kasaya bakmadan, tesis büyümek istemese de)? Devlet bu yerde bekler
+/// (`state::public`).
+pub(crate) fn passes(
+    (firms, region, at): (usize, usize, usize),
+    (plant, held): (&Plant, &Holdings),
+    site: &Site,
+    places: u64,
+    rules: Rules,
+) -> Result<bool, CompanyError> {
+    let free = Plant {
+        company: crate::Company {
+            wanted: Some(places),
+            ..plant.company.clone()
+        },
+        ..plant.clone()
+    };
+    for firm in 0..firms {
+        if offer((firm, region, at, plant.kind), (&free, held), site, rules)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Bütün firmaların bu ayki geçerli kurdurma teklifleri (kasası bedele yetenler),
 /// bölgelerin bütün tesislerinde.
 pub(crate) fn offers(
@@ -170,7 +195,7 @@ pub(crate) fn check(
             Some(entry) => entry.1 += levels,
             None => firms_after.push((deal.firm, levels)),
         }
-        let independent = held.independent_levels();
+        let independent = held.base_levels();
         let extra = unmet_profit(c, total, step, site.shortfall(deal.plant));
         let gain = rebuilt_gain(
             plant,

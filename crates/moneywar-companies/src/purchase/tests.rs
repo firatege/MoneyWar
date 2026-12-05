@@ -77,7 +77,7 @@ fn offer_for(firm: usize, plant: &Plant, held: &Holdings) -> Option<Purchase> {
     let place = (&site(&local), &book());
     offer(
         (firm, 2, 0, Kind::FOOD),
-        (plant, held),
+        (plant, held, false),
         place,
         (&rules, &deals, &buying),
         500,
@@ -134,8 +134,8 @@ fn a_stopped_plant_offers_no_levels() {
         },
         ..plant(120_000)
     };
-    assert!(is_for_sale(&plant(120_000), &free()));
-    assert!(!is_for_sale(&stopped, &free()));
+    assert!(is_for_sale(&plant(120_000), &free(), false));
+    assert!(!is_for_sale(&stopped, &free(), false));
     let working = Plant {
         company: Company {
             staff: 0,
@@ -144,7 +144,7 @@ fn a_stopped_plant_offers_no_levels() {
         },
         ..plant(120_000)
     };
-    assert!(is_for_sale(&working, &free()));
+    assert!(is_for_sale(&working, &free(), false));
 }
 
 /// Kazanç 4 → 71 ay, kötü durumda 3 → 94 ay: geçer. Kazanç 3 → kötü durum 2 →
@@ -183,7 +183,7 @@ fn all_offers(
     let books = books();
     let place = (&sites(locals), &books);
     offers(
-        (&firms, owners),
+        (&firms, owners, &[]),
         place,
         (&rules, &deals, &buying),
         (500, month),
@@ -204,6 +204,7 @@ fn only_free_independent_levels_are_offered_after_the_first_year() {
         places: 2,
         months_left: 3,
         firm: None,
+        public: false,
     });
     busy[1].facilities[0].company.grant = Some(Grant {
         places: 2,
@@ -262,7 +263,7 @@ fn checked_in(
     let books = books();
     let place = (&sites(locals), &books);
     let all = ((&rules, &deals, &buying), 500);
-    check((&owners, after), place, (&firms, bought), all, month).is_ok()
+    check((&owners, after, &[]), place, (&firms, bought), all, month).is_ok()
 }
 
 /// Kontrol fiyatı, seviyeyi, kazancı ve defteri karar kodundan bağımsız kurar.
@@ -385,4 +386,44 @@ fn the_raw_saving_uses_the_raw_input_cost() {
             .map(|d| d.gain)
     };
     assert_eq!((gain(0), gain(1)), (Some(6_050), Some(6_000)));
+}
+
+/// Özelleştirme: satılık işaretli tesiste firma bağımsız yerine kamu seviyesi
+/// alır (aynı fiyat formülü); işaretsiz tesiste kamu seviyesi satılmaz; kontrol
+/// satılık listesini ve defterdeki kamu düşüşünü yeniden kurar.
+#[test]
+fn public_levels_are_sold_only_where_the_state_sells() {
+    let (locals, mut owners) = market();
+    let mixed = free().nationalized(5).unwrap();
+    owners[3][0] = mixed.clone();
+    let (rules, deals) = (firm_rules(), deal_rules());
+    let buying = rules.purchase.unwrap();
+    let firms = vec![Firm { fund: 1_000 }, Firm { fund: 1_000 }];
+    let books = books();
+    let place = (&sites(&locals), &books);
+    let selling = [(3, 0)];
+    let all = |selling: &Selling| {
+        let firms = (&firms[..], &owners, selling);
+        offers(firms, place, (&rules, &deals, &buying), (500, 12)).unwrap()
+    };
+    let sold: Vec<Purchase> = all(&selling).into_iter().filter(|d| d.from_state).collect();
+    assert_eq!(sold.len(), 2, "iki firma da teklif verir");
+    assert!(
+        sold.iter()
+            .all(|d| (d.region, d.plant, d.levels) == (3, 0, 2))
+    );
+    assert!(all(&[]).iter().all(|d| !d.from_state));
+    let deal = sold[1].clone();
+    let after = apply(&owners, std::slice::from_ref(&deal)).unwrap();
+    let now = &after[3][0];
+    assert_eq!((now.public_levels(), now.levels_of(1)), (3, 2));
+    assert_eq!(now.independent_levels(), mixed.independent_levels());
+    let rules_of = ((&rules, &deals, &buying), 500);
+    let bought = std::slice::from_ref(&deal);
+    let check_with = |selling: &Selling| {
+        let ledgers = (&owners, &after, selling);
+        check(ledgers, place, (&firms, bought), rules_of, 12).is_ok()
+    };
+    assert!(check_with(&selling));
+    assert!(!check_with(&[]), "satılık olmayan tesisten kamu satışı");
 }

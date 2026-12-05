@@ -28,7 +28,7 @@ const MAX_INVESTMENT_BPS: u32 = 2 * BPS;
 /// Okula giden ilk yaş: toplumun öğrenci sayımıyla aynı (`needs.rs`).
 const FIRST_SCHOOL_AGE: usize = 7;
 
-const MONTHS_PER_YEAR: u32 = 12;
+pub(crate) const MONTHS_PER_YEAR: u32 = 12;
 
 /// Hazinenin yıllık hesabı (dünyada tutulur).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

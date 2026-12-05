@@ -19,7 +19,7 @@ use crate::{
     kinds::Types,
     math::add,
     month::{self, Closing, Midmonth, Office, Opening},
-    purchase::{self, Book, Books},
+    purchase::{self, Book, Books, Selling},
     report::{RegionReport, Ties},
     rules::REGION_KEYS,
     setup::{
@@ -109,6 +109,13 @@ type Settled = ([Local; Region::COUNT], Vec<Firm>, Vec<FirmReport>, Owners);
 /// Firmaların işlerinden sonra: bölgeler, firmalar, kayıtları, sahipler ve işler
 /// (büyüme kurdurmaları ve kapalı tesis kuruluşları ayrı).
 type Dealt = (Settled, Vec<Purchase>, (Vec<Build>, Vec<Build>), Ties);
+
+/// Ayın sonu, kamu tesisi hesabı için: bölgeler, defterler, kayıtlar; satılık
+/// tesisler ve satın almalar.
+type Ended<'a> = (
+    (&'a [Local; Region::COUNT], &'a Owners, &'a Reports),
+    (Vec<(usize, usize)>, &'a [Purchase]),
+);
 
 /// Ay sonundaki bölgeler, kayıtları, aralarındaki ve dış gönderiler.
 type Closed = (
@@ -338,21 +345,24 @@ impl Simulation {
         });
         let seens = found::seens(&areas, &self.types, (&self.freights, &landed))?;
         let prospects = found::prospects(&areas, &seens, &self.types)?;
+        let selling = self.government.selling(&world.policy, &world.owners, month);
         let ((locals, firms, firm_reports, owners), purchases, (builds, taken), ties) =
-            self.deal(&settled, (&sites, &prospects), month)?;
+            self.deal(&settled, (&sites, &prospects, &selling), month)?;
         let (locals, refounds) =
             self.refound(locals, (&prospects, &seens), (&taken, &settled.1), month)?;
-        let locals = firm::refresh(locals, &owners, self.firms.as_ref())?;
-        firm::check_owned(&locals, &owners, self.firms.as_ref(), &self.types)?;
+        let locals = self.refresh(locals, &owners)?;
+        let now = (
+            (&locals, &owners, &reports),
+            (selling, purchases.as_slice()),
+        );
+        let public = self.public_month(world, (&society, abroad.as_ref()), now, &sites)?;
         let books = (&report, &reports, firm_reports.as_slice());
         let spent = (&schools, &closings.each_ref().map(homes));
         let exports = (abroad.as_ref(), (&backed, needs.as_slice(), short));
-        let (state, policy) = self.govern(world, books, exports, (&seen, spent, month))?;
+        let (state, policy) = self.govern(world, books, exports, (&seen, spent, month), public)?;
+        let locals = state::public::give(locals, state.public.as_ref().and_then(|p| p.build))?;
         let facilities = firm::join_reports(reports, materials, &kinds)?;
-        let foreign = abroad.map(|a| ForeignReport {
-            treasury: state.closing,
-            ..a
-        });
+        let foreign = abroad.map(|a| a.with_treasury(state.closing));
         let report = MonthReport {
             society: report,
             facilities,
@@ -377,6 +387,84 @@ impl Simulation {
         Ok((next, report))
     }
 
+    /// Tesislerin dış girdi bedelleri ay sonu defterlerine uyar; defter ve
+    /// kapasite denetlenir (`firm::check_owned`).
+    fn refresh(
+        &self,
+        locals: [Local; Region::COUNT],
+        owners: &Owners,
+    ) -> Result<[Local; Region::COUNT], CompanyError> {
+        let locals = firm::refresh(locals, owners, self.firms.as_ref())?;
+        firm::check_owned(&locals, owners, self.firms.as_ref(), &self.types)?;
+        Ok(locals)
+    }
+
+    /// Ayın kamu tesisi hesabına girenler: kural varsa yatırım taraması
+    /// (`state::public::scan`), satış listesi, satın almalar ve ay sonu durumu.
+    fn public_month<'a>(
+        &'a self,
+        world: &'a World,
+        (society, abroad): (&State, Option<&ForeignReport>),
+        ((locals, owners, reports), (selling, purchases)): Ended<'a>,
+        sites: &[Site; Region::COUNT],
+    ) -> Result<state::public::PublicMonth<'a>, CompanyError> {
+        let month = society.month();
+        let rules = self.government.public();
+        let scan = match rules {
+            Some(rules) => {
+                let signals = self.signals(society, abroad, world.firms().len());
+                let at = (&world.policy.public, (locals, owners));
+                let draw = (self.government.seed(), month);
+                Some(state::public::scan(
+                    (rules, at.0),
+                    at.1,
+                    sites,
+                    &signals,
+                    draw,
+                )?)
+            }
+            None => None,
+        };
+        Ok(state::public::PublicMonth {
+            rules,
+            book: &world.policy.public,
+            scan,
+            selling,
+            purchases,
+            owners,
+            locals,
+            reports,
+            month,
+        })
+    }
+
+    /// Kamu yatırımı taramasının dış sayıları: mal başına ithalat, bölgelerin
+    /// işsizi, firmalar ve kurdurma kuralları.
+    fn signals(
+        &self,
+        society: &State,
+        abroad: Option<&ForeignReport>,
+        firms: usize,
+    ) -> state::public::Signals<'_> {
+        let mut imported = vec![0; self.types.len()];
+        let routes = abroad.map_or(&[][..], |a| a.routes.as_slice());
+        for r in routes.iter().filter(|r| r.direction == Direction::Import) {
+            if let Some(slot) = imported.get_mut(r.good.index()) {
+                *slot = r.units.saturating_add(*slot);
+            }
+        }
+        let food = &self.rules[0].common;
+        let building =
+            (self.firms.as_ref()).and_then(|f| f.deals.as_ref().map(|d| (f, d, food.build_months)));
+        state::public::Signals {
+            imported,
+            unemployed: Region::ALL.map(|r| society.labor(r).unemployed_total()),
+            firms,
+            building,
+            step_bps: food.capacity_step_bps,
+        }
+    }
+
     /// Firmaların ayı: kâr payları ve dönen yapım paraları. `paying`, kâr
     /// paylarının bölündüğü defterler (`firm::paying_ledgers`), `owners` bu ayın
     /// boyuna uymuş defterlerdir; `reports`, bütün tesislerin kayıtlarıdır.
@@ -398,7 +486,16 @@ impl Simulation {
         };
         let rules = self.firms.as_ref();
         firm::check(funds, paying, (&pays, &unpaid), &firm_reports, rules, month)?;
+        let before = reports.clone();
         let (locals, reports) = firm::retain(locals, reports, &unpaid)?;
+        let reports = state::public::with_payouts(reports, (paying, &before))?;
+        if !state::public::are_payouts_right(paying, (&before, &reports)) {
+            return Err(CompanyError::BooksBroken {
+                region: "devlet",
+                month,
+                book: "kamu kâr payı",
+            });
+        }
         Ok(((locals, firms, firm_reports, owners.clone()), reports))
     }
 
@@ -431,7 +528,7 @@ impl Simulation {
     fn deal(
         &self,
         (locals, firms, reports, owners): &Settled,
-        (sites, prospects): (&[Site; Region::COUNT], &found::Prospects),
+        (sites, prospects, selling): (&[Site; Region::COUNT], &found::Prospects, &Selling),
         month: u32,
     ) -> Result<Dealt, CompanyError> {
         let food = &self.rules[0].common;
@@ -456,7 +553,12 @@ impl Simulation {
         let purchases = match &firm_rules.purchase {
             Some(buying) => {
                 let rules = (firm_rules, deals, buying);
-                purchase::offers((firms, owners), (sites, &books), rules, (step, month))?
+                purchase::offers(
+                    (firms, owners, selling),
+                    (sites, &books),
+                    rules,
+                    (step, month),
+                )?
             }
             None => Vec::new(),
         };
@@ -487,7 +589,7 @@ impl Simulation {
         if let Some(buying) = &firm_rules.purchase {
             let rules = ((firm_rules, deals, buying), step);
             purchase::check(
-                (owners, &after),
+                (owners, &after, selling),
                 (sites, &books),
                 (firms, &bought),
                 rules,
@@ -704,19 +806,29 @@ impl Simulation {
         (society, plants, firms): (&StepReport, &Reports, &[FirmReport]),
         (abroad, (backed, needs, short)): (Option<&ForeignReport>, Exports<'_>),
         (seen, (schools, paid), month): (&[Seen], (&Schools, &[Home; Region::COUNT]), u32),
+        public: state::public::PublicMonth<'_>,
     ) -> Result<(StateReport, Policy), CompanyError> {
         let out = state::outgoing(plants, firms)?;
         let dividend_tax = state::tax(out, self.government.tax_bps())?;
         let (import_tariffs, export_tariffs) =
             abroad.map_or((0, 0), |a| (a.import_tariffs, a.export_tariffs));
-        let income = add(add(import_tariffs, export_tariffs)?, dividend_tax)?;
+        let flows = state::public::flows(plants, public.purchases)?;
+        let tariffs = add(import_tariffs, export_tariffs)?;
+        let income = add(add(add(tariffs, dividend_tax)?, flows.0)?, flows.1)?;
         let routes = abroad.map_or(&[][..], |a| a.routes.as_slice());
         let premiums = state::premium_reports((&backed.0, &backed.1), routes)?;
         let paid_premiums = (premiums.iter()).try_fold(0, |sum, p| add(sum, p.paid))?;
         let spending = add(schools.spending()?, paid_premiums)?;
-        let closing = (add(world.treasury, income)?.checked_sub(spending))
+        let pool = (add(add(world.treasury, income)?, flows.2)?.checked_sub(spending))
             .ok_or(CompanyError::Inconsistent("hazine eksiye düşer"))?;
+        let (allowance, reserve) = schools.limits();
+        let purchases = public.purchases;
+        let (public, book) = state::public::settle(public, (pool, reserve), flows);
+        let built = public.as_ref().and_then(|p| p.build).map_or(0, |b| b.cost);
+        let closing =
+            (pool.checked_sub(built)).ok_or(CompanyError::Inconsistent("kamu yatırımı"))?;
         let (policy, reviews) = self.government.next(&world.policy, seen, month)?;
+        let policy = policy.with_public(book);
         let policy = if backed.0.is_empty() {
             policy
         } else {
@@ -728,7 +840,6 @@ impl Simulation {
             }
             policy.with_premium(need, short)
         };
-        let (allowance, reserve) = schools.limits();
         let given = (paid.iter().map(|h| h.1.checked_mul(h.2)))
             .collect::<Option<Vec<u64>>>()
             .and_then(|v| <[u64; Region::COUNT]>::try_from(v).ok())
@@ -749,9 +860,11 @@ impl Simulation {
             schools: settled,
             reviews,
             premiums,
+            public,
         };
         let tax_bps = self.government.tax_bps();
-        books::check_state(&report, (plants, firms), (tax_bps, paid), (routes, month))?;
+        let deals = (routes, purchases, month);
+        books::check_state(&report, (plants, firms), (tax_bps, paid), deals)?;
         Ok((report, schools.close(policy, income, &settled)?))
     }
 

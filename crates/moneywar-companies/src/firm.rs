@@ -221,7 +221,7 @@ pub(crate) fn check_owned(
             return Some(u128::from(plant.base_input_bps));
         }
         let full = u128::from(BPS);
-        let mut weight = u128::from(holdings.independent_levels()) * full;
+        let mut weight = u128::from(holdings.base_levels()) * full;
         for (firm, k) in holdings.holders() {
             weight += u128::from(k) * u128::from(*efficiency.get(firm)?);
         }
@@ -310,7 +310,12 @@ pub(crate) fn resized(
             .map(|((holdings, c), plant)| {
                 let opened = levels_in(c.opened_places, &plant.company)?;
                 let closed = levels_in(c.closed_places, &plant.company)?;
-                let (next, removed) = holdings.grown(c.opened_for, opened)?.shrunk(closed)?;
+                let grown = if c.opened_public {
+                    holdings.grown_public(opened)?
+                } else {
+                    holdings.grown(c.opened_for, opened)?
+                };
+                let (next, removed) = grown.shrunk(closed)?;
                 if removed != closed || u64::from(next.total()) != plant.company.levels()? {
                     return Err(CompanyError::Inconsistent("kaldırma sırası tutmadı"));
                 }
@@ -382,18 +387,32 @@ pub(crate) fn check_ledgers(
     }
 }
 
+/// Defterde devletin yerini tutan sahip numarası (yalnız `expected` içinde;
+/// hiçbir firma bu numarayı alamaz).
+const PUBLIC: usize = usize::MAX;
+
 /// Bir defterin ay sonu hâli, `Holdings`'in büyüme ve kaldırma kodu kullanılmadan.
+/// Devlet (kamu seviyeleri), kaldırma sırasına bir sahip olarak girer.
 fn expected(was: &Holdings, c: &CompanyReport, plant: &Plant) -> Option<Holdings> {
     let lp = plant.company.level_places;
     let whole = |places: u64| {
         (places.checked_rem(lp) == Some(0)).then(|| u32::try_from(places / lp).ok())?
     };
     let (opened, closed) = (whole(c.opened_places)?, whole(c.closed_places)?);
-    let added = |owner: Option<usize>| if owner == c.opened_for { opened } else { 0 };
+    let payer = if c.opened_public {
+        Some(PUBLIC)
+    } else {
+        c.opened_for
+    };
+    let added = |owner: Option<usize>| if owner == payer { opened } else { 0 };
     let firms: Vec<(usize, u32)> = {
+        let public = [(PUBLIC, was.public_levels() + added(Some(PUBLIC)))];
         let held = was.holders().map(|(f, k)| (f, k + added(Some(f))));
         let new = c.opened_for.filter(|f| !was.holds(*f)).map(|f| (f, opened));
-        held.chain(new).filter(|(_, k)| *k > 0).collect()
+        held.chain(new)
+            .chain(public)
+            .filter(|(_, k)| *k > 0)
+            .collect()
     };
     let independent = was.independent_levels() + added(None);
     let from_independent = independent.min(closed);
@@ -412,8 +431,9 @@ fn expected(was: &Holdings, c: &CompanyReport, plant: &Plant) -> Option<Holdings
     };
     (firms.iter())
         .filter(|(_, k)| (*k).min(floor) > 0)
-        .try_fold(start, |held, (firm, k)| {
-            held.transfer(*firm, (*k).min(floor)).ok()
+        .try_fold(start, |held, (firm, k)| match *firm {
+            PUBLIC => held.nationalized((*k).min(floor)),
+            firm => held.transfer(firm, (*k).min(floor)).ok(),
         })
 }
 
@@ -642,12 +662,18 @@ fn seen(r: &FirmReport) -> [u128; 9] {
     ]
 }
 
-/// Bir tesisin dağıtılamayan kalanı, `settle`'dan bağımsız: firmaların tabanları
-/// toplamının kâr payından farkı, bağımsız seviye yoksa ve tesis kapanmıyorsa.
+/// Bir tesisin dağıtılamayan kalanı, `settle`'dan bağımsız: firmaların ve
+/// devletin tabanları toplamının kâr payından farkı, bağımsız seviye yoksa ve
+/// tesis kapanmıyorsa.
 fn unpaid_of(holdings: &Holdings, pay: &PlantPay) -> u128 {
     let total = u128::from(holdings.total());
-    let firms: u128 = (holdings.holders())
-        .map(|(_, k)| u128::from(pay.payout) * u128::from(k) / total)
+    let firms: u128 = (holdings.holders().map(|(_, k)| k))
+        .chain([holdings.public_levels()])
+        .map(|k| {
+            (u128::from(pay.payout) * u128::from(k))
+                .checked_div(total)
+                .unwrap_or(0)
+        })
         .sum();
     if holdings.independent_levels() == 0 && !pay.closes {
         u128::from(pay.payout) - firms

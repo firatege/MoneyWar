@@ -115,6 +115,9 @@ impl From<FacilitySummary> for FacilityRow {
 pub struct OwnerSummary {
     pub firm: Option<usize>,
     pub levels: u64,
+    /// Sahip devlettir (kamu seviyeleri; `firm` yoktur).
+    #[serde(skip_serializing_if = "crate::company::is_false")]
+    pub public: bool,
 }
 
 /// Bir malın bir aylık gönderisi; `partner` yalnız dış ticarette.
@@ -283,10 +286,11 @@ fn food(world: &World, report: &MonthReport, region: Region) -> (u64, u64) {
 
 /// Bölgedeki bütün tesislerin seviyeleri, sahibe göre toplanmış.
 fn owners(world: &World, region: Region) -> Result<Vec<OwnerSummary>, CompanyError> {
-    let mut levels = BTreeMap::<Option<usize>, u64>::new();
+    let mut levels = BTreeMap::<(Option<usize>, bool), u64>::new();
     for held in world.ledgers(region) {
-        let each = (held.holders().map(|(firm, n)| (Some(firm), n)))
-            .chain([(None, held.independent_levels())]);
+        let each = (held.holders().map(|(firm, n)| ((Some(firm), false), n)))
+            .chain([((None, false), held.independent_levels())])
+            .chain([((None, true), held.public_levels())]);
         for (owner, n) in each {
             let entry = levels.entry(owner).or_default();
             *entry = add(*entry, u64::from(n))?;
@@ -294,7 +298,11 @@ fn owners(world: &World, region: Region) -> Result<Vec<OwnerSummary>, CompanyErr
     }
     let mut owners: Vec<OwnerSummary> = (levels.into_iter())
         .filter(|(_, n)| *n > 0)
-        .map(|(firm, levels)| OwnerSummary { firm, levels })
+        .map(|((firm, public), levels)| OwnerSummary {
+            firm,
+            levels,
+            public,
+        })
         .collect();
     owners.sort_by_key(|o| (Reverse(o.levels), o.firm.map_or(usize::MAX, |f| f)));
     Ok(owners)

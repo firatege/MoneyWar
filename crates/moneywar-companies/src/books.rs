@@ -500,7 +500,7 @@ fn is_market_right(roles: &Roles, closing: &Closing, types: &Types) -> bool {
 }
 
 fn is_cash_balanced(old: &Company, new: &Company, r: &CompanyReport) -> bool {
-    let income = sum(&[old.cash, r.sales, r.grant, r.founding]);
+    let income = sum(&[old.cash, r.sales, r.grant, r.founding, r.public_grant]);
     let paid = [r.wages, r.inputs, r.purchases, r.construction, r.payout];
     // Geçen ay verilen pay ya kullanılır ya geri döner. Kuranların parası ya
     // bütünüyle girer ya hiç girmez; firmanınki girmezse ona döner.
@@ -510,7 +510,12 @@ fn is_cash_balanced(old: &Company, new: &Company, r: &CompanyReport) -> bool {
     let firm_used = if founder.is_some() { r.founding } else { 0 };
     let offered = old.grant.map_or(0, |g| u128::from(g.money)) + u128::from(firm_founding);
     let founded = r.founding == 0 || (r.founding == founding && r.founding_firm == founder);
+    // Devletin parası da ya yapıma gider ya bütünüyle hazineye döner.
+    let public = old.public_grant.map_or(0, |g| u128::from(g.money));
     offered == sum(&[r.grant, r.returned, firm_used])
+        && public == sum(&[r.public_grant, r.public_returned])
+        && (r.public_grant == 0 || r.grant == 0)
+        && new.public_grant.is_none()
         && founded
         && (r.founding > 0 || r.founding_firm.is_none())
         && new.grant.is_none()
@@ -588,7 +593,9 @@ fn is_worth_balanced(old: &Company, new: &Company, r: &CompanyReport, materials:
         i128::from(r.sales) - i128::from(r.wages) - i128::from(r.inputs) - i128::from(r.purchases)
             + goods;
     let expected =
-        profit + i128::from(r.grant) + i128::from(r.founding) - i128::from(r.payout) - closed;
+        profit + i128::from(r.grant) + i128::from(r.founding) + i128::from(r.public_grant)
+            - i128::from(r.payout)
+            - closed;
     i128::from(r.profit) == profit && change((old.cash, new.cash, 1)) + goods + built == expected
 }
 
