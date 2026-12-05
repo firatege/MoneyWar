@@ -841,3 +841,87 @@ Fark **büyüdü** (−%4,5 → −%5,5); kalite kolundan geliyor, devlet payı 
 
 **Hata bulunmadı:** yalnız ödeme deneyinde ekonomi kapalıyla neredeyse aynı (fark devlet
 payının maaşa eklenmesi); yamada `check_state` her ay tuttu.
+
+### 6.8 Aşama 4: ihracat primi (kapalı)
+
+**Ne yazıldı** (`src/state/premium.rs`, `src/state/rules.rs`, `src/trade/abroad.rs`,
+`src/world.rs`, `src/books/state.rs`, `src/books/abroad.rs`, `src/events.rs`):
+- *Kural* `state.export_support = { "max_bps": 500 }`: dış ticaret ve bütçe kuralı ister,
+  oran en çok %100. Anahtar yoksa ya da `max_bps` 0'sa oyun satır satır aynıdır (test:
+  `an_export_premium_without_a_rate_changes_nothing`).
+- *Hangi mal:* bir dış pazarın aldığı; geçen ay ülkenin hiçbir yerinde karşılanmayan
+  talebi olmayan (tesis girdisi ve haneler); ithalat gümrüğü başlangıcının altında olmayan
+  (kıtlık indirimi sürerken prim yok: aynı malda hem ithalat indirimi hem ihracat primi
+  olmaz).
+- *Hangi bölge:* bugünkü ihracat kuralıyla aynı artan stoktan (sipariş + %30 yedek + yurt
+  içi gönderilerden sonra kalan), ama o pazara primsiz satışı kârsız olan bölge; prim
+  fiyattan düşülünce kârlı olmalı. Primsiz kârlı bölgeler önce ve primsiz istekleriyle
+  aynen gider; primli istek pazarın kalan derinliğini aşmaz.
+- *Para:* birim başına prim = üreticinin fiyatı × `max_bps` (en çok %5). Dış alıcı fiyat
+  − prim öder, üretici kendi fiyatını alır (satış kaydı değişmez), primi hazine öder.
+  Bütçe: ayın tavanından önce eğitim harcanır, kalan mallara geçen ayın prim isteğiyle
+  orantılı (aşağı yuvarlanmış) bölünür; malın primli istekleri bütçeye sığacak kadar
+  orantılı kesilir. Kullanılmayan hazinede kalır. İlk yıl tavan 0 → prim yok.
+- *Hesap:* `check_state` harcama = eğitim + prim; her malın primi primli gönderilerin
+  toplamı, bütçesinin içinde; kaydı olmayan primli gönderi hata. `check_foreign` primli
+  ihracatta primin fiyatın `max_bps`'i olduğunu ve satışın yalnız primle kârlı olduğunu
+  denetler. `ForeignReport::value` ihracatı dış alıcının ödediğiyle sayar.
+- *Rapor ve olay:* `StateReport.premiums` (mal, geçen ayın isteği, bütçe, birim, ödenen;
+  boşsa yazılmaz); `ForeignRoute.premium` (0'sa yazılmaz); olay `state.premium` (mal,
+  sebep `export`, ödenen, birim, bütçe, istek). Kayıt crate'i türü makrodan taşır.
+- *Testler:* `trade::abroad` (kârsız satışı açar, bütçeyle kesilir, kârlıya prim yok,
+  derinlik), `state::tests` (kural, bütçe bölüşümü ve uygunluk, defter),
+  `tests/state.rs` (oran 0 aynı; 240 ay ülke: prim ≤ %5, kıt ve indirimli mala prim yok,
+  harcama ≤ tavan, ihraç eden bölgede kıtlık yok, olay toplamı = ödenen),
+  `tests/foreign.rs` (`exports_leave_no_shortage_at_home` primli ağaçla da).
+
+**Sahip adına verilen kararlar:**
+1. **Prim fiyattan indirim, üreticiye ek değil:** üretici aynı fiyatı alır, dış alıcı
+   ucuza alır (Vic3'teki ihracat teşviki). Satış kayıtları ve fiyat oluşumu değişmez.
+2. **Oran sabit %5** (`max_bps` 500, §4'teki sınır); bölgeye ya da mala göre
+   ayarlanmaz.
+3. **"Yerli talep karşılanmış" = geçen ay ülkede hiç karşılanmayan talep yok** (en sıkı
+   okuma; bölge değil ülke).
+4. **Eğitim önce, prim kalanla;** paylar geçen ayın isteğine göre. İlk primli ay isteği
+   ölçer, para ertesi ay gelir.
+5. **Primli ve primsiz bölgeler ayrık:** primsiz kârlı bölge prim almaz; primli istek
+   primsizlerden kalan derinliği kullanır.
+
+**Ölçüm: ülke, 50 oyun × 500 ay** (eğitim açık; prim kapalı → açık; bilgi için eğitimsiz
+yalnız prim):
+
+| | prim kapalı | prim açık | yalnız prim (eğitim yok) |
+|---|---|---|---|
+| prim ödenen / prime ayrılan, TL/yıl/oyun | 0 / 0 | 446 / 2.353 | 495 / 85.059 |
+| eğitim harcaması / tavan, TL/yıl | 84.286 / 86.702 | 84.253 / 86.663 | 0 / 87.597 |
+| primli mal: birim/yıl, prim TL/yıl | — | tahıl 2.207, 335 (50 oyunda); alet 51, 42 (50); kumaş 954, 69 (30) | tahıl 2.333, 356; alet 61, 49; kumaş 1.216, 89 |
+| ihracat birim/yıl: tahıl / alet / kumaş | 3.266 / 68 / 1.795 | 5.497 / 130 / 2.739 | 5.588 / 135 / 2.982 |
+| ihracat (dış alıcıdan) / ithalat (sınır), TL/yıl | 57.047 / 83.520 | 66.244 / 83.574 | 67.291 / 83.480 |
+| net dışarı akış, TL/yıl | 26.473 | **17.330** | 16.189 |
+| hazine 500. ay ort / en düşük | 4.069.266 / 3.626.911 | 4.048.528 / 3.602.747 | 7.641.560 / 6.732.636 |
+| kapanan / yeniden kurulan | 0 / 0 | 0 / 0 | 0 / 0 |
+| gıda min / ısınma min (bps) | 13.040 / 12.180 | 13.012 / 12.155 | 13.250 / 11.985 |
+| sepet satış/talep min; <%95 bölge-ay | 9.345; 4 | **9.256**; 3 | 9.165; 4 |
+| iç fiyat tahıl / alet / kumaş (24+, kuruş) | 351,9 / 1.715,1 / 183,5 | 351,9 / 1.715,1 / 183,5 | 351,7 / 1.714,7 / 183,5 |
+| en büyük firma payı maks / ort | 25,9 / 20,7 | 25,3 / 20,4 | 25,6 / 20,7 |
+| işsizlik, bölgelerin ort (son 60 ay, bps) | 983,1 | 982,4 | 880,1 |
+
+- Prim para değil talep sınırlı: eğitimsiz 85.000 TL ayrılırken bile yılda 495 TL
+  ödeniyor. %5 indirim yalnız sınırda kârsız kalan birkaç bölgeyi açıyor (tahıl, alet,
+  kumaş). Meyve ve pamuk hiç prim almadı (ülkede kıt).
+- Prime giden her 1 TL dış akışı ~20 TL iyileştiriyor (net akış −9.143 TL/yıl, prim
+  446 TL/yıl): satılan birimin bedelinin %95'i içeri giriyor.
+- Eğitim kesilmedi (sıra kuralı); küçük farklar gelirin değişmesinden.
+- Sepet açığı yine Karadeniz, 80. ay (ev eşyası/giysi/mobilya, primli mallar değil); en
+  kötü ay 9.345 → 9.256, sayısı 4 → 3. Gıda ve ısınma minimumları 25–28 bps düştü.
+
+**Karar: kapalı.** Güvence testleri tutuyor, ama karar kuralı "sepet/gıda/ısınma
+minimumu kötüleşmesin" diyor ve üçünün de minimumu biraz düştü (sepet −89 bps). Fark
+primli mallarda değil ve büyük olasılıkla gidişatın değişmesinden, ama bu ölçümle
+ayırt edilemedi; ayar yapılmadı. Kod yerinde, `country.json`'da anahtar yok; ülke izi
+değişmedi.
+
+**Açık kalanlar:**
+- Sepet minimumundaki düşüşün prime bağlı olup olmadığı (oyun oyun eşleştirilmiş ölçüm).
+- Prim etkisi küçük (yılda ~450 TL); kıt malların (meyve, pamuk) çok olduğu bir ülkede
+  daha da küçük. Oranı büyütmek sahibin kararı.
