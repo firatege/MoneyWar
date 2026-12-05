@@ -508,7 +508,8 @@ aşama 1 `f2712fd`, aşama 2 `b803ee5`, ülke senaryosunda gümrüğü kapatan `
   mallarda. Sıra: ithalata yenilen yerli → +1 adım; yoksa kıtlık → −1 adım; yoksa
   başlangıca doğru 1 adım. Yön değiştiren adım son adımdan 12 ay geçmeden atılmaz; aynı
   yöne en çok 4 adım art arda. Olay `state.tariff`; rapor sayfasında "Otomatik gümrük"
-  tablosu. **Kodda var, `country.json`'da kapalı** (§6.4).
+  tablosu. Bu ilk sürüm `country.json`'da kapalıydı (§6.4); erken sinyal ve tutma
+  ile düzeltilip açıldı (§6.6).
 - Kayıt veritabanı: olay türü metin sütunu, şema değişmedi (`SCHEMA_VERSION` 1).
 
 ### 6.2 Sahip adına verilen kararlar
@@ -595,3 +596,97 @@ Diğer mallar (%0 başlangıç): demir %0–%20 (koruma 117, kıtlık 111, dön�
 - **Okul açığı her yerde 0:** §3.1 kuralıyla okul yeri satın alacak bir şey yok. Aşama 3
   okulla başlarsa ya senaryolarda okul yeri azaltılmalı ya da harcama ikinci kaldıraca
   (`education_investment_bps`, kalite) gitmeli; bu bir sahip kararıdır.
+
+### 6.6 Otomatik gümrük düzeltmesi: erken sinyal ve tutma (İş A)
+
+Sahibin onayladığı yön (Vic3'te koruma sektör ölmeden konur): sinyal yerli üretici
+küçülmeden gelir; koruma, üretici kapansa da bir süre tutulur. Onaylı sayılar değişmedi
+(6 ayda bir, adım ≤500 bps, sınır 0–5000 bps; yön değişiminden önce 12 ay, aynı yöne en
+çok 4 adım).
+
+**Ne yazıldı** (`src/state/tariff.rs`, `src/state/rules.rs`):
+- *Erken sinyal:* bir bölgenin "ithalata yenilen yerlisi", dönemin bir ayında yurt dışı
+  varışı ay başında açık üreticinin fiyatından ucuzsa ve bölgenin alıcılarının aldığının
+  en az `import_share_bps`'i yurt dışından geliyorsa yanar. Üreticinin durması ya da
+  seviye kaybetmesi artık beklenmez. "Yurt dışından gelen, başka bölgelerden gelenden
+  çok" koşulu aynı kaldı: yurt içi rakibe yenilen üretici (Doğu–Güneydoğu) korunmaz.
+- *Tutma:* yeni anahtar `hold_months`. Yenilme sinyalinin yandığı son inceleme ayı
+  tutulur (gümrük o ay yükselemese de: bekleme, sınır, art arda sınırı). Sinyal yokken,
+  gümrük başlangıcın üstündeyse ve son sinyalden beri `hold_months` geçmediyse gümrük
+  tutulur (yeni sonuç `Holding`, olay yok). Kıtlık kuralı tutmayı aşar (yön değişimi
+  beklemesiyle). Başlangıcın altındaki gümrük (kıtlık indirimi) her zamanki gibi geri
+  çıkar.
+- `country.json`'da açık: `state.tariff_policy` = §3.2 değerleri, `import_share_bps`
+  1000, `hold_months` 60. Kuru sayımın (`DRY_RUN`) değerleri de bunlar.
+
+**Sahip adına verilen kararlar:**
+1. **"Pay almaya başladı" eşiği %10** (`import_share_bps` 1000). Planın "yenilme"
+   eşiği %20'ydi; erken uyarı onun yarısı. Ayrım gücü bu eşikten değil "yurt dışından
+   gelen > yurt içinden gelen" koşulundan geliyor; eşik yalnız birkaç birimlik ithalatın
+   sinyal yakmasını engeller.
+2. **Tutma süresi 60 ay** (`hold_months`). Planda devletin süreli taahhütleri 60 aydır
+   (§3.3 kamu yatırımı aralığı, §3.5 anlaşma süresi); ölçülen kuyu düzeninde durmadan
+   kapanışa ~35–40 ay, ardından 6 ay bekleme + 6 ay yapımla yeniden kuruluş sığar.
+   Sayı testi geçirmek için ayarlanmadı: tek değer seçildi, ölçüldü.
+3. Tutma yalnız başlangıcın üstündeki gümrükte; sinyalin ayı, kural kapalıyken
+   kaydedilmez.
+
+**Ölçüm: ağaç + beş pazar, 50 oyun × 500 ay** (kapanış: toplam (petrol / demir /
+kereste-ham)):
+
+| başlangıç ithalat gümrüğü | sabit | eski otomatik (§6.3) | yeni otomatik |
+|---|---|---|---|
+| veri (petrol %10) | 50 (40 / 0 / 10) | 50 (40 / 0 / 10) | 49 (40 / 0 / 9) |
+| %0 | 341 (250 / 86 / 5) | 341 (250 / 86 / 5) | 265 (250 / 8 / 7) |
+| **%10** | **255 (250 / 0 / 5)** | 256 (250 / 0 / 6) | **211 (200 / 0 / 11)** |
+| %25 | 30 (20 / 0 / 10) | 30 (20 / 0 / 10) | 30 (20 / 0 / 10) |
+| %50 | 10 (0 / 0 / 10) | 10 (0 / 0 / 10) | 10 (0 / 0 / 10) |
+
+Yeni otomatik, %10 başlangıç, mal başına gümrük yolu (en düşük–en yüksek, son medyan,
+değişim/oyun, yön değişimi oyun başına en çok / ortalama):
+
+| mal | yol | son medyan | değişim/oyun | yön değişimi en çok / ort |
+|---|---|---|---|---|
+| petrol | %10–%30 | %10 | 8,0 | 1 / 1,00 |
+| kimya | %10–%30 | %10 | 7,9 | 3 / 1,12 |
+| gübre | %10–%30 | %10 | 6,5 | 3 / 1,12 |
+| plastik | %10–%30 | %10 | 4,3 | 1 / 1,00 |
+| çelik | %10–%30 | %10 | 12,2 | 10 / 5,16 |
+| alet | %10–%30 | %10 | 11,6 | 10 / 4,86 |
+
+Diğer başlangıçlarda petrol: veri %10–%35 (son medyan %20, 15,1 değişim, yön değişimi
+en çok 10 / ort 5,26); %0 %0–%20 (8,0; 1 / 1,00); %25 %25–%45 (8,4; 6 / 1,40); %50
+değişmedi. %0'da demir %0–%5 (eski %0–%20), çelik ve alet %0–%25 (yön değişimi en çok
+9 ve 10, ort ~7,8). Gıda ve ısınma en düşük stok her durumda ≥ %100 (%10: sabit gıda
+13.021 / ısınma 12.761, otomatik 13.163 / 12.626).
+
+**Ölçüm: ülke senaryosu, 50 oyun × 500 ay** (otomatik kapalı → açık):
+
+| | kapalı | açık |
+|---|---|---|
+| kapanan / yeniden kurulan | 0 / 0 | 0 / 0 |
+| gıda stoğu min / ısınma min (bps) | 13.157 / 11.899 | 13.157 / 11.899 |
+| sepet malları satış/talep min; <%95 bölge-ay | 9.210; 4 | 9.210; 4 |
+| en büyük firma payı maks / ort | 27,0 / 20,9 | 27,0 / 20,7 |
+| bağımsız payı min / medyan (bps) | 859 / 1.276 | 859 / 1.260 |
+| hazine 500. ay, TL/oyun | 7.676.188 | 7.672.389 |
+| gümrüğü oynayan mal | — | yalnız kereste-ham: 15 oyunda kıtlıktan %10→%5 ve geri (yön değişimi en çok 1) |
+
+Ülkede yenilen yerli sinyali (erken hâliyle de) hiç yanmadı: ithal mallarda ya yerli
+üretici yok ya da bölgenin alıcıları yurt içinden daha çok alıyor. Sonuç eski otomatik
+gümrükle aynı.
+
+**Karar:** güvence tutuyor (ağaçta %10 başlangıçta 211 ≤ 255; ülkede bütün güvence
+testleri geçiyor, sepet min değişmedi) → `country.json`'da açıldı. Ülke izi yeniden
+kaydedildi: 20 oyunun 6'sı (away, migration, together; firmalı ve firmasız) değişti,
+ilk fark 12. ay, kereste-hamın kıtlık indirimi (sabit gümrükle değişmeyen tek mal).
+
+**Açık kalanlar:**
+- Toplam kapanış düştü ama **kereste-ham kapanışı arttı** (%10'da 5 → 11, %0'da 5 →
+  7); kereste-hamın gümrüğü ağaçta hiç değişmiyor, etki dolaylı (zincirdeki koruma).
+  Mal bazında güvence ("her malda ≤ sabit") tutmuyor; yalnız toplam tutuyor.
+- Kuyular hâlâ çoğunlukla kapanıyor (%10'da petrol 250 → 200): koruma %30'a çıkıyor,
+  art arda 4 adım sınırı ve 6 aylık dönem daha yukarı izin vermiyor.
+- Çelik ve alette salınım sürüyor: yön değişimi en çok 10 (planın önerdiği sınırda),
+  ortalama ~5. Tutmanın bitişinde bir adım iner, varış yeniden ucuzlar, sinyal yine
+  yanar; 60 ay + 12 ay bekleme ≈ 72 aylık dönem.

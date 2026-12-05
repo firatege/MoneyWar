@@ -1,7 +1,10 @@
-//! Otomatik gümrük (`docs/state-plan.md` §3.2): her ay mal başına gözlem, her
+//! Otomatik gümrük (`docs/state-plan.md` §3.2, §6): her ay mal başına gözlem, her
 //! `review_months` ayda bir karar. Sıra: ithalata yenilen yerli → bir adım yukarı;
-//! kıtlık → bir adım aşağı; ikisi de yoksa başlangıç değerine bir adım. Kura yok:
-//! her mal kendi sayılarıyla karar verir, liste sırası sonucu değiştirmez.
+//! kıtlık → bir adım aşağı; son yenilme sinyalinden beri `hold_months` geçmediyse
+//! koruma tutulur; yoksa başlangıç değerine bir adım. Sinyal erkendir: yerli
+//! üretici küçülmeden, yurt dışı varışı onun fiyatının altına inip ithalat
+//! bölgenin alımından pay almaya başlayınca yanar. Kura yok: her mal kendi
+//! sayılarıyla karar verir, liste sırası sonucu değiştirmez.
 
 use moneywar_society::Region;
 use serde::Serialize;
@@ -28,7 +31,7 @@ pub(crate) struct Seen {
     pub bought: [u64; N],
     pub abroad: [u64; N],
     pub inland: [u64; N],
-    /// Yerli üreticisi duran ya da seviye kaybeden ve yurt dışı varışı onun
+    /// Ay başında açık yerli üreticisi olan ve yurt dışı varışı onun
     /// fiyatından ucuz olan bölgeler (bit: `Region::index`).
     pub undercut: u8,
 }
@@ -99,6 +102,8 @@ pub(crate) struct Watch {
     pub last: Option<Step>,
     /// Aynı yöne art arda atılan adım sayısı.
     pub run: u32,
+    /// "İthalata yenilen yerli" sinyalinin son yandığı inceleme ayı.
+    pub signal: Option<u32>,
 }
 
 impl Watch {
@@ -122,6 +127,9 @@ pub enum Outcome {
     Drifted,
     /// Sinyal yok ve oran başlangıçta.
     AtStart,
+    /// Sinyal yok ama son yenilme sinyalinden beri tutma süresi dolmadı:
+    /// koruma tutulur.
+    Holding,
     /// Adım sınıra dayandı.
     AtBound,
     /// Yön değişimi için bekleme süresi dolmadı.
@@ -139,7 +147,12 @@ impl Outcome {
             Self::Raised => Some("protect"),
             Self::Lowered => Some("scarce"),
             Self::Drifted => Some("drift"),
-            Self::AtStart | Self::AtBound | Self::Waiting | Self::RunLimit | Self::DryRun => None,
+            Self::AtStart
+            | Self::Holding
+            | Self::AtBound
+            | Self::Waiting
+            | Self::RunLimit
+            | Self::DryRun => None,
         }
     }
 }
@@ -187,6 +200,11 @@ pub(crate) fn review(
     } else {
         (current, Outcome::DryRun, watch.last, watch.run)
     };
+    let signal = if acts && beaten {
+        Some(month)
+    } else {
+        watch.signal
+    };
     let record = TariffReview {
         good: lane.good,
         is_beaten: beaten,
@@ -202,6 +220,7 @@ pub(crate) fn review(
         window: Seen::default(),
         last,
         run,
+        signal,
     };
     (after, next, record)
 }
@@ -228,6 +247,8 @@ fn decide(
         )
     } else if current == lane.start {
         return hold(Outcome::AtStart);
+    } else if current > lane.start && is_held(p, watch.signal, month) {
+        return hold(Outcome::Holding);
     } else if current > lane.start {
         (
             current.saturating_sub(p.step_bps).max(lane.start),
@@ -253,9 +274,14 @@ fn decide(
     }
 }
 
-/// Bölgenin yerli üreticisi ithalata mı yeniliyor (dönem boyunca)? Üretici
-/// dönemde durdu ya da seviye kaybetti ve yurt dışı varışı onun fiyatından ucuzdu
-/// (`undercut`); bölgedeki alıcıların aldığının en az `share_bps`'i yurt dışından;
+/// Son yenilme sinyalinden beri tutma süresi dolmadı mı?
+fn is_held(p: &TariffPolicy, signal: Option<u32>, month: u32) -> bool {
+    signal.is_some_and(|at| month.saturating_sub(at) < p.hold_months)
+}
+
+/// Bölgenin yerli üreticisi ithalata mı yeniliyor (dönem boyunca)? Dönemin bir
+/// ayında yurt dışı varışı açık üreticinin fiyatından ucuzdu (`undercut`);
+/// üreticinin küçülmesi beklenmez (erken sinyal); bölgedeki alıcıların aldığının en az `share_bps`'i yurt dışından;
 /// yurt dışından gelen, başka bölgelerden gelenden çok. Alıcılar daha çok yurt içi
 /// rakipten alıyorsa üreticiyi rakip yeniyordur; gümrük onu korumaz
 /// (`foreign-trade-plan.md` §12.4).
@@ -267,10 +293,9 @@ pub(crate) fn is_beaten(
     undercut && abroad > inland && at_least(abroad, bought, share_bps)
 }
 
-/// Bu ay üretici duruyor ya da seviye kaybediyor ve yurt dışı varışı onun
-/// fiyatından ucuz mu?
-pub(crate) fn is_undercut(struggling: bool, price: u64, landed: Option<u64>) -> bool {
-    struggling && landed.is_some_and(|l| l < price)
+/// Bu ay yurt dışı varışı açık yerli üreticinin fiyatından ucuz mu?
+pub(crate) fn is_undercut(price: u64, landed: Option<u64>) -> bool {
+    landed.is_some_and(|l| l < price)
 }
 
 /// Bir ayın gözlemi için gerekenler.
@@ -330,7 +355,6 @@ fn is_producer_undercut(m: &Month, good: Kind, region: usize) -> bool {
     let Some(c) = producer(m, good, region) else {
         return false;
     };
-    let struggling = c.closed_places > 0 || (c.jobs == 0 && c.staff == 0);
     let landed = m.landed.get(good.index()).and_then(|l| l[region]);
-    is_undercut(struggling, c.price, landed)
+    is_undercut(c.price, landed)
 }

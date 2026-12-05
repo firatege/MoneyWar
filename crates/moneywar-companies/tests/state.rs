@@ -28,7 +28,8 @@ fn oil(history: &History) -> Kind {
 fn policy() -> Value {
     json!({
         "review_months": 6, "step_bps": 500, "min_bps": 0, "max_bps": 5000,
-        "scarce_bps": 500, "import_share_bps": 2000, "wait_months": 12, "max_run": 4
+        "scarce_bps": 500, "import_share_bps": 1000, "wait_months": 12, "max_run": 4,
+        "hold_months": 60
     })
 }
 
@@ -280,4 +281,42 @@ fn a_well_beaten_by_imports_raises_the_tariff_step_by_step() {
     };
     let page = render_html(&[section]);
     assert!(page.contains("Otomatik gümrük") && page.contains("ithalata yeniliyor"));
+}
+
+/// Erken sinyal ve tutma (ağaç + beş pazar, ithalat gümrüğü %10): petrolün
+/// gümrüğü Ege'nin kuyusu durmadan yükselir (yurt dışı varışı kuyunun fiyatının
+/// altında, ithalat Ege'nin alımından pay alıyor); son yenilme sinyalinden 60
+/// ay geçmeden sinyalsiz bir inceleme gümrüğü düşürmez.
+#[test]
+fn protection_comes_early_and_is_held() {
+    let history = play(&scenario("baseline"), &tree(1_000), 240);
+    let good = oil(&history);
+    let reviews: Vec<_> = (history.reports().iter())
+        .flat_map(|r| r.state.reviews.iter().map(move |v| (r.society.month, v)))
+        .filter(|(_, v)| v.good == good)
+        .collect();
+    let first = reviews
+        .iter()
+        .find(|(_, v)| v.outcome == Outcome::Raised && v.beaten_regions.contains(&1))
+        .map(|(m, _)| *m)
+        .expect("petrol korunmadı");
+    let ege = |m: u32| &history.reports()[m as usize - 1].facilities[1][6].company;
+    assert!(
+        (1..=first).all(|m| ege(m).staff > 0),
+        "koruma kuyu durduktan sonra geldi (ay {first})"
+    );
+    let mut signal = None;
+    for (month, v) in &reviews {
+        if v.is_beaten {
+            signal = Some(*month);
+        }
+        if v.outcome == Outcome::Drifted && v.after < v.before {
+            let last = signal.expect("sinyalsiz koruma");
+            assert!(month - last >= 60, "ay {month}: son sinyal {last}");
+        }
+        if v.outcome == Outcome::Holding {
+            assert!(signal.is_some_and(|s| month - s < 60) && v.after == v.before);
+        }
+    }
+    assert!(reviews.iter().any(|(_, v)| v.outcome == Outcome::Holding));
 }

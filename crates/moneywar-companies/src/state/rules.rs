@@ -36,13 +36,16 @@ pub struct TariffPolicy {
     pub max_bps: u32,
     /// Kıtlık: son dönemde karşılanmayan talep ÷ talep en az bu kadar.
     pub scarce_bps: u32,
-    /// İthalata yenilen yerli: son dönemde alıcıların aldığının en az bu kadarı
-    /// yurt dışından.
+    /// Erken sinyal: yurt dışı varışı açık yerli üreticinin fiyatının altında ve
+    /// son dönemde bölgenin alıcılarının aldığının en az bu kadarı yurt dışından.
     pub import_share_bps: u32,
     /// Yön değiştiren adımdan önce, son adımdan beri geçmesi gereken ay.
     pub wait_months: u32,
     /// Aynı yöne art arda en çok bu kadar adım.
     pub max_run: u32,
+    /// Son "ithalata yenilen yerli" sinyalinden sonra korumanın tutulduğu ay:
+    /// bu süre içinde gümrük yalnız kıtlıkla iner.
+    pub hold_months: u32,
     /// Mal başına daha dar sınırlar (mal kimliğiyle).
     #[serde(default)]
     pub goods: BTreeMap<String, Bounds>,
@@ -55,16 +58,18 @@ pub struct Bounds {
     pub max_bps: u32,
 }
 
-/// Anahtar yokken sinyallerin yalnız sayıldığı (kuru) değerler: planın önerisi.
+/// Anahtar yokken sinyallerin yalnız sayıldığı (kuru) değerler: planın önerisi
+/// ve sahip adına seçilen erken sinyal eşiği ile tutma süresi (§6).
 pub(crate) const DRY_RUN: TariffPolicy = TariffPolicy {
     review_months: 6,
     step_bps: 500,
     min_bps: 0,
     max_bps: 5_000,
     scarce_bps: 500,
-    import_share_bps: 2_000,
+    import_share_bps: 1_000,
     wait_months: 12,
     max_run: 4,
+    hold_months: 60,
     goods: BTreeMap::new(),
 };
 
@@ -101,10 +106,12 @@ fn validate_policy(rules: &CompanyRules, p: &TariffPolicy) -> Result<(), Company
         || p.min_bps > p.max_bps
         || p.max_bps > 10 * BPS
         || p.scarce_bps.max(p.import_share_bps) > BPS
-        || p.wait_months > 600
+        || p.wait_months.max(p.hold_months) > 600
         || p.max_run == 0
     {
-        return bad("otomatik gümrük: süre 1–120, adım 1–10.000, sınırlar sıralı ve en çok %1.000");
+        return bad(
+            "otomatik gümrük: süre 1–120, bekleme en çok 600, adım 1–10.000, sınırlar sıralı ve en çok %1.000",
+        );
     }
     for (id, b) in &p.goods {
         if kind_of(rules, id).is_none() || b.min_bps > b.max_bps {

@@ -19,8 +19,8 @@ fn lane() -> Lane {
     }
 }
 
-/// Ege'nin alıcıları malın yarısını yurt dışından, %10'unu başka bölgelerden
-/// alıyor; Ege'nin üreticisi duruyor ve yurt dışı varışı ondan ucuz.
+/// Ege'nin alıcıları malın `abroad`'unu yurt dışından, `inland`'ini başka
+/// bölgelerden alıyor; yurt dışı varışı Ege'nin açık üreticisinden ucuz.
 fn ege(abroad: u64, inland: u64) -> Seen {
     let mut seen = Seen {
         demand: 1_000,
@@ -47,7 +47,20 @@ fn scarce() -> Seen {
 }
 
 fn watch(window: Seen, last: Option<Step>, run: u32) -> Watch {
-    Watch { window, last, run }
+    Watch {
+        window,
+        last,
+        run,
+        signal: None,
+    }
+}
+
+/// Son yenilme sinyali `signal` ayında yanmış dönem.
+fn signalled(window: Seen, last: Option<Step>, signal: u32) -> Watch {
+    Watch {
+        signal: Some(signal),
+        ..watch(window, last, 1)
+    }
 }
 
 fn decide(current: u32, w: &Watch, month: u32) -> (u32, Outcome) {
@@ -101,11 +114,11 @@ fn protection_comes_before_the_shortage() {
     );
 }
 
-/// Duran üretici var ama bölgenin alıcılarının aldığının %20'den azı yurt
-/// dışından: koruma yok.
+/// Varış üreticiden ucuz ama bölgenin alıcılarının aldığının %10'undan azı yurt
+/// dışından: ithalat henüz pay almıyor, koruma yok.
 #[test]
 fn a_small_import_share_is_not_a_beating() {
-    let small = ege(199, 0);
+    let small = ege(99, 0);
     let (after, _, record) = review(
         &policy(),
         (lane(), true),
@@ -114,7 +127,7 @@ fn a_small_import_share_is_not_a_beating() {
     );
     assert!(!record.is_beaten);
     assert_eq!((after, record.outcome), (1_500, Outcome::Drifted));
-    let enough = ege(200, 0);
+    let enough = ege(100, 0);
     assert!(
         review(
             &policy(),
@@ -149,9 +162,10 @@ fn a_producer_beaten_by_a_domestic_rival_is_not_protected() {
     );
 }
 
-/// Yurt dışı varışı üreticiden ucuz değilse ya da üretici sağlamsa yenilmiyor.
+/// Yurt dışı varışı üreticiden ucuz değilse ya da ucuz olan başka bölgeyse
+/// yenilmiyor.
 #[test]
-fn only_a_struggling_producer_undercut_by_imports_counts() {
+fn only_a_producer_undercut_by_imports_counts() {
     let not_undercut = Seen {
         undercut: 0,
         ..beaten()
@@ -272,10 +286,10 @@ fn the_beating_needs_every_condition() {
     assert!(!is_beaten(true, (400, 400, 1_000), 2_000));
     assert!(!is_beaten(true, (199, 0, 1_000), 2_000));
     assert!(!is_beaten(true, (0, 0, 0), 0));
-    assert!(is_undercut(true, 300, Some(299)));
-    assert!(!is_undercut(true, 300, Some(300)));
-    assert!(!is_undercut(true, 300, None));
-    assert!(!is_undercut(false, 300, Some(100)));
+    // Erken sinyal: üreticinin küçülmesi beklenmez, yalnız fiyat karşılaştırılır.
+    assert!(is_undercut(300, Some(299)));
+    assert!(!is_undercut(300, Some(300)));
+    assert!(!is_undercut(300, None));
 }
 
 #[test]
@@ -295,7 +309,8 @@ fn rules_with(state: serde_json::Value) -> Result<CompanyRules, CompanyError> {
 fn plan_policy() -> serde_json::Value {
     serde_json::json!({
         "review_months": 6, "step_bps": 500, "min_bps": 0, "max_bps": 5000,
-        "scarce_bps": 500, "import_share_bps": 2000, "wait_months": 12, "max_run": 4
+        "scarce_bps": 500, "import_share_bps": 1000, "wait_months": 12, "max_run": 4,
+        "hold_months": 60
     })
 }
 
@@ -314,6 +329,12 @@ fn state_rules_are_read_and_checked() {
     bad(serde_json::json!({ "tariff_policy": p }));
     let mut p = plan_policy();
     p["min_bps"] = 6000.into();
+    bad(serde_json::json!({ "tariff_policy": p }));
+    let mut p = plan_policy();
+    p["hold_months"] = 601.into();
+    bad(serde_json::json!({ "tariff_policy": p }));
+    let mut p = plan_policy();
+    p.as_object_mut().unwrap().remove("hold_months");
     bad(serde_json::json!({ "tariff_policy": p }));
     // Başlangıç gümrüğü (çelik %30) malın sınırının dışında.
     let mut p = plan_policy();
@@ -372,4 +393,70 @@ fn the_state_books_catch_every_wrong_line() {
     for report in wrong {
         assert!(crate::books::check_state(&report, (&plants, &[]), 1_000, 1).is_err());
     }
+}
+
+/// Koruma kapanınca hemen inmez: son yenilme sinyalinden 60 ay geçmeden, sinyal
+/// olmasa da gümrük tutulur; süre dolunca başlangıca doğru iner.
+#[test]
+fn protection_is_held_after_the_last_signal() {
+    let up = Some(Step {
+        month: 30,
+        up: true,
+    });
+    for month in [36, 60, 89] {
+        assert_eq!(
+            decide(2_000, &signalled(Seen::default(), up, 30), month),
+            (2_000, Outcome::Holding),
+            "ay {month}"
+        );
+    }
+    assert_eq!(
+        decide(2_000, &signalled(Seen::default(), up, 30), 90),
+        (1_500, Outcome::Drifted)
+    );
+    // Tutma yalnız başlangıcın üstünde: altındaysa başlangıca çıkar.
+    assert_eq!(
+        decide(500, &signalled(Seen::default(), None, 30), 36),
+        (1_000, Outcome::Drifted)
+    );
+}
+
+/// Tutma kıtlığı engellemez: ülke kıtsa (yön değişimi beklemesinden sonra)
+/// gümrük iner.
+#[test]
+fn a_shortage_still_lowers_a_held_tariff() {
+    let up = Some(Step {
+        month: 30,
+        up: true,
+    });
+    assert_eq!(
+        decide(2_000, &signalled(scarce(), up, 30), 36),
+        (2_000, Outcome::Waiting)
+    );
+    assert_eq!(
+        decide(2_000, &signalled(scarce(), up, 30), 42),
+        (1_500, Outcome::Lowered)
+    );
+}
+
+/// Sinyal, gümrük yükselemese de (bekleme, sınır, art arda sınırı) kaydedilir;
+/// tutma süresi her yeni sinyalle baştan başlar. Kural kapalıyken kaydedilmez.
+#[test]
+fn every_signal_restarts_the_hold() {
+    let at_bound = watch(beaten(), None, 0);
+    let (after, next, record) = review(&policy(), (lane(), true), (5_000, &at_bound), 48);
+    assert_eq!((after, record.outcome), (5_000, Outcome::AtBound));
+    assert_eq!(next.signal, Some(48));
+    let down = Some(Step {
+        month: 42,
+        up: false,
+    });
+    let waiting = signalled(beaten(), down, 6);
+    let (_, next, record) = review(&policy(), (lane(), true), (1_500, &waiting), 48);
+    assert_eq!((record.outcome, next.signal), (Outcome::Waiting, Some(48)));
+    let (_, next, _) = review(&policy(), (lane(), false), (1_000, &at_bound), 48);
+    assert_eq!(next.signal, None);
+    let quiet = signalled(Seen::default(), None, 6);
+    let (_, next, _) = review(&policy(), (lane(), true), (1_500, &quiet), 48);
+    assert_eq!(next.signal, Some(6));
 }
