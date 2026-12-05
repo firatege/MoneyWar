@@ -285,6 +285,23 @@ fn the_tax_is_taken_from_each_outgoing_flow_rounded_down() {
     assert_eq!(tax((1_999, 1_999), 0).unwrap(), 0);
 }
 
+fn rules_with(state: serde_json::Value) -> Result<CompanyRules, CompanyError> {
+    let mut json: serde_json::Value =
+        serde_json::from_str(include_str!("../../scenarios/country.json")).unwrap();
+    json["state"] = state;
+    CompanyRules::from_json(&json.to_string())
+}
+
+#[test]
+fn state_rules_are_read_and_checked() {
+    assert!(rules_with(serde_json::json!({ "taxes": { "dividend_bps": 1000 } })).is_ok());
+    assert!(rules_with(serde_json::json!({})).is_ok());
+    let bad = |state| assert!(rules_with(state).is_err());
+    bad(serde_json::json!({ "taxes": { "dividend_bps": 10_001 } }));
+    bad(serde_json::json!({ "taxes": { "dividend_bps": 1000, "extra": 1 } }));
+    bad(serde_json::json!({ "budget": {} }));
+}
+
 /// Hazine defteri: her satır ayrı ayrı bozulunca denetim yakalar.
 #[test]
 fn the_state_books_catch_every_wrong_line() {

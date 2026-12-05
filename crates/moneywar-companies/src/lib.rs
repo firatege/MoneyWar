@@ -75,6 +75,6 @@ pub use rules::{
     OrderRules, ResourceRules, Shipping, StartRules, TradeRules,
 };
 pub use setup::in_kurus;
-pub use state::{Outcome, StateReport, TariffReview};
+pub use state::{Outcome, StateReport, StateRules, TariffReview, TaxRules};
 pub use trade::{Direction, ForeignRoute, Route, RouteKind, TradeReason};
 pub use world::{Simulation, World};

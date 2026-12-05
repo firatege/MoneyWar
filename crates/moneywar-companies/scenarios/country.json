@@ -140,6 +140,9 @@
     "guneydogu_anadolu": { "grain": { "yield_bps": 12000 }, "oil": { "yield_bps": 20000 },
       "cotton": { "yield_bps": 15000 } }
   },
+  "state": {
+    "taxes": { "dividend_bps": 1000 }
+  },
   "foreign": {
     "gateways": ["marmara", "ege", "akdeniz", "karadeniz", "dogu_anadolu", "guneydogu_anadolu"],
     "office": { "import_margin_bps": 500, "export_margin_bps": 500,

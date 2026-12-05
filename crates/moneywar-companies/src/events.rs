@@ -102,6 +102,7 @@ kinds! {
     Import => "foreign.import",
     Export => "foreign.export",
     Treasury => "state.treasury",
+    DividendTax => "state.tax",
     FirmDividend => "firm.dividend",
     FirmToOwner => "firm.to_owner",
 }
@@ -574,10 +575,23 @@ fn foreign(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError>
     Ok(out)
 }
 
-/// Devlet: hazinenin değişimi.
+/// Devlet: kâr payı vergisi (`amount` vergi, `before` vergiden önce dışarı giden,
+/// `price` bağımsızların payı, `extra` firma sahiplerine giden) ve hazinenin
+/// değişimi.
 fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
     let s = &report.state;
     let mut out = Vec::new();
+    if s.dividend_tax > 0 {
+        let gross = (s.independents_out.checked_add(s.owners_out)).ok_or(CompanyError::Overflow)?;
+        out.push(Event {
+            reason: Some("dividend"),
+            amount: some(s.dividend_tax)?,
+            price: some(s.independents_out)?,
+            extra: some(s.owners_out)?,
+            before: some(gross)?,
+            ..Event::new(month, EventKind::DividendTax, Actor::State)
+        });
+    }
     if s.closing != s.opening {
         out.push(Event {
             amount: some(i128::from(s.closing) - i128::from(s.opening))?,

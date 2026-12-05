@@ -36,6 +36,7 @@
     "foreign.import": "dış alım",
     "foreign.export": "dış satım",
     "state.treasury": "hazine",
+    "state.tax": "kâr payı vergisi",
   };
   const ACTOR_LABELS = {
     firm: "firma",

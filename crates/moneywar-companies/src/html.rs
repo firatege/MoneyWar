@@ -159,15 +159,19 @@ fn render_foreign(section: &Section) -> String {
         all.iter().map(|r| u128::from(f(r))).sum()
     };
     let spent = |d: Direction| -> u128 { all.iter().map(|r| r.value(d).1).sum() };
+    let tax: u128 = (reports.iter())
+        .map(|r| u128::from(r.state.dividend_tax))
+        .sum();
     format!(
         r#"<div class="scroll" tabindex="0" role="region" aria-label="Dış ticaret: {title}"><table>
-<caption>Dış ticaret, bütün oyun (yedi bölge). Ticareti devletin ofisi yapar; üretici kendi fiyatını alır, gümrük hazineye gider. İthalatın değeri sınırdadır (pazar fiyatı ve dış taşıma). İthalat {}, ihracat {}; ithalat gümrüğü {}, ihracat vergisi {}; son ay hazine {}.</caption>
+<caption>Dış ticaret, bütün oyun (yedi bölge). Ticareti devletin ofisi yapar; üretici kendi fiyatını alır, gümrük hazineye gider. İthalatın değeri sınırdadır (pazar fiyatı ve dış taşıma). İthalat {}, ihracat {}; ithalat gümrüğü {}, ihracat vergisi {}; oyundan çıkan kâr paylarının vergisi {}; son ay hazine {}.</caption>
 <thead><tr><th scope="col">Pazar</th><th scope="col">Mal</th><th scope="col">Yön</th><th scope="col">Birim</th><th scope="col">Değer</th></tr></thead>
 <tbody>{rows}</tbody></table></div>"#,
         show_lira(spent(Direction::Import)),
         show_lira(spent(Direction::Export)),
         show_lira(total(|r| r.import_tariffs)),
         show_lira(total(|r| r.export_tariffs)),
+        show_lira(tax),
         show_lira(u128::from(last.treasury)),
         title = escape(section.title),
     )
