@@ -2123,6 +2123,359 @@ sahip olunacak şeyler (daha çok mal, firmadan firmaya satış, devlet) bunun i
 | ham maddede kaldırma önce firmadan | `firm::tests::the_raw_ledger_follows_builds_and_removals` |
 | ham madde teklifi gıda diye etiketleniyor | `purchase::tests::raw_levels_are_bought_by_the_same_rule` |
 
+## Donmuş ekonomi teşhisi ve pazar fiyatı deneyi, 2026-12-05
+
+Yalnız deney ve ölçüm; kural, senaryo, iz ve test kalıcı değişmedi. Ülke senaryosu, 50 oyun
+(`trace::games`) × 500 ay, eşli (aynı tohumlar). Deney yaması `target/backup/s20/exp.patch`
+(`min_margin_bps` işaretli; kurallara `exp` alanı: pazar fiyatı, baz tablosu, yumuşatma,
+ücret tepkisi), düzenek `target/backup/s20/exp/src/main.rs` (yalnız yama uygulanmışken
+derlenir), çözümleme `analyze.py`, `pair.py`, ham çıktı `out/k*.jsonl`, tablolar
+`table-all.txt`, `pair-all.txt`, ayarlar `specs.txt`, testler `test-k*.txt`, hikâyeler
+`story-*.txt` (hepsi `target/backup/s20/`). Yamalı K0 bugünkü oyunla birebir aynı: 465
+testin hepsi (iz dahil) geçiyor. Para TL, oran bps; standart ölçüm §6.10 (`state-plan.md`)
+tanımlarıyla.
+
+### Canlı oyunun donmuşluğu (K0, `together` × ülke kuralları = canlı ülke sayfası)
+
+108 açık tesis; aktif tesis-ayların %99,70'i ücret kararında "steady" (54.000'den 164 başka
+karar: 4 artış, 14 indirim, 14 geri alma, 132 bekleme). Yıllık satış 31,27 M TL (1. yıl) →
+31,66 M TL (41. yıl). 50 oyunda: plan kararlarının %95,3'ü "steady", zarar eden tesis-ay
+%1,39, kapanış 0, 20 malın kâr/satış marjı 630–1.039 bps (ortalama).
+
+### İş 0a: ücret neden oynamıyor
+
+- **Genel ücret toplumun pazarı değil, senaryonun sabiti.** Tesisin ücreti
+  `pay::company_wage` = bölgenin genel ücreti × (1 + prim). Genel ücret
+  (`economy.wages[GENERAL]`, `Conditions::other_wage`) senaryodan gelir, yalnız olaylar
+  (`wages_bps`) değiştirir (50 oyunda bölgelerin değeri 83,00–109,00 TL; şirketler onu hiç
+  değiştirmez).
+  Toplumun gördüğü "ortalama maaş" (`RegionReport.average_wage`) tesis ücretleri ile diğer
+  genel işlerin ağırlıklı ortalamasıdır (+ devletin eğitim payı); toplum onu yalnız okur.
+  Prim 0'ın altına inemez (`u32`), yani ücret genel ücretin altına inemez.
+- **Artış şartı:** doluluk (kadro ÷ iş) 3 ay üst üste `pay_low_fill_bps` (8.500) altında +
+  son 12 ayın kârı > 0 + kasa ≥ 2 aylık maaş + fiyat yeni maliyetin %2,5 üstünde. İndirim:
+  prim > 0 iken 12 ay doluluk ≥ 9.000 (ya da 3 ay zarar **ve** kasa yedeğin yarısının
+  altında).
+- **Neden tetiklenmiyor:** tesis işleri beklenen dolulukla bölerek açar
+  (`plan::plan`: iş = gereken ÷ beklenen doluluk), kadro gerekene oturur. 24+ aktif
+  tesis-ayların doluluğu: <8.500 %1,03; 8.500–8.999 %5,5; 9.000–9.499 %27,0; 9.500–9.999
+  %53,5; 10.000 %12,9. Artış 50 oyunda 4.761 kez (oyun başına medyan 4); 4.273'ü beş
+  `aging` oyununda (işgücü küçülüyor, ~850/oyun). Ücret ancak gerçek işçi kıtlığında
+  oynuyor; talep sabit olduğu için böyle kıtlık neredeyse hiç yok.
+
+### İş 0b: eğitim kalitesi %10,00 mı, ~1.900 bps mi
+
+**İkisi de doğru, aynı alan (`SchoolReport.quality_bps`), farklı ölçü; rapor hatası yok.**
+Rapor tek oyunun (`together`) son ayını gösteriyor: 7 bölgede 1.000 bps (%10,00). 50 oyunluk
+1.880–1.980 ise 13–500. ayların, 50 oyunun ortalaması (`together`'ın kendi 13+ ortalaması
+1.846–2.102). 500. ayda tavan 390.854 kuruş/ay; 1.000 bps'lik bir adımın bedeli öğrenci ×
+maaş × %5 × %10 → yedi bölgeye birer adım ~377.000 kuruş, ikinci adıma para yetmiyor.
+50 oyunda 500. ay ortalaması 1.960–2.220; kalite aydan aya 1.000–3.000 arasında oynuyor (50
+oyun ortalaması 50. ayda 2.371, 450. ayda 1.303, 500. ayda 2.086). Yeniden üretme:
+`s20-exp run k0 k0 out/k0.jsonl`, `together` satırı `q_end`, `q_avg13`, `allowance_end`.
+
+### Koşular
+
+| koşu | ayar (yalnız bunlar değişti) |
+|---|---|
+| K0 | bugünkü hal |
+| K1 | `min_margin_bps` −5.000, `max_margin_bps` 10.000 |
+| K2 | K1 + `price_months` 1, `price_step_bps` 1.000 |
+| K3 | K2 + `low_stock_bps` 4.000, `high_stock_bps` 6.000 |
+| K3b | K2 + `low_stock_bps` 3.500, `high_stock_bps` 7.500 (ek, ılımlı) |
+| K4 | pazar fiyatı, anında (görevdeki formül) |
+| K4s | K4, fiyat hedefe ayda %25 yaklaşır (ek; K4 salındığı için) |
+| K5 | K4 + ücret tepkisi |
+| K5s | K4s + ücret tepkisi |
+
+K3 gerekçesi: istenen yedek stok aylık talebin %50'si (`spare_stock_bps` 5.000); bugünkü
+"normal" bant %25–%100 (hedefin −%50 / +%100'ü) olduğu için stok neredeyse hiç bandın
+dışına çıkmıyor, fiyat hep normal kâr payına dönüyor. 4.000–6.000, hedefin ±%20'si
+(aylık talebin ±%10'u) sapmada fiyatı oynatır. K3b daha geniş bir ara noktadır.
+
+Pazar fiyatı (K4): baz × (1 + 0,75 × clamp((alış − satış) ÷ min(alış, satış), −1, 1));
+alış = tesisin o ayki talebi (hane: ihtiyacın paranın yettiği; ara mal: yerel sipariş −
+ucuz dış alım + diğer bölgelere ve yurt dışına satış), satış = o ayın üretimi. Baz = K0'ın
+24+ açık aylarındaki ortalama fiyatı, bölge × tür, 50 oyun (`target/backup/s20/base.json`).
+Gerekçe: Vic3'te baz sabittir; K0 ortalaması K4'ü aynı fiyat düzeyinden başlatır, fark
+düzeyden değil mekanizmadan gelir. Kural-maliyet fiyatı seçilseydi maliyet geçişi geri
+gelirdi (K1–K3'ün yaptığı). Üretici bu fiyatı alır; açık tesis (kapasite > 0) her ay
+pazar fiyatına geçer, kapalı tesisin fiyatı eskisi gibi donar.
+
+Ücret tepkisi (K5, en küçük değişiklik, `pay::review`/`choose`): artışın doluluk eşiği
+8.500 → 9.000 (`pay_high_fill_bps`; bekleme bandı kalkar); zarar indirimi için kasa şartı
+kalkar (3 ay zarar yeter). Prim 0'ın altına inmediği için ücret genel ücretin altına
+inmez; inmesi için prim işaretli olmalı (`staff::assign` de dokunulmalı), yapılmadı.
+
+### Standart ölçüm ve ek ölçüler (oyun başına ortalama; aksi yazılmadıkça)
+
+Satırlar §6.10'daki standart ölçüm, sonra ek ölçüler. "Ücret X" oyun başına o ücret kararının sayısı (aktif tesis-ay, bütün oyun). Reel ücret: ortalama maaş × 1.000 ÷ sepet bedeli, 24+ ort. / en düşük bölge-ay. Satış yıllık TL.
+
+| ölçü | k0 | k1 | k2 | k3 | k3b | k4 | k4s | k5 | k5s |
+|---|---|---|---|---|---|---|---|---|---|
+| hazine 500. ay TL ort | 4.067.527 | 4.091.571 | 4.134.340 | 10.581.661 | 4.338.637 | 5.116.767 | 4.103.512 | 4.979.225 | 4.068.748 |
+| hazine 500. ay TL en düşük | 3.627.955 | 3.621.214 | 3.702.055 | 3.599.611 | 3.725.977 | 3.471.600 | 3.613.548 | 3.499.231 | 3.525.031 |
+| en büyük firma seviye payı bps en çok | 1.935 | 1.921 | 2.004 | 2.079 | 2.059 | 1.966 | 2.059 | 2.091 | 2.012 |
+| en büyük firma seviye payı bps ort | 1.822 | 1.808 | 1.841 | 1.893 | 1.846 | 1.784 | 1.814 | 1.780 | 1.785 |
+| en büyük firma ciro payı bps en çok | 2.590 | 2.452 | 2.571 | 2.302 | 2.498 | 2.399 | 3.039 | 2.507 | 2.898 |
+| en büyük firma ciro payı bps ort | 2.074 | 2.027 | 2.014 | 1.878 | 1.873 | 1.860 | 2.175 | 1.833 | 2.121 |
+| bağımsız seviye payı bps ort | 1.214 | 1.257 | 1.116 | 825 | 1.068 | 1.437 | 1.404 | 1.452 | 1.483 |
+| bağımsız seviye payı bps medyan | 1.197 | 1.263 | 1.073 | 771 | 1.073 | 1.464 | 1.250 | 1.436 | 1.282 |
+| sepet <%95 bölge-ay (50 oyun toplamı) | 12 | 330 | 27 | 50.712 | 82 | 79.278 | 0 | 75.076 | 0 |
+| sepet <%95 oyun sayısı | 4 | 5 | 5 | 35 | 5 | 50 | 0 | 50 | 0 |
+| gıda min bps (en kötü) | 12.916 | 12.916 | 13.206 | 0 | 12.824 | 208 | 9.713 | 0 | 10.932 |
+| ısınma min bps | 12.104 | 7.129 | 12.283 | 0 | 12.156 | 0 | 12.222 | 0 | 12.441 |
+| sepet min bps | 9.345 | 2.554 | 8.902 | 0 | 5.857 | 0 | 10.000 | 0 | 10.000 |
+| gıda ort | 14.454 | 14.452 | 14.453 | 14.265 | 14.441 | 13.464 | 14.449 | 13.430 | 14.456 |
+| ısınma ort | 14.478 | 14.466 | 14.479 | 13.551 | 14.469 | 13.877 | 14.477 | 14.100 | 14.481 |
+| sepet ort | 10.000 | 9.997 | 10.000 | 9.218 | 10.000 | 9.456 | 10.000 | 9.495 | 10.000 |
+| işsiz son 60 ay kişi | 2.698 | 2.698 | 2.710 | 3.397 | 2.764 | 2.994 | 2.700 | 3.026 | 2.695 |
+| işsizlik bps | 959 | 959 | 962 | 1.191 | 982 | 1.060 | 959 | 1.076 | 958 |
+| boş iş (vacancies) | 1.642 | 1.642 | 1.634 | 1.591 | 1.630 | 1.665 | 1.691 | 1.661 | 1.680 |
+| işgücü − iş | 1.064 | 1.066 | 1.084 | 1.815 | 1.143 | 1.338 | 1.017 | 1.374 | 1.024 |
+| tesis işi son 60 | 6.468 | 6.467 | 6.450 | 6.045 | 6.402 | 6.199 | 6.510 | 6.139 | 6.496 |
+| tesis kadro son 60 | 6.169 | 6.169 | 6.153 | 5.767 | 6.108 | 5.834 | 6.162 | 5.791 | 6.163 |
+| tesis iş yeri son 60 | 8.146 | 8.144 | 8.084 | 7.651 | 7.946 | 8.265 | 8.139 | 8.243 | 8.116 |
+| karşılanmayan hane (24+, birim/oyun) | 206 | 26.500 | 448 | 6.830.599 | 2.914 | 6.270.837 | 5 | 5.844.796 | 0 |
+| üretimi durduran girdi eksiği (missing) | 4 | 11.502 | 588 | 616.597 | 2.403 | 1.658.669 | 1.696 | 1.660.543 | 2.142 |
+| artık (sipariş − alım) | 17.022 | 175.264 | 24.296 | 7.018.182 | 42.057 | 20.147.560 | 40.124 | 20.567.350 | 44.867 |
+| kurdurma (firma) oyun başı | 207,2 | 220,7 | 206,9 | 170,6 | 202,2 | 368,5 | 185,5 | 360,0 | 182,2 |
+| firma kuruluşu | 0,00 | 0,00 | 0,00 | 2,74 | 0,00 | 1,64 | 0,00 | 1,82 | 0,00 |
+| bağımsız kuruluş | 0,00 | 0,10 | 0,00 | 7,70 | 0,00 | 0,22 | 0,00 | 0,26 | 0,00 |
+| kaldırılan iş yeri oyun başı | 113,7 | 123,4 | 125,8 | 473,2 | 181,7 | 630,4 | 102,1 | 638,5 | 101,1 |
+| kapanan tesis oyun başı | 0,00 | 0,30 | 0,50 | 18,74 | 2,00 | 4,82 | 0,02 | 4,44 | 0,00 |
+| zarar eden tesis-ay oranı bps (24+, işi olan açık) | 139 | 146 | 137 | 770 | 145 | 1.277 | 168 | 1.287 | 183 |
+| 12+ ay üst üste zarar eden yuva, oyun başı | 2,40 | 3,90 | 2,20 | 19,70 | 1,88 | 13,20 | 2,48 | 13,22 | 2,52 |
+| en uzun zarar serisi (ay, en kötü yuva) | 44 | 99 | 43 | 432 | 30 | 358 | 57 | 51 | 34 |
+| idle (üretemeyen) tesis-ay oyun başı | 0,0 | 9,9 | 0,0 | 575,1 | 0,0 | 126,4 | 0,0 | 70,0 | 0,0 |
+| plan kararı Steady payı bps | 9.526 | 9.484 | 9.233 | 7.331 | 8.911 | 6.478 | 9.367 | 6.530 | 9.345 |
+| ücret kararı Steady payı bps | 9.855 | 9.856 | 9.862 | 9.779 | 9.863 | 9.504 | 9.836 | 8.919 | 9.566 |
+| ücret Raised oyun başı | 95,2 | 95,3 | 92,2 | 104,3 | 92,2 | 225,9 | 83,2 | 466,4 | 146,7 |
+| ücret Lowered oyun başı | 139,5 | 137,4 | 123,5 | 146,0 | 117,4 | 289,5 | 129,4 | 586,9 | 319,5 |
+| ücret LoweredForLosses oyun başı | 0,0 | 0,0 | 0,0 | 0,4 | 0,0 | 1,0 | 0,1 | 145,1 | 21,1 |
+| 500. ay prim>0 tesis payı bps | 1.252 | 1.206 | 1.176 | 1.401 | 1.134 | 2.742 | 1.193 | 3.639 | 1.531 |
+| 500. ay açık tesis oyun başı | 108,0 | 107,8 | 107,5 | 99,5 | 106,0 | 105,0 | 108,0 | 105,6 | 108,0 |
+| firma nakdi 500. ay TL (5 firma ort. toplamı) | 26.646.907 | 26.240.441 | 26.360.947 | 26.242.556 | 24.751.403 | 24.111.061 | 25.510.071 | 23.614.969 | 25.509.932 |
+| en zengin / en fakir firma (oyun ort.) | 1,23 | 1,20 | 1,20 | 1,15 | 1,17 | 1,26 | 1,49 | 1,26 | 1,47 |
+| sahibe giden TL oyun başı (5 firma) | 18.540.295 | 18.598.165 | 18.412.689 | 40.208.073 | 16.549.503 | 29.920.977 | 20.908.239 | 29.411.124 | 21.308.770 |
+| kurdurma 1–60 | 54,6 | 57,0 | 58,9 | 31,5 | 60,3 | 44,1 | 50,8 | 41,7 | 49,2 |
+| kurdurma 61–120 | 59,6 | 60,5 | 56,4 | 28,2 | 41,8 | 64,1 | 54,3 | 61,0 | 55,1 |
+| kurdurma 121–250 | 59,0 | 67,8 | 50,3 | 56,6 | 63,0 | 108,7 | 51,0 | 101,7 | 44,4 |
+| kurdurma 251–500 | 34,1 | 35,4 | 41,2 | 54,3 | 37,1 | 151,6 | 29,4 | 155,6 | 33,5 |
+| satın alma 1–60 | 190,4 | 188,0 | 186,1 | 213,5 | 184,7 | 200,9 | 194,2 | 203,3 | 195,8 |
+| satın alma 251–500 | 1.127,5 | 1.116,2 | 1.137,8 | 1.082,8 | 1.158,2 | 1.008,4 | 1.080,9 | 1.017,8 | 1.047,6 |
+| kapanış 251–500 | 0,00 | 0,00 | 0,00 | 7,38 | 0,00 | 2,80 | 0,02 | 2,58 | 0,00 |
+| reel ücret Marmara (maaş×1000/sepet, ort / en düşük) | 2.405 / 2.330 | 2.405 / 2.320 | 2.406 / 2.289 | 2.273 / 1.121 | 2.409 / 2.054 | 2.323 / 1.779 | 2.409 / 2.305 | 2.329 / 1.746 | 2.414 / 2.305 |
+| reel ücret Doğu (maaş×1000/sepet, ort / en düşük) | 2.317 / 2.208 | 2.317 / 2.207 | 2.317 / 2.198 | 2.158 / 1.254 | 2.310 / 2.077 | 2.235 / 1.704 | 2.314 / 2.193 | 2.235 / 1.724 | 2.315 / 2.193 |
+| nüfus 500 Doğu ort / en düşük | 8.408 / 5.165 | 8.407 / 5.163 | 8.408 / 5.154 | 8.308 / 4.817 | 8.403 / 5.106 | 8.263 / 4.800 | 8.384 / 5.017 | 8.257 / 4.747 | 8.385 / 4.996 |
+| satış TL/yıl, 1–60 ay | 31.488.130 | 31.471.147 | 31.710.550 | 33.973.465 | 32.261.484 | 30.842.345 | 31.492.303 | 30.862.413 | 31.495.600 |
+| satış TL/yıl, 261–500 ay | 31.556.075 | 31.562.278 | 31.579.090 | 32.504.010 | 31.656.808 | 30.172.650 | 31.449.267 | 30.050.119 | 31.456.384 |
+| satış TL/yıl, 441–500 ay | 31.628.209 | 31.630.881 | 31.648.943 | 32.407.979 | 31.722.576 | 30.097.216 | 31.492.816 | 29.974.853 | 31.496.981 |
+| tesis kadrosu 1–60 / 261–500 | 6.159 / 6.156 | 6.156 / 6.155 | 6.148 / 6.139 | 5.949 / 5.760 | 6.122 / 6.093 | 6.043 / 5.865 | 6.156 / 6.149 | 6.046 / 5.835 | 6.159 / 6.150 |
+| tesis ücreti (kadro ağırlıklı) kuruş 1–60 / 261–500 / 441–500 | 9.526 / 9.712 / 9.776 | 9.526 / 9.716 / 9.779 | 9.526 / 9.715 / 9.780 | 9.534 / 9.729 / 9.797 | 9.526 / 9.719 / 9.785 | 9.531 / 9.784 / 9.838 | 9.527 / 9.670 / 9.693 | 9.548 / 9.842 / 9.861 | 9.543 / 9.712 / 9.718 |
+| ortalama maaş, 7 bölge ort., ay 1/60/120/250/500 | 9.460 / 9.542 / 9.532 / 9.562 / 9.691 | 9.460 / 9.542 / 9.532 / 9.563 / 9.692 | 9.460 / 9.546 / 9.533 / 9.561 / 9.690 | 9.460 / 9.659 / 9.655 / 9.661 / 9.746 | 9.460 / 9.554 / 9.539 / 9.566 / 9.683 | 9.460 / 9.550 / 9.564 / 9.592 / 9.716 | 9.460 / 9.539 / 9.531 / 9.564 / 9.642 | 9.460 / 9.566 / 9.583 / 9.633 / 9.722 | 9.460 / 9.555 / 9.546 / 9.588 / 9.658 |
+| hazine 100/250/500 TL | 1.131.958 / 2.338.995 / 4.067.527 | 1.128.687 / 2.345.943 / 4.091.571 | 1.181.673 / 2.394.189 / 4.134.340 | 2.899.018 / 6.463.488 / 10.581.661 | 1.288.384 / 2.571.678 / 4.338.637 | 1.219.365 / 2.647.393 / 5.116.767 | 1.117.873 / 2.317.147 / 4.103.512 | 1.202.969 / 2.610.028 / 4.979.225 | 1.109.716 / 2.293.008 / 4.068.748 |
+| gelir TL/yıl: ithalat gümrüğü / ihracat / kâr payı vergisi / kamu | 8.121 / 0 / 173.674 / 543 | 8.141 / 0 / 174.949 / 473 | 8.216 / 0 / 176.649 / 354 | 164.461 / 0 / 295.128 / 518 | 8.423 / 0 / 186.497 / 65 | 43.948 / 0 / 186.005 / 583 | 8.125 / 0 / 174.563 / 474 | 41.720 / 0 / 181.752 / 539 | 8.127 / 0 / 172.512 / 577 |
+| eğitim harcaması TL/yıl | 84.461 | 85.110 | 85.774 | 206.161 | 90.804 | 107.600 | 84.424 | 104.293 | 83.323 |
+| ithalat birim/yıl ; değer TL/yıl | 36.843 ; 83.504 | 36.855 ; 83.516 | 37.662 ; 84.683 | 155.649 ; 567.368 | 39.849 ; 87.674 | 57.080 ; 198.899 | 36.958 ; 83.665 | 57.151 ; 193.598 | 36.963 ; 83.668 |
+| ihracat birim/yıl ; değer TL/yıl | 16.739 ; 57.029 | 16.496 ; 56.178 | 15.403 ; 53.212 | 13.336 ; 43.538 | 12.940 ; 46.131 | 30.205 ; 69.927 | 17.745 ; 57.369 | 28.923 ; 67.240 | 17.466 ; 56.445 |
+| net (ihracat − ithalat) TL/yıl | -26.475 | -27.338 | -31.471 | -523.830 | -41.543 | -128.972 | -26.296 | -126.358 | -27.223 |
+
+### Eşli farklar (K − K0, 50 oyun; ort / medyan / en küçük / en büyük / artan-azalan oyun)
+
+Hücre: ortalama fark (artan oyun / azalan oyun).
+
+| ölçü | k1 | k2 | k3 | k3b | k4 | k4s | k5 | k5s |
+|---|---|---|---|---|---|---|---|---|
+| satış TL/yıl 261–500 | 6.204 (34/16) | 23.015 (35/15) | 947.935 (24/26) | 100.733 (43/7) | -1.383.425 (1/49) | -106.808 (28/22) | -1.505.956 (0/50) | -99.691 (27/23) |
+| tesis kadrosu 261–500 | -1 (24/26) | -16 (21/29) | -396 (0/50) | -62 (0/50) | -291 (2/48) | -6 (20/30) | -320 (1/49) | -5 (20/30) |
+| işsiz son 60 | 0 (26/24) | 12 (28/22) | 699 (43/7) | 66 (46/4) | 296 (36/14) | 2 (23/27) | 328 (36/14) | -3 (19/31) |
+| hazine 500 TL | 24.045 (38/12) | 66.814 (48/2) | 6.514.135 (38/12) | 271.110 (50/0) | 1.049.240 (45/5) | 35.985 (27/23) | 911.698 (43/7) | 1.221 (25/25) |
+| firma nakdi toplamı TL | -406.467 (12/38) | -285.960 (23/27) | -404.351 (16/34) | -1.895.504 (10/40) | -2.535.846 (5/45) | -1.136.836 (24/26) | -3.031.938 (4/46) | -1.136.975 (26/24) |
+| en zengin ÷ en fakir firma | -0,03 (17/33) | -0,03 (21/29) | -0,08 (16/34) | -0,06 (17/33) | 0,03 (32/18) | 0,26 (44/6) | 0,03 (26/24) | 0,24 (43/7) |
+| zarar tesis-ayı (24+) | 34 (35/14) | -16 (19/31) | 3.000 (50/0) | 15 (22/28) | 5.755 (50/0) | 146 (38/12) | 5.823 (50/0) | 226 (46/4) |
+| kapanış | 0 (5/0) | 0 (15/0) | 19 (50/0) | 2 (50/0) | 5 (44/0) | 0 (1/0) | 4 (41/0) | 0 (0/0) |
+| sepet <%95 bölge-ay | 6 (5/0) | 0 (4/0) | 1.014 (35/0) | 1 (5/0) | 1.585 (50/0) | -0 (0/4) | 1.501 (50/0) | -0 (0/4) |
+| gıda min bps | -6 (26/23) | 63 (33/17) | -1.292 (11/39) | 60 (21/29) | -8.324 (0/50) | -127 (18/32) | -8.035 (0/50) | -85 (23/27) |
+| Doğu nüfusu 500 | -1 (2/12) | 0 (4/13) | -100 (0/22) | -5 (5/15) | -145 (0/49) | -23 (0/20) | -150 (0/46) | -23 (0/20) |
+| kurdurma | 13 (42/8) | -0 (20/30) | -37 (8/42) | -5 (28/21) | 161 (49/1) | -22 (2/48) | 153 (50/0) | -25 (2/48) |
+
+### Mal başına fiyat ve kâr
+
+Fiyat ÷ baz (bps, 24+, açık tesis aylarının en küçüğü–en büyüğü, bütün yuvalar); oynaklık = aylık |Δfiyat| ÷ fiyat ortalaması; marj = kâr ÷ satış (24+, bütün yuvalar; en kötü/en iyi: en az 120 ay açık yuva). K0'da bile gübre, patlayıcı ve alet tesis-aylarının %7–12'si zararda (en kötü yuva marjı −32 ile 41 bps).
+
+| mal | marj K0 ort (en kötü / en iyi yuva) | marj K4s | zarar ayı bps K0 / K3 / K4 / K4s | fiyat÷baz min–maks K2 / K3 / K4 / K4s | oynaklık bps/ay K0 / K2 / K3 / K4 / K4s |
+|---|---|---|---|---|---|
+| gıda | 812 (774 / 859) | 815 (433 / 1.031) | 0 / 4 / 313 / 1 | 9.563–12.523 / 9.214–28.576 / 9.099–17.500 / 9.734–10.600 | 1 / 23 / 143 / 50 / 29 |
+| tahıl | 801 (691 / 935) | 791 (487 / 1.038) | 2 / 529 / 1.827 / 21 | 9.547–17.619 / 4.815–27.628 / 2.479–17.500 / 9.679–13.068 | 3 / 72 / 541 / 1.163 / 43 |
+| meyve | 825 (714 / 886) | 828 (462 / 956) | 7 / 70 / 3.263 / 16 | 9.669–14.432 / 8.770–27.446 / 2.482–17.500 / 9.692–12.033 | 2 / 24 / 282 / 3.544 / 31 |
+| yakıt | 1.039 (844 / 1.267) | 1.041 (716 / 1.442) | 1 / 381 / 178 / 4 | 9.475–14.115 / 7.540–30.622 / 9.003–17.500 / 9.693–12.459 | 1 / 7 / 47 / 15 / 40 |
+| kömür | 1.017 (923 / 1.078) | 1.010 (859 / 1.153) | 4 / 332 / 68 / 25 | 9.870–13.225 / 5.096–32.387 / 2.451–17.483 / 9.870–11.677 | 2 / 29 / 104 / 79 / 21 |
+| demir | 965 (752 / 1.152) | 935 (690 / 1.083) | 0 / 411 / 829 / 0 | 9.515–10.666 / 5.060–579.575 / 2.469–17.469 / 9.818–10.242 | 1 / 7 / 374 / 934 / 46 |
+| petrol | 986 (890 / 1.068) | 964 (546 / 1.264) | 0 / 204 / 289 / 0 | 9.790–10.629 / 4.895–19.860 / 6.153–17.482 / 9.720–10.209 | 0 / 0 / 285 / 417 / 42 |
+| kimya | 800 (432 / 1.016) | 814 (345 / 1.178) | 37 / 901 / 1.348 / 73 | 8.595–14.404 / 5.040–28.706 / 2.485–17.500 / 7.914–11.106 | 3 / 72 / 480 / 1.434 / 72 |
+| gübre | 709 (-32 / 886) | 704 (3 / 885) | 792 / 1.314 / 2.276 / 651 | 8.856–14.733 / 4.661–40.494 / 2.489–17.500 / 9.435–11.056 | 5 / 129 / 610 / 1.674 / 35 |
+| patlayıcı | 688 (41 / 806) | 688 (46 / 863) | 1.229 / 1.313 / 3.149 / 1.132 | 8.936–12.063 / 4.203–67.839 / 2.491–17.500 / 9.377–11.221 | 3 / 36 / 503 / 2.155 / 32 |
+| plastik | 630 (275 / 936) | 628 (259 / 937) | 10 / 1.474 / 1.714 / 73 | 8.943–12.951 / 3.144–37.586 / 2.488–17.500 / 9.278–10.631 | 5 / 168 / 592 / 766 / 29 |
+| çelik | 782 (669 / 914) | 757 (48 / 930) | 4 / 1.256 / 1.542 / 186 | 9.592–12.279 / 4.570–74.994 / 3.528–17.500 / 8.282–11.205 | 2 / 18 / 488 / 1.077 / 121 |
+| alet | 657 (13 / 896) | 631 (-19 / 1.011) | 745 / 1.765 / 2.517 / 970 | 9.035–14.098 / 6.496–60.244 / 2.495–17.500 / 8.130–11.902 | 6 / 65 / 706 / 1.627 / 221 |
+| ev eşyası | 899 (827 / 970) | 858 (273 / 1.231) | 1 / 236 / 323 / 2 | 9.325–19.800 / 4.418–36.052 / 8.773–17.500 / 9.631–10.766 | 3 / 66 / 247 / 29 / 40 |
+| pamuk | 990 (867 / 1.047) | 950 (647 / 1.057) | 0 / 315 / 1.439 / 0 | 9.619–13.333 / 5.142–35.619 / 2.476–17.500 / 9.714–10.571 | 2 / 77 / 337 / 1.930 / 72 |
+| kumaş | 821 (709 / 896) | 812 (587 / 935) | 0 / 899 / 1.005 / 0 | 9.356–12.699 / 5.315–50.643 / 2.453–17.500 / 9.693–10.552 | 2 / 45 / 542 / 1.007 / 55 |
+| giysi | 958 (862 / 1.063) | 920 (236 / 1.344) | 1 / 163 / 1.299 / 1 | 9.369–19.023 / 4.172–48.990 / 8.603–17.500 / 9.639–11.023 | 1 / 22 / 285 / 143 / 34 |
+| tomruk | 787 (305 / 1.129) | 669 (165 / 1.079) | 40 / 535 / 1.277 / 167 | 6.495–19.047 / 4.651–82.325 / 5.116–17.500 / 9.523–13.333 | 1 / 10 / 167 / 209 / 114 |
+| kereste | 751 (208 / 1.099) | 758 (229 / 1.085) | 7 / 1.237 / 857 / 13 | 7.733–26.206 / 3.033–487.592 / 2.500–17.500 / 8.965–10.862 | 2 / 37 / 407 / 938 / 44 |
+| mobilya | 904 (816 / 995) | 888 (458 / 1.163) | 1 / 603 / 279 / 3 | 8.787–19.897 / 3.627–179.789 / 8.781–17.500 / 9.653–11.179 | 1 / 19 / 183 / 34 / 28 |
+
+En oynak beş mal: K2 plastik 168, gübre 129, pamuk 77, tahıl 72, kimya 72; K3 alet 706, gübre 610, plastik 592, kumaş 542, tahıl 541; K4 meyve 3.544, patlayıcı 2.155, pamuk 1.930, gübre 1.674, alet 1.627; K4s alet 221, çelik 121, tomruk 114, kimya 72, pamuk 72 (bps/ay).
+
+### Kapanışlar
+
+Oyun başına kapanış; 50 oyunun toplamı mal/bölge/ay dilimine göre (`pair-all.txt`):
+
+- **K1** (0,3/oyun): Karadeniz tomruk 10, kereste 5 (100–299. ay); 5 tomruk yeniden kuruldu.
+  Sepet sorunu yalnız beş `price_crisis` oyununda (65–69 bölge-ay, sepet min 2.554). Sebebi
+  doğrulanmadı.
+- **K2** (0,5): Marmara 15, Ege 10 tomruk, hepsi ilk 100 ayda; yeniden kurulmadı.
+- **K3** (18,7): ev eşyası 188, tomruk 145, mobilya 135, kereste 94, giysi 93, petrol 52, …;
+  bölge Doğu 284, Karadeniz 142, Güneydoğu 140, Marmara 110, İç Anadolu 108, Ege 94, Akdeniz
+  59; 100'lük ay dilimleri 226/261/139/132/179 (sürüyor). Yeniden kurulan 522 (ev eşyası 184,
+  mobilya 101, giysi 93, petrol 42); çoğu birkaç ay sonra yine kapanıyor (hikâye 2).
+- **K3b** (2,0): yalnız tomruk, her oyunda Marmara ve Ege birer (80'i ilk 100 ayda).
+- **K4** (4,8): demir 50, meyve 45, tomruk 34, patlayıcı 28, alet 25, tahıl 19, gübre 12;
+  Doğu 65, İç Anadolu 48, Ege 42, Akdeniz 32; dilimler 7/69/49/51/65. Yeniden kurulan 93
+  (meyve 40, demir 31, tahıl 11).
+- **K4s** (0,02): bir Ege tomruk (300'lerde). **K5** (4,4): K4 gibi. **K5s**: 0.
+- Atıl (üretemeyen, `Idle`) tesis-ay oyun başına: K0 0, K1 9,9, K2 0, K3 575, K4 126, K4s 0,
+  K5 70, K5s 0.
+
+### Güvence testleri
+
+Testler yama uygulanmışken, `scenarios/country.json` geçici olarak koşunun ayarıyla
+değiştirilip koşuldu (`runtests.sh`, sonuçlar `test-k*.txt`; sonra dosya geri kondu). Ülke
+kurallarını yalnız `tests/country.rs`, `state.rs`, `public.rs`, `trace.rs` ve harita/rapor
+testleri okur; gıda/ağaç testleri ayardan etkilenmez. K0: 465/465 geçiyor.
+`the_quick_country_trace_matches_the_record` (iz) her koşuda kırmızı: değişiklik dedektörü,
+güvence değil. Kırılan güvenceler (ilk ihlal; test ilk ihlalde durur):
+
+| koşu | kırılan | ilk ihlal |
+|---|---|---|
+| K1 | yok (yalnız iz) | |
+| K2 | `prices_stay_near_cost_and_move_slowly` | baseline 24. ay İç Anadolu gıda: fiyat bir ayda 24 kuruş (sınır %2) |
+| K3 | aynı fiyat testi; `no_facility_stops`; `staffing_is_calm_and_waves_do_not_grow`; `state::export_premiums_follow_their_rules` | 26 kuruş adım; baseline 13. ay Marmara'da 2 durmuş iş yeri; Marmara ham madde 45 dönüş (sınır 20); prim hiç ödenmiyor |
+| K3b | fiyat, durma, sakinlik (49 dönüş), `public::the_state_builds_from_the_pool_and_owns_the_new_levels` | baseline 12. ay Marmara durma; devlet 12. ayda Ege tomruğuna kuruyor (beklenen değil) |
+| K4 | `food_stays_available`, fiyat, sakinlik, durma | baseline 215. ay Marmara gıda stoğu %80,13 (sınır %95); 31. ay Ege gıda fiyatı maliyetin %115'ini aşıyor (1.097 / 953); Marmara gıda 84 dönüş; 217. ay Akdeniz 12 durmuş yer |
+| K4s | yok (yalnız iz) | |
+| K5 | K4'ün dördü | together 162. ay Marmara gıda %71,56; 24. ay Ege fiyat; Ege ham madde 23 dönüş; together 230. ay Karadeniz 4 durmuş yer |
+| K5s | yok (yalnız iz) | |
+
+`prices_stay_near_cost_and_move_slowly` yalnız gıda tesisine bakar ve maliyet-artı fiyatın
+kendisini sınar (%102,5–115, ayda ≤%2); pazar fiyatı kalıcı olursa bu testin anlamı da
+değişir. K4s'nin bunu geçmesi, fiyatın baz civarında kaldığını gösteriyor.
+
+### Hikâye
+
+**1. K4 (anında pazar fiyatı), `baseline`, Ege meyve** (`story-k4-baseline-ege-meyve.txt`).
+100. ayda tesis 240 iş yerinde 221 kişiyle ayda ~15.500 meyve üretiyor; alıcısı Ege gıda
+tesisi ve komşu bölgeler. 105. aydan sonra fiyat iki ayda bir zıplıyor: 107. ay talep 20.700,
+üretim 13.350 → fiyat 294'ten 522'ye (baz 370); 108. ayda talep 9.110 (tahmin: yüksek fiyatta alıcılar
+ucuz dış alıma kayıyor; doğrulanmadı), üretim 14.560 → fiyat 204. 120–130. aylar arasında fiyat 201
+ile 497 arasında her ay yön değiştiriyor, kâr bir ay +1,4 M kuruş bir ay −2,9 M kuruş. Üretim
+talebin beklenen değerini izlediği için salınım sönmüyor; kasa 5,4 M → 2,0 M kuruş (130. ay),
+karar "kasa sınırı". 200. ayda kadro 109, 225. ayda 39, 325. ayda 49 kişiyle 3.430 üretim
+(baştakinin %22'si); 375. ayda 5 iş yeri kaldırılıyor. Fiyat 300–500 bandında sıçramaya devam
+ediyor. 425. aydan sonra salınım küçülüyor, firmalar seviye satın alıyor (450. ay F0 alıyor;
+500. ayda beş firmada 24 seviye), 500. ayda kadro 175, üretim 12.250. Kimse kapanmadı ama
+tesis 300 ay boyunca yarı boyunda yaşadı. Aynı oyunda Akdeniz meyve 255. ayda kapandı, aynı ay
+yeniden kuruldu.
+
+**2. K3 (dar stok bandı), `migration`, Karadeniz ev eşyası** (`story-k3-a.txt`,
+`story-k3-migration-karadeniz-evesyasi.txt`). İlk 40 ay sağlıklı: talep ~7.300, üretim eşit,
+fiyat 295 → 480, maliyet de girdilerle 273 → 442. 44–59. aylarda talep 7.000'in altına iniyor (tahmin: kalan stok %60'ı aşıyor), fiyat
+maliyetin altına iniyor (56. ay fiyat 267, maliyet 300; 59. ay 238 / 279), kasa 1,76 M →
+0,23 M kuruş. Toparlanıyor (80. ay fiyat 453), sonra aynı döngü: 86. ay fiyat 243 / maliyet
+307, 89. ay 179 / 268, kasa 0,15 M, "kasa sınırı", kadro 24 → 16. Aynı aylarda Karadeniz
+çeliği girdisi demiri bulamıyor (89. ay demir 0 / 2.068 sipariş, tesis "üretemiyor") ve
+plastik fiyatı 41. ayda 2.358, 59. ayda 715 idi. 92. ayda ev eşyası duruyor, 98'den itibaren her ay bir
+iş yeri kaldırılıyor, 130. ayda kapanıyor. Sonra döngü: bağımsızlar 135. ayda ~810 TL ile
+kuruyor, tesis girdisini alamadan kasası maaşa gidiyor, 148'de yine kapanıyor; 153/169,
+174/… diye 500. aya kadar 19 kez kapanıp 19 kez kuruluyor. Bu arada bölgede ~5.500 birimlik
+hane talebi hiç karşılanmıyor.
+
+### Yorum
+
+- **Fiyat bandı tek başına bir şey değiştirmiyor (K1 ≈ K0).** Fiyat normal kâr payına,
+  stok %25–%100 bandında kaldıkça döner; bant hemen hiç terk edilmiyor. K1'in yeni zararı
+  `price_crisis`'te ve Karadeniz ormanında küçük.
+- **Hız tek başına da (K2) donukluğu kırmıyor:** fiyat oynaklığı 1–6'dan 7–168 bps/aya
+  çıkıyor, ortanca fiyat yine baz; zarar oranı, kapanış, halk aynı. Gıda fiyat güvencesi
+  (ayda ≤%2) kırılıyor.
+- **Stok bandını daraltmak (K3) ekonomiyi yıkıyor:** fiyat iki kenar (maliyetin yarısı ve
+  iki katı) arasında gidip geliyor, maliyetin altına satan tesisin kasası eriyor, tedarik
+  zinciri kopuyor; 18,7 kapanış/oyun, 35 oyunda sepet %95'in altında (50.712 bölge-ay),
+  gıda/ısınma en kötü bölge-ayda 0, işsizlik +700 kişi, ithalat ×4,2, hazine ×2,6 (gümrük).
+  Firmalar ayrışmıyor (en zengin ÷ en fakir 1,15). K3b (3.500/7.500) K0'a yakın, ama
+  her oyunda iki orman kapanıyor ve `price_crisis`'te sepet min 5.857.
+- **Anında pazar fiyatı (K4, görevdeki biçim) bu mimaride örümcek ağı salınımı yapıyor:**
+  alıcılar fiyatı gördükten bir ay sonra (ucuz dış alıma kayarak ya da sipariş bütçesiyle)
+  tepki veriyor, üretim beklenen talebi izliyor; alış/satış oranı her ay yön değiştiriyor,
+  fiyat %25–%175 kenarlarına vuruyor. Zarar tesis-ayı %1,4 → %12,8, 50 oyunun hepsinde
+  sepet ve gıda açığı (gıda min 208 bps), kadro −291, satış −%4,4, Doğu nüfusu −145. Kurdurma
+  %78 artıyor (dalgalı kârın iyi ayları teklif eşiğini geçiriyor), firma nakdi −2,5 M TL.
+- **Yumuşatılmış pazar fiyatı (K4s, ayda %25 yaklaşma) "canlı ama yıkılmayan"a en yakın
+  koşu**, ama canlılığı küçük: halk K0 kadar tok (sepet <%95 sıfır, gıda min 9.713), kapanış
+  0,02, firmalar ayrışıyor (en zengin ÷ en fakir 1,23 → 1,49; 50 oyunun 44'ünde arttı; en
+  büyük firma ciro payı en çok 2.590 → 3.039), yuva marjları açılıyor (gıda 774–859 → 433–1.031),
+  zarar tesis-ayı 139 → 168 bps. Fiyat ortancası yine baz (fiyat ÷ baz 7.914–13.333): üretim
+  talebi izlediği için alış ≈ satış ve formül baza oturuyor. K5s aynı, ücret kararları biraz
+  daha hareketli (artış 95 → 147, indirim 140 → 320/oyun), ortalama ücret yolu değişmiyor.
+- **Ücret tepkisi (K5/K5s) ücreti genel ücretin üstünde gezdiriyor, aşağı indiremiyor**
+  (prim ≥ 0). 500. ayda primli tesis payı %12,5 → K5s %15,3. Toplumun ücreti senaryo sabiti
+  olduğu sürece bu kaldıraç küçük.
+- **Hiçbir koşuda ekonomi büyümüyor.** Yıllık satış 1–60. ay ile 261–500. ay arasında her
+  koşuda ±%1 içinde (K0 31,49 → 31,56 M TL); kadro sabit ya da düşüyor. Fiyat parayı tesisler
+  ve firmalar arasında yeniden dağıtıyor; toplam talep = ihtiyaç × hanenin parası, hanenin
+  parası senaryonun sabit ücretinden geliyor, nüfus da büyümüyor. Fiyat tek başına büyüme
+  getirmez.
+- **Ölçümün gösterdiği sonraki kaldıraç (uygulanmadı, ölçülmedi):** talep tarafı. İki aday,
+  ikisi de kodda görüldü: (1) hanenin geliri: genel ücret senaryo sabiti
+  (`economy.wages[GENERAL]`), şirket kârı ücrete ya da haneye dönmüyor (sahibe giden ve
+  bağımsız kâr payı oyundan çıkıyor; K0'da firmaların sahibine giden 18,5 M TL/oyun); (2)
+  yatırımın mal talebi: iş yeri bedeli "ustalara (dış hesap)" ödeniyor, çelik/kereste/alet
+  tüketmiyor (Vic3'te inşaat mal tüketir). Pazar fiyatı ancak talep oynarsa anlam kazanır;
+  o zaman K4s biçiminde (yumuşatılmış) denenmeli.
+
+### Prototipin kısa yolları
+
+- Satış = o ayın üretimi (stok sayılmadı). Stoklu bu modelde stok fazlası üretimi kısar ve
+  fiyatı yükseltir (ters sinyal); stok sayılsaydı yedek stok (talebin %50'si) fiyatı kalıcı
+  olarak ~%62,5'e çekerdi. İkisi de kalibrasyon sorunu; seçilen Vic3'ün "çıktı"sına en yakın.
+- Alış = tesisin talep kaydı; ara malda yerel sipariş, sipariş de stok hedefinden geliyor.
+- K4 anında; K4s ayrıca ayda %25 yaklaşma (`learning_bps` ile aynı hız). Görev K4'ü anında
+  istiyordu; K4s ek koşudur.
+- Kapalı tesisin fiyatı donuk (eski kural); kapalı yuvada Vic3'teki "alıcı var, satıcı yok →
+  %175" uygulanmadı. Yeniden kuruluş ve kurdurma değerlendirmesi değişmedi (`found` hâlâ
+  maliyet + normal kâr payıyla tahmin ediyor; büyüme teklifleri gerçekleşen kârla).
+- Baz K0'ın 24+ ortalaması, bölge × tür, oyunlardan bağımsız tek tablo; hiç açılmamış yuvada
+  malın bölgeler ortalaması. İki geçişli (K0 koşusu → baz).
+- `pay::raise`'in "fiyat yeni maliyete yetmiyor" şartı pazar fiyatıyla da sınanıyor
+  (K4s'de 164 kez/oyun "PriceTooLow").
+- Negatif marj `min_margin_bps` `i32` yapılarak açıldı; `pay`'daki en düşük fiyat hesabı
+  negatifken ayrı yoldan (K0 birebir aynı kalsın diye). Prim negatif yapılmadı.
+- Tamsayı ve belirlenimcilik korundu (yamalı oyunun kendi hesap denetimleri 450
+  koşuda (9 ayar × 50 oyun) hiç hata vermedi).
+
+### Açık sorular (karar sahibin)
+
+- Pazar fiyatı kalıcı istenirse: anında mı, yumuşatılmış mı; satış üretim mi, stoklu bir
+  tanım mı; baz sabit tablo mu, maliyetten mi?
+- Prim negatif olmalı mı (ücretin genel ücretin altına inmesi; `staff::assign` etkilenir)?
+- Talep kaldıracı: hane geliri mi (ücreti senaryodan ayırmak), inşaatın mal tüketmesi mi?
+- Fiyat güvencesi testi (`check_prices`) maliyet-artı fiyatı sınıyor; pazar fiyatıyla yeniden
+  tanımlanmalı.
+- K1'in `price_crisis`'teki sepet düşüşü ve K2/K3b'nin Marmara/Ege ormanlarını erken
+  kapatmasının sebebi ayrıca incelenmedi.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
