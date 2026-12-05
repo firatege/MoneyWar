@@ -10,7 +10,9 @@
 //!   maldan bu ay istediği ama yerelde alamadığı (dışarıdan aldığı ya da hiç
 //!   alamadığı) miktar, `talep − satış`; ilk adımın üretebildiğiyle sınırlı.
 //! - **Fiyat:** yeni tesisin koyacağı fiyat: birim maliyet (çekirdek kadronun
-//!   bu satışa düşen maaşı dahil) + normal kâr payı.
+//!   bu satışa düşen maaşı dahil) + normal kâr payı. Pazar fiyatı kuralında
+//!   tesis fiyat alıcıdır: fiyat (ve gelir) kapalı pazarın fiyatıdır; normal
+//!   fiyat pazarın fiyatını aşıyorsa kurulmaz (aşağıdaki sınırın yerine).
 //! - **Kâr:** satış × fiyat − açılan bütün işlerin maaşı (çekirdek kadro ve
 //!   yukarı yuvarlanan işçiler dahil; hepsi dolu sayılır) − girdiler − dış
 //!   girdi. Pozitif değilse kurulmaz.
@@ -191,11 +193,18 @@ pub(crate) fn prospect(
         add(sum, mul(input.scale(sales)?, *price)?)
     })?;
     let wages = mul(jobs, seen.wage)?;
+    let normal = normal_price(cost, rules)?;
+    // Pazar fiyatı kuralında yeni tesis fiyat alıcıdır: geliri ve ilk fiyatı
+    // pazarın fiyatıdır; pazar normal fiyatını karşılamıyorsa kurulmaz.
+    let (price, limit) = match rules.market_price {
+        Some(_) => (c.price, c.price),
+        None => (normal, seen.import_price.unwrap_or(c.price)),
+    };
     let found = Prospect {
         levels: u32::try_from(levels).map_err(|_| CompanyError::Overflow)?,
         places,
         sales,
-        price: normal_price(cost, rules)?,
+        price,
         jobs,
         harvest_bps: seen.harvest_bps,
         wages,
@@ -208,7 +217,8 @@ pub(crate) fn prospect(
     // Alıcılar bugün malın varış fiyatını öder; daha ucuza gelen malı ucuz alım
     // olarak almaya devam eder. Hiçbir yerden gelmiyorsa talep kapalı tesisin
     // donmuş fiyatıyla ölçüldü; daha pahalı satacak tesis onu bekleyemez.
-    let is_affordable = found.price <= seen.import_price.unwrap_or(c.price);
+    // Pazar fiyatı kuralında sınır pazarın fiyatıdır (varışlar bazındadır).
+    let is_affordable = normal <= limit;
     Ok((is_affordable && found.profit(plant.base_input_bps)? > 0).then_some(found))
 }
 
@@ -657,8 +667,13 @@ fn rebuilt(
     let labor = (w(seen.wage) * full).div_ceil(output);
     let core = (w(seen.wage) * w(own.core_crew)).div_ceil(sales);
     let cost = labor + unit_inputs + core;
-    let price = cost + cost * w(u64::from(own.normal_margin_bps)) / full;
-    if price > w(seen.import_price.unwrap_or(c.price)) {
+    let normal = cost + cost * w(u64::from(own.normal_margin_bps)) / full;
+    let (price, limit) = if own.market_price.is_some() {
+        (w(c.price), w(c.price))
+    } else {
+        (normal, w(seen.import_price.unwrap_or(c.price)))
+    };
+    if normal > limit {
         return None;
     }
     let efficiency = firm.map_or(Some(full), |f| {

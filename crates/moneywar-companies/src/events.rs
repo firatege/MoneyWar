@@ -193,6 +193,7 @@ pub const fn decision_code(decision: Decision) -> &'static str {
         Decision::SavingCash => "saving_cash",
         Decision::NoPlaces => "no_places",
         Decision::CuttingLosses => "cutting_losses",
+        Decision::BelowCost => "below_cost",
         Decision::CashLimit => "cash_limit",
         Decision::Idle => "idle",
         Decision::InputLimited => "input_limited",

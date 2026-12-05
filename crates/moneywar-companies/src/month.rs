@@ -356,6 +356,12 @@ impl Office<'_> {
         let (values, rules) = (self.setup.values(plant.kind)?, self.rules.of(plant.kind)?);
         let (company, company_report) =
             self.settle((desk, held), &shift, (&now, &done.changes), values, rules)?;
+        let company_report = CompanyReport {
+            unit_cost: self
+                .closed_cost(plant.kind, &company, (&now, shift.sale.demand), rules)?
+                .unwrap_or(company_report.unit_cost),
+            ..company_report
+        };
         let next = Plant {
             kind: plant.kind,
             company,
@@ -369,6 +375,32 @@ impl Office<'_> {
             materials: done.reports,
         };
         Ok((next, report))
+    }
+
+    /// Kapalı tesisin birim maliyeti, yalnız pazar fiyatı kuralında, türü
+    /// bölgedeyse ve malın alıcısı varsa (`demand` > 0): bugünkü ücret ve
+    /// girdiyle bir birimin maliyeti + çekirdek kadronun bu talebe düşen
+    /// maaşı. Pazarın bazı olur (`pricing`): mal hiç gelmiyorsa fiyat bandın
+    /// üst ucuna yürür. Diğer durumlarda `None` (kayıt değişmez).
+    fn closed_cost(
+        &self,
+        kind: Kind,
+        company: &Company,
+        (now, demand): (&Conditions, u64),
+        rules: &TypeRules,
+    ) -> Result<Option<u64>, CompanyError> {
+        let is_present = self.types.get(kind)?.is_present(self.region);
+        let has_yield = company.expected_yield_bps > 0 && rules.output_per_worker > 0;
+        if rules.market_price.is_none() || !company.is_closed() || !is_present || demand == 0 {
+            return Ok(None);
+        }
+        if !has_yield {
+            return Ok(None);
+        }
+        let made =
+            crate::company::unit_cost(now.wage, now.input_cost, company.expected_yield_bps, rules)?;
+        let core = crate::company::core_cost(now.wage, demand, rules)?;
+        add(made, core).map(Some)
     }
 
     /// Yatırım ve kâr payı → fiyat ve beklentiler. `later`, yeni fiyatın
@@ -422,8 +454,14 @@ impl Office<'_> {
             (spending.company, idle_cost(company, later.0, rules)?)
         } else {
             let outlook = market::learn(&updated, later.0, shift.sale.demand, rules)?;
+            // Pazar fiyatı kuralında fiyat ay sonunda pazardan gelir (`pricing`);
+            // bu ayın fiyatından yaklaşır, maliyet-artı adımı atılmaz.
+            let price = match rules.market_price {
+                Some(_) => company.price,
+                None => market::next_price(company.price, &outlook, left, self.month, rules)?,
+            };
             let open = Company {
-                price: market::next_price(company.price, &outlook, left, self.month, rules)?,
+                price,
                 expected_demand: outlook.demand,
                 expected_yield_bps: outlook.yield_bps,
                 expected_fill_bps: outlook.fill_bps,
@@ -1135,6 +1173,8 @@ fn describe(desk: &Desk, shift: &Shift, values: Values) -> CompanyReport {
         opened_public: false,
         payout: 0,
         public_payout: 0,
+        capital: 0,
+        capital_outside: 0,
         closing_cash: shift.cash,
         profit: 0,
         stock_value: values.stock,

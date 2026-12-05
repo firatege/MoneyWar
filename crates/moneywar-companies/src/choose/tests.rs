@@ -131,6 +131,7 @@ fn report(closing: u64) -> FirmReport {
         projects: 0,
         bought: 0,
         excess: 0,
+        called: 0,
         to_owner: 0,
         closing,
     }

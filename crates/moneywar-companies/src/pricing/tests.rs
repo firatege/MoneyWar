@@ -139,3 +139,33 @@ fn a_closed_market_follows_only_what_arrives() {
     };
     assert_eq!(row(&building, 0, flows(0, (100, 150_000), 100, 200)), None);
 }
+
+/// Satıcısı olmayan ama alıcısı olan kapalı pazar (mal hiç gelmiyor): baz
+/// kapalı tesisin bugünkü normal fiyatıdır (`month::closed_cost`), hedef bandın
+/// üst ucu; fiyat oraya yumuşatmayla yürür ve bandın üstüne çıkmaz. Bazı
+/// olmayan (alıcısı yok ya da tür bölgede yok) kapalı pazar donar.
+#[test]
+fn a_market_with_buyers_and_no_sellers_walks_up_the_band() {
+    let closed = Company {
+        capacity: 0,
+        project: None,
+        price: 1_000,
+        ..ready()
+    };
+    let r = row(&closed, 1_200, flows(0, (0, 0), 0, 200)).unwrap();
+    assert_eq!((r.base, r.supply, r.target), (1_200, 0, 2_100));
+    // 1.000 + (2.100 − 1.000) × %25.
+    assert_eq!(r.next_price, 1_275);
+    let mut price = 1_000;
+    for _ in 0..60 {
+        let at = Company {
+            price,
+            ..closed.clone()
+        };
+        price = row(&at, 1_200, flows(0, (0, 0), 0, 200))
+            .unwrap()
+            .next_price;
+    }
+    assert!((2_090..=2_100).contains(&price), "{price}");
+    assert_eq!(row(&closed, 0, flows(0, (0, 0), 0, 200)), None);
+}

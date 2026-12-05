@@ -24,8 +24,11 @@
 //!   yaklaşır, sonra o ayın bandına (baz × alt/üst) kırpılır.
 //!
 //! Kapalı tesisin pazarında yerel satıcı yoktur: yalnız dışarıdan gelen mal
-//! varsa fiyat aynı kuralla onu izler; hiç gelmiyorsa (hane malı, ya da ticaret
-//! yok) fiyat donar. Yapımdaki tesisin fiyatı kuruluş fiyatında kalır.
+//! varsa fiyat aynı kuralla onu izler. Hiç gelmiyorsa ve alıcısı varsa baz,
+//! kapalı tesisin bugünkü maliyetiyle normal fiyatıdır; arz sıfır olduğu için
+//! fiyat yumuşatmayla bandın üst ucuna yürür (Victoria 3: alıcı var, satıcı yok
+//! → %175). Alıcısı da yoksa (ya da tür bölgede yoksa) fiyat donar. Yapımdaki
+//! tesisin fiyatı kuruluş fiyatında kalır.
 
 use moneywar_society::Region;
 use serde::{Deserialize, Serialize};
@@ -302,10 +305,13 @@ fn price_row(
         return Ok(None);
     }
     // Kapalı tesisin pazarında yerel satıcı yoktur: arz yalnız gelenlerdir.
-    let (own, local, supply) = if is_open {
-        (own, flows.local, flows.supply)
+    // Hiç mal gelmiyorsa baz, kapalı tesisin bugünkü maliyetiyle normal
+    // fiyatıdır (alıcısı varsa; `month::closed_cost`): talep arzı aşar, fiyat
+    // üst uca yürür (Victoria 3: alıcı var, satıcı yok).
+    let (local, supply) = if is_open {
+        (flows.local, flows.supply)
     } else {
-        (0, 0, flows.imported)
+        (0, flows.imported)
     };
     let units = add(local, flows.imported)?;
     let value = u128::from(mul(local, own)?) + flows.imported_value;

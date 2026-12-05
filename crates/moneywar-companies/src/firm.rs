@@ -20,6 +20,11 @@ use crate::{
     world::try_regions,
 };
 
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde imzası")]
+const fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
 /// Bir firmanın yatırım kasası.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Firm {
@@ -77,7 +82,7 @@ pub(crate) fn join_reports(
 }
 
 /// Firmanın bir ayı.
-/// `opening + kept + returned = invested + bought + excess + closing`.
+/// `opening + kept + returned = called + invested + bought + excess + closing`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FirmReport {
     /// Ay başındaki kasa.
@@ -103,6 +108,10 @@ pub struct FirmReport {
     pub bought: u64,
     /// Sınırı aşan kasadan sahibine giden.
     pub excess: u64,
+    /// Sermaye çağrılarında tesislere ödediği (`capital`; yalnız pazar fiyatı
+    /// kuralında).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub called: u64,
     /// Sahibine giden bütün para: kâr payının kalmayan kısmı ve `excess`.
     pub to_owner: u64,
     /// Ay sonundaki kasa.
@@ -566,6 +575,7 @@ pub(crate) fn settle(
                 projects: 0,
                 bought: 0,
                 excess,
+                called: 0,
                 to_owner: add(income.payouts - income.kept, excess)?,
                 closing: fund - excess,
             })

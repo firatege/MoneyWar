@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::{
     Build, CompanyError, CompanyReport, CompanyRules, Direction, Firm, FirmReport, FirmRules,
     ForeignReport, ForeignRoute, GateReport, History, Kind, MonthReport, Plant, PriceReport,
-    Purchase, QuoteReport, ResourceRules, Route, TradeRules, books,
+    Purchase, QuoteReport, ResourceRules, Route, TradeRules, books, capital,
     choose::{self, Decided, Site},
     company::Local,
     firm::{self, Owners, Reports},
@@ -126,6 +126,12 @@ type Closed = (
         (Vec<Route>, Vec<ForeignRoute>, Vec<(Kind, u64)>),
         Vec<PriceReport>,
     ),
+);
+
+/// Sermaye çağrısından sonra: bölgeler, firmalar, firma kayıtları ve tesis kayıtları.
+type CalledCapital = (
+    ([Local; Region::COUNT], Vec<Firm>, Vec<FirmReport>),
+    Reports,
 );
 
 /// Kuralları ve senaryosu doğrulanmış simülasyon.
@@ -500,7 +506,37 @@ impl Simulation {
                 book: "kamu kâr payı",
             });
         }
+        let ((locals, firms, firm_reports), reports) =
+            self.call_capital((locals, firms, firm_reports), reports, paying, month)?;
         Ok(((locals, firms, firm_reports, owners.clone()), reports))
+    }
+
+    /// Sermaye çağrısı (`capital`): kasası bitmiş ama fiyatı maliyetini
+    /// karşılayan tesise sahipleri para koyar; kural yoksa hiçbir şey değişmez.
+    fn call_capital(
+        &self,
+        (locals, firms, books): ([Local; Region::COUNT], Vec<Firm>, Vec<FirmReport>),
+        reports: Reports,
+        paying: &Owners,
+        month: u32,
+    ) -> Result<CalledCapital, CompanyError> {
+        let common = &self.rules[0].common;
+        if common.market_price.is_none() {
+            return Ok(((locals, firms, books), reports));
+        }
+        let calls = capital::calls(&locals, &reports, common)?;
+        let (new_firms, new_books, answers) =
+            capital::answer((firms.clone(), books.clone()), paying, &calls)?;
+        let (new_locals, new_reports) = capital::apply(locals.clone(), reports.clone(), &answers)?;
+        let before = (&locals, &reports, firms.as_slice(), books.as_slice());
+        let after = (
+            &new_locals,
+            &new_reports,
+            new_firms.as_slice(),
+            new_books.as_slice(),
+        );
+        capital::check((before, after), paying, common, month)?;
+        Ok(((new_locals, new_firms, new_books), new_reports))
     }
 
     /// Firmaların bu ayki satın alma ve kurdurma kararları; kural yoksa hiçbir

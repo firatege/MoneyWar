@@ -78,6 +78,13 @@ pub struct CompanyReport {
     /// `payout`'un kamu seviyelerine düşen, hazineye giden payı.
     #[serde(skip_serializing_if = "is_zero")]
     pub public_payout: u64,
+    /// Sermaye çağrısıyla ay sonunda kasaya giren (`capital`; yalnız pazar
+    /// fiyatı kuralında): sahiplerin seviyelerine düşen; `capital_outside`
+    /// bunun bağımsız sahiplerden (dışarıdan) gelen kısmı, kalanı firmalardan.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub capital: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub capital_outside: u64,
     pub closing_cash: u64,
 
     pub profit: i64,

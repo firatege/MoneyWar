@@ -36,6 +36,9 @@ pub enum Decision {
     NoPlaces,
     /// Uzun süren zarar yüzünden kadro küçülüyor.
     CuttingLosses,
+    /// Pazar fiyatı birim değişken maliyetin altında: kadro küçülüyor (yalnız
+    /// pazar fiyatı kuralında).
+    BelowCost,
     /// Kasadaki para daha fazla maaşa yetmiyor.
     CashLimit,
     /// Bu ay üretemiyor (hasat ya da girdi yok): yalnız çekirdek kadro kalır.
@@ -62,6 +65,7 @@ impl Decision {
             Self::SavingCash => "kasada az para var",
             Self::NoPlaces => "boş iş yeri yok",
             Self::CuttingLosses => "zarar yüzünden küçülüyor",
+            Self::BelowCost => "fiyat maliyetin altında, küçülüyor",
             Self::CashLimit => "para maaşa yetmiyor",
             Self::Closed => "kapalı",
         }
@@ -197,6 +201,15 @@ fn choose(
         let floor = keep.min(jobs);
         return Ok((jobs.saturating_sub(cut).max(floor), Decision::CuttingLosses));
     }
+    if is_below_cost(company, now, rules)? {
+        // Victoria 3: fiyatı girdi ve ücreti karşılamayan bina ücret ödeyemez,
+        // işçi kaybeder; zarar kesintisiyle aynı adım ve aynı taban.
+        let cut = step_size(jobs, rules.staff_step_bps)?;
+        return Ok((
+            jobs.saturating_sub(cut).max(keep.min(jobs)),
+            Decision::BelowCost,
+        ));
+    }
     if streaks.extra_staff >= rules.cut_months {
         return Ok((jobs.saturating_sub(step), Decision::Cutting));
     }
@@ -224,6 +237,21 @@ fn choose(
         return Ok((opened, Decision::Hiring));
     };
     Ok((jobs, decision))
+}
+
+/// Pazar fiyatı kuralında: fiyat, bir birimin değişken maliyetinin (girdi +
+/// ücret, çekirdek kadro hariç) altında mı? Kural yokken fiyat maliyet-artıdır,
+/// hiç sorulmaz.
+fn is_below_cost(
+    company: &Company,
+    now: &Conditions,
+    rules: &TypeRules,
+) -> Result<bool, CompanyError> {
+    if rules.market_price.is_none() {
+        return Ok(false);
+    }
+    let cost = unit_cost(now.wage, now.input_cost, company.expected_yield_bps, rules)?;
+    Ok(company.price < cost)
 }
 
 /// Çekirdek kadronun işleri, beklenen dolulukla; en az bir (bekçi).
@@ -791,6 +819,36 @@ mod tests {
         assert_eq!(decide(3, false), (95, Decision::CuttingLosses));
         assert_eq!(decide(2, false), (100, Decision::Steady));
         assert_eq!(decide(3, true), (100, Decision::Steady));
+    }
+
+    /// Pazar fiyatı kuralında fiyatı birim değişken maliyetin (girdi + ücret;
+    /// burada 1.070) altında kalan tesis kadroyu adım adım küçültür; çekirdek
+    /// kadronun altına inmez. Kural yokken (maliyet-artı fiyat) hiçbir şey
+    /// değişmez.
+    #[test]
+    fn a_price_taker_below_its_variable_cost_cuts_staff() {
+        let market = rules().with_common(|common| CompanyRules {
+            market_price: Some(crate::pricing::MarketPriceRules {
+                price_follow_bps: 2_500,
+                market_low_bps: 2_500,
+                market_high_bps: 17_500,
+            }),
+            ..common
+        });
+        let at = |price, rules: &TypeRules| {
+            let company = Company { price, ..company() };
+            let plan = plan(&company, &NOW, rules).unwrap();
+            (plan.jobs, plan.decision)
+        };
+        assert_eq!(at(1_069, &market), (95, Decision::BelowCost));
+        assert_eq!(at(1_070, &market), (100, Decision::Steady));
+        assert_eq!(at(1_069, &rules()), (100, Decision::Steady));
+        let core = TypeRules {
+            core_crew: 98,
+            ..market
+        };
+        assert_eq!(at(1_069, &core).1, Decision::BelowCost);
+        assert_eq!(at(1_069, &core).0, 98, "çekirdek kadronun altına inmez");
     }
 
     /// Kapalı tesis (seviyesiz, yapımsız) iş açmaz; kasası olsa da.

@@ -11,6 +11,7 @@
 //! Tasarım: `docs/company-plan.md`.
 
 mod books;
+mod capital;
 mod catalog;
 mod chart;
 mod choose;

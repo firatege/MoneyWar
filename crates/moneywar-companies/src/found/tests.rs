@@ -149,6 +149,46 @@ fn a_dear_import_lets_a_price_above_the_frozen_one_found() {
     assert_eq!(at(None), None);
 }
 
+/// Pazar fiyatı kuralında yeni tesis fiyat alıcıdır: fiyatı ve geliri kapalı
+/// pazarın fiyatıdır (varış fiyatı değil); normal fiyat (1.163) pazarın
+/// fiyatını aşıyorsa kurulmaz. Kuruluş denetimi aynı hesabı yeniden yapar.
+#[test]
+fn a_price_taker_is_founded_at_the_market_price() {
+    let market = rules(0).with_common(|common| crate::CompanyRules {
+        market_price: Some(crate::MarketPriceRules {
+            price_follow_bps: 2_500,
+            market_low_bps: 2_500,
+            market_high_bps: 17_500,
+        }),
+        ..common
+    });
+    let at = |price, import_price| {
+        let plant = Plant {
+            company: Company {
+                price,
+                ..closed().company
+            },
+            ..closed()
+        };
+        let seen = Seen {
+            import_price,
+            ..seen(10_000)
+        };
+        let p = prospect(&plant, &seen, &market, true).unwrap();
+        let again = rebuilt(&plant, &seen, &market, (None, None));
+        assert_eq!(
+            p.as_ref().map(|p| (p.price, p.sales)),
+            again.map(|r| (r.price, r.sales))
+        );
+        p
+    };
+    let p = at(1_500, Some(1_000)).unwrap();
+    // Kâr 280 × 1.500 − 11 × 9.500 − 280 × 402 − 280 × 328 = 111.100.
+    assert_eq!((p.price, p.profit(10_000).unwrap()), (1_500, 111_100));
+    assert!(at(1_163, None).is_some());
+    assert_eq!(at(1_162, Some(5_000)), None);
+}
+
 /// Hasat yoksa, girdi gelemiyorsa, tür bölgede yoksa ya da tesis açıksa
 /// (ya da kuruluyorsa) hesap yoktur.
 #[test]
