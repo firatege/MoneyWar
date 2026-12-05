@@ -1,7 +1,7 @@
 # Bölge haritası planı
 
-Durum: araştırma ve prototip (2026-12-04). Repoda kod değişmedi; yalnız bu belge eklendi.
-Prototip ve üretim araçları geçici çalışma klasöründe duruyor (aşağıda "Dosyalar").
+Durum: 1. aşama ve ay kaydırıcısı (2. aşama) uygulandı, 3. aşamanın bağlantısı da var
+(2026-12-04; ayrıntı en altta "Uygulanan"). Araştırma ve prototip aşağıda olduğu gibi duruyor.
 
 Amaç: şirket oyununun yedi bölgesini gerçek Türkiye haritası üstünde göstermek.
 Bölgeye tıklayınca o bölgenin sayıları görünür. Oyun henüz oynanmıyor, sayfa yalnız izlemek için.
@@ -140,3 +140,37 @@ Kök: `/tmp/claude-1000/s/469475161180/scratchpad/map/`
 - `tools/`: `build.sh`, `extract_tr.py`, `clean_svg.py`, `regions.csv`, `cities.geojson`, `gen_sample.py` (örnek veri), `assemble.py` (prototip sayfasını birleştirir).
 - `proto/index.html` (+ `harita.css`, `harita.js`, `data.json`): bağımsız prototip, dış kaynak yok. Veri **örnek**, gerçek oyun çıktısı değil; alan adları `MonthReport`'tan.
 - `shots/`: 1440 ve 375 piksel ekran görüntüleri, klavye odak görüntüsü.
+
+## Uygulanan (2026-12-04)
+
+- Harita `crates/moneywar-companies/assets/turkiye-bolgeler.svg` (prototiptekinin aynısı),
+  araçlar `crates/moneywar-companies/assets/map-tools/` (`build.sh`, `extract_tr.py`,
+  `clean_svg.py`, `regions.csv`, `cities.geojson`, Türkçe `README.md`). Plandaki
+  `tools/map/` yerine burası seçildi. `gen_sample.py` ve `assemble.py` alınmadı (örnek veri).
+- `src/map.rs`: `map_data`, `summaries`, `snapshot_months`; `src/map/page.rs`:
+  `render_map_page(history, names, senaryo)`. Veri ülke senaryosunun firmalı oyunundan
+  (`together` + `country.json`, 500 ay; ülke sayfasının ilk bölümüyle aynı `History`).
+- Anlık görüntü 12 ayda bir + son ay (12, 24, …, 492, 500: 42 tane). Tesis satırları JSON'da
+  dizi (`facility_fields`), sayfa ~400 KB (gzip ~76 KB); kaydırıcı bu yüzden 1. aşamayla
+  birlikte geldi.
+- Betiksiz: SVG bölgeleri ve sıralı listedeki bölgeler `#bolge-<kimlik>` bağlantısı;
+  her bölgenin son ay paneli Rust'ta yazılır, CSS `:target` ile açılır; renk işsizlik.
+  Betikle (`web/public/sirketler/harita.js`): renk seçimi, ay kaydırıcısı, panel JSON'dan.
+- Panelde "Bu bölgenin olayları" → `/sirketler/kayit.html?region=<numara>` (kayıt
+  görüntüleyicisinin okuduğu süzgeç adı; numara `Region::ALL` sırası). Kayıttaki oyunlar
+  haritanın oyunuyla aynı değildir (kayıt `LivePlan`'ın oyunlarıdır).
+- Sayılar (hepsi simülasyondan): nüfus, işsizlik, refah (`State`); ortalama maaş, sepet,
+  bölgeler arası satış (`RegionReport`); tesisin seviyesi (`Holdings::total`), çalışan / iş,
+  fiyat, aylık kâr (`CompanyReport`); gıda tesisinin ay sonu stoğu (`Company::stock`) ve
+  ayın satışına göre kaç ay yettiği; sahipler (`Holdings::holders` +
+  `independent_levels`, bölgedeki bütün tesislerin toplamı); yurt dışına satış ve ithalat
+  (`ForeignReport::routes`, mal × pazar). Listeler en büyük 5 kalem + toplam.
+- Prototipten düşen ya da değişen: bölgeler arası satışta varış bölgesi yok (yalnız mal;
+  `RegionReport::exported` mal başına); tesis seviyesinin yanındaki çubuk işaretleri
+  (en çok 10) kalktı, gerçek seviyeler 18–121 olduğundan hepsi dolu görünüyordu.
+- Renk ölçeği (5. bölümdeki kuraldan sapma): bütün anlık görüntülerin değerlerinden
+  **eşit sayılı** beş sınıf (beşte birlikler), eşit aralık değil. Eşit aralıkta ilk
+  yılların yüksek işsizliği (%17,7'ye kadar) yüzünden son ayda yedi bölgenin hepsi aynı
+  sınıfa düşüyordu. Ölçek yine bütün aylardan, lejant kaydırınca değişmez; aynı sınır
+  bir kez sayılır (gıda stoğu gibi dar aralıklarda sınıf beşten az olur, renkler uçlara
+  yayılır). Kural Rust'ta (`Scale`) ve `harita.js`'te aynı.

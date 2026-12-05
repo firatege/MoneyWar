@@ -1,0 +1,16 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","properties":{"name":"İstanbul","rank":1},"geometry":{"type":"Point","coordinates":[28.979,41.015]}},
+{"type":"Feature","properties":{"name":"Ankara","rank":0},"geometry":{"type":"Point","coordinates":[32.854,39.920]}},
+{"type":"Feature","properties":{"name":"İzmir","rank":1},"geometry":{"type":"Point","coordinates":[27.143,38.423]}},
+{"type":"Feature","properties":{"name":"Bursa","rank":2},"geometry":{"type":"Point","coordinates":[29.061,40.183]}},
+{"type":"Feature","properties":{"name":"Antalya","rank":2},"geometry":{"type":"Point","coordinates":[30.713,36.897]}},
+{"type":"Feature","properties":{"name":"Adana","rank":2},"geometry":{"type":"Point","coordinates":[35.321,37.000]}},
+{"type":"Feature","properties":{"name":"Konya","rank":2},"geometry":{"type":"Point","coordinates":[32.485,37.871]}},
+{"type":"Feature","properties":{"name":"Samsun","rank":2},"geometry":{"type":"Point","coordinates":[36.330,41.287]}},
+{"type":"Feature","properties":{"name":"Trabzon","rank":2},"geometry":{"type":"Point","coordinates":[39.717,41.003]}},
+{"type":"Feature","properties":{"name":"Erzurum","rank":2},"geometry":{"type":"Point","coordinates":[41.276,39.905]}},
+{"type":"Feature","properties":{"name":"Diyarbakır","rank":2},"geometry":{"type":"Point","coordinates":[40.230,37.914]}},
+{"type":"Feature","properties":{"name":"Gaziantep","rank":2},"geometry":{"type":"Point","coordinates":[37.378,37.066]}},
+{"type":"Feature","properties":{"name":"Van","rank":2},"geometry":{"type":"Point","coordinates":[43.377,38.494]}},
+{"type":"Feature","properties":{"name":"Kayseri","rank":2},"geometry":{"type":"Point","coordinates":[35.483,38.721]}}
+]}

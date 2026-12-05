@@ -1,0 +1,282 @@
+/* Basılı atlas: kâğıt, mürekkep, taranmış deniz. Dış kaynak yok.
+   Sayfa: company-report site -> /sirketler/harita.html; betik: harita.js. */
+:root {
+  --paper: #f2eadb;
+  --paper-deep: #e7dbc2;
+  --paper-edge: #d9c9a8;
+  --ink: #261d14;
+  --ink-soft: #5a4a37;
+  --ink-faint: #8a7860;
+  --sea: #cad9d3;
+  --sea-line: #9fb8ae;
+  --sea-text: #3f6a5f;
+  --land-other: #e3d7bd;
+  --focus: #1d4f8c;
+  --c0: #f4e6bf;
+  --c1: #e8c27f;
+  --c2: #d39552;
+  --c3: #ad613a;
+  --c4: #7a3826;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", Georgia, serif;
+  --sans: "Gill Sans", "Gill Sans MT", "Seravek", "Trebuchet MS", "DejaVu Sans", sans-serif;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  color: var(--ink);
+  background:
+    radial-gradient(120% 80% at 50% 0%, #f7f1e5 0%, var(--paper) 55%, var(--paper-deep) 100%);
+  font: 16px/1.5 var(--serif);
+  font-variant-numeric: oldstyle-nums;
+  min-height: 100vh;
+}
+
+a { color: var(--ink); }
+
+.topnav {
+  display: flex; flex-wrap: wrap; gap: .25rem 1.1rem;
+  padding: .6rem clamp(1rem, 4vw, 3rem);
+  font: 600 .74rem/1.4 var(--sans); letter-spacing: .12em; text-transform: uppercase;
+  border-bottom: 1px solid var(--paper-edge);
+}
+.topnav a { color: var(--ink-soft); text-decoration: none; padding: .15rem 0; }
+.topnav a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.topnav a[aria-current] { color: var(--ink); border-bottom: 2px solid var(--c3); }
+
+.masthead {
+  padding: clamp(1.2rem, 3vw, 2.4rem) clamp(1rem, 4vw, 3rem) .6rem;
+}
+.kicker {
+  margin: 0; font: 600 .72rem/1 var(--sans); letter-spacing: .22em; text-transform: uppercase; color: var(--c3);
+}
+h1 {
+  margin: .35rem 0 .2rem;
+  font-weight: 400; font-size: clamp(2rem, 1.2rem + 3.4vw, 3.6rem); line-height: 1.02; letter-spacing: -.01em;
+}
+h1 .amp { font-style: italic; color: var(--c3); }
+.sub { margin: 0; color: var(--ink-soft); font-style: italic; }
+.sub output { font-style: normal; font-variant-numeric: lining-nums tabular-nums; color: var(--ink); font-weight: 600; }
+
+.layout {
+  display: grid; gap: 1.4rem;
+  padding: .8rem clamp(.75rem, 4vw, 3rem) 3rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 1000px) {
+  .layout { grid-template-columns: minmax(0, 1fr) minmax(360px, 470px); align-items: start; }
+  .ranking { grid-column: 1; }
+  .rank { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  .panel { position: sticky; top: 1rem; }
+}
+
+/* ---------- Harita levhası ---------- */
+.plate {
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  outline: 1px solid var(--ink); outline-offset: 4px;
+  box-shadow: 0 1px 0 var(--paper-edge), 0 18px 40px -24px rgba(60, 40, 15, .55);
+  padding: clamp(.6rem, 1.6vw, 1.1rem);
+  margin: 6px;
+}
+
+.controls {
+  display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; align-items: end; justify-content: space-between;
+  padding-bottom: .7rem; margin-bottom: .7rem; border-bottom: 1px solid var(--paper-edge);
+}
+.metric { border: 0; margin: 0; padding: 0; min-width: 0; }
+.metric legend, .month label {
+  font: 600 .68rem/1 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-soft);
+  margin-bottom: .4rem; padding: 0;
+}
+.metric-options { display: flex; flex-wrap: wrap; gap: .3rem; }
+.metric-options label {
+  position: relative; cursor: pointer;
+  font: .85rem/1 var(--sans); padding: .45rem .65rem;
+  border: 1px solid var(--ink-faint); border-radius: 2px; background: #f8f3e8; color: var(--ink);
+  transition: background-color .15s var(--ease), border-color .15s var(--ease);
+}
+.metric-options input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.metric-options label:hover { border-color: var(--ink); background: #fffaf0; }
+.metric-options label:has(input:checked) { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.metric-options label:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.month { display: grid; gap: .1rem; min-width: min(260px, 100%); flex: 1 1 220px; max-width: 360px; }
+.month input { width: 100%; accent-color: var(--c3); height: 28px; }
+.month input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.map-frame { position: relative; margin: 0; }
+
+.credit { margin: .6rem 0 0; font: .74rem/1.4 var(--sans); color: var(--ink-soft); }
+
+/* ---------- SVG atlas ---------- */
+.atlas { display: block; width: 100%; height: auto; border: 1px solid var(--ink-soft); background: var(--sea); }
+.atlas .sea { fill: var(--sea); }
+.atlas .sea-lines { fill: url(#sea-hatch); }
+.atlas .hatch { stroke: var(--sea-line); stroke-width: .7; }
+.atlas .coast-glow { fill: none; stroke: #e5eee9; stroke-width: 9; stroke-linejoin: round; opacity: .9; }
+.atlas .neighbour { fill: var(--land-other); stroke: var(--ink-faint); stroke-width: .6; stroke-dasharray: 3 2; }
+
+.atlas .region path {
+  fill: var(--c0); stroke: none; cursor: pointer;
+  transition: fill .35s var(--ease), filter .2s var(--ease);
+}
+.atlas .region[data-class="0"] path { fill: var(--c0); }
+.atlas .region[data-class="1"] path { fill: var(--c1); }
+.atlas .region[data-class="2"] path { fill: var(--c2); }
+.atlas .region[data-class="3"] path { fill: var(--c3); }
+.atlas .region[data-class="4"] path { fill: var(--c4); }
+.atlas .region:hover path { filter: brightness(1.08) saturate(1.1); }
+.atlas .region { outline: none; }
+.atlas .selection { fill: none; stroke: var(--ink); stroke-width: 3.4; stroke-linejoin: round; pointer-events: none; }
+.atlas .focus-ring { fill: none; stroke: var(--focus); stroke-width: 4.5; stroke-dasharray: 8 4; pointer-events: none; }
+
+.atlas .province-lines { fill: none; stroke: var(--ink); stroke-opacity: .28; stroke-width: .55; pointer-events: none; }
+.atlas .region-lines { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 6 2 1.5 2; pointer-events: none; }
+.atlas .coast { fill: none; stroke: var(--ink); stroke-width: 1.3; pointer-events: none; }
+
+.atlas text { pointer-events: none; font-family: var(--serif); paint-order: stroke; stroke-linejoin: round; }
+.atlas .seas text { fill: var(--sea-text); font-size: 15px; font-style: italic; letter-spacing: .32em; stroke: var(--sea); stroke-width: 3; }
+.atlas .neighbours text { fill: var(--ink-faint); font: 600 9.5px var(--sans); letter-spacing: .2em; text-transform: uppercase; stroke: var(--land-other); stroke-width: 3; }
+.atlas .cities circle { fill: var(--paper); stroke: var(--ink); stroke-width: 1.2; }
+.atlas .cities .capital circle { fill: var(--ink); r: 3.6; }
+.atlas .cities text { fill: var(--ink); font-size: 10.5px; stroke: rgba(242, 234, 219, .85); stroke-width: 2.6; }
+.atlas .labels text {
+  fill: var(--ink); font-size: 17px; font-variant: small-caps; letter-spacing: .14em; text-anchor: middle;
+  stroke: rgba(246, 239, 226, .92); stroke-width: 4;
+}
+.atlas .labels text.is-selected { font-weight: 700; }
+.atlas .labels .short { display: none; }
+
+.cartouche {
+  position: absolute; right: 1.2%; bottom: 2.5%;
+  background: rgba(246, 240, 228, .94); border: 1px solid var(--ink); outline: 1px solid var(--paper-edge); outline-offset: -4px;
+  padding: .5rem .7rem .45rem; width: max-content;
+  font: .74rem/1.3 var(--sans);
+}
+.legend-title { margin: 0 0 .3rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; font-size: .66rem; }
+.legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 2.2rem); }
+.legend .sw { display: block; height: 11px; border: 1px solid var(--ink); border-right-width: 0; }
+.legend li:last-child .sw { border-right-width: 1px; }
+.legend-scale { margin: .2rem 0 0; display: flex; justify-content: space-between; gap: 1rem; font-size: .68rem; color: var(--ink-soft); font-variant-numeric: lining-nums tabular-nums; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.month-value { font: 700 .9rem/1 var(--serif); letter-spacing: 0; color: var(--ink); font-variant-numeric: lining-nums tabular-nums; text-transform: none; margin-left: .3rem; }
+
+/* ---------- Panel ---------- */
+.panel {
+  background: #f8f2e6;
+  border: 1px solid var(--ink);
+  border-top: 6px double var(--ink);
+  padding: 1rem 1.1rem 1.2rem;
+  margin: 6px;
+}
+.panel:focus { outline: none; }
+.panel:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.panel-hint { margin: 0; color: var(--ink-soft); font-style: italic; }
+.panel h2 { margin: 0 0 .6rem; font-size: 1.9rem; font-weight: 400; line-height: 1.05; display: flex; gap: .55rem; align-items: center; }
+.panel h2 .chip { width: .9rem; height: .9rem; border: 1px solid var(--ink); flex: none; }
+.panel h3 {
+  margin: 1.2rem 0 .45rem; padding-bottom: .2rem; border-bottom: 1px solid var(--ink);
+  font: 700 .7rem/1 var(--sans); letter-spacing: .18em; text-transform: uppercase;
+}
+.panel h4 { margin: 0 0 .2rem; font: 600 .74rem/1.2 var(--sans); color: var(--ink-soft); }
+
+.figures { display: grid; grid-template-columns: 1fr 1fr; gap: .1rem 1rem; margin: 0; }
+.figures div { padding: .4rem 0; border-bottom: 1px dotted var(--ink-faint); }
+.figures dt { font: .7rem/1.2 var(--sans); color: var(--ink-soft); letter-spacing: .04em; }
+.figures dd { margin: 0; font-size: 1.35rem; line-height: 1.15; font-variant-numeric: lining-nums tabular-nums; }
+.figures dd small { font-size: .7rem; color: var(--ink-soft); font-family: var(--sans); }
+.figures .lead { grid-column: 1 / -1; }
+.figures .lead dd { font-size: 2.1rem; }
+
+.scroll { overflow-x: auto; }
+.scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.plants { width: 100%; border-collapse: collapse; font: .82rem/1.3 var(--sans); font-variant-numeric: lining-nums tabular-nums; }
+.plants th, .plants td { padding: .32rem .3rem; text-align: right; border-bottom: 1px solid var(--paper-edge); white-space: nowrap; }
+.plants th:first-child, .plants td:first-child { text-align: left; white-space: normal; }
+.plants thead th { font-size: .66rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); border-bottom: 1px solid var(--ink); }
+.plants .neg { color: #9b2c1c; }
+
+.owners { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; font: .82rem/1.2 var(--sans); }
+.owners li { display: grid; grid-template-columns: 6.5rem 1fr 3.2rem; gap: .6rem; align-items: center; }
+.owners .track { display: block; }
+.owners .bar { display: block; height: .62rem; background: repeating-linear-gradient(-45deg, var(--c3) 0 3px, var(--c2) 3px 5px); border: 1px solid var(--ink); }
+.owners .n { text-align: right; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+
+.trade { margin: 0; display: grid; gap: .45rem; font: .82rem/1.35 var(--sans); }
+.trade > div { display: grid; grid-template-columns: 7.5rem 1fr; gap: .6rem; border-bottom: 1px dotted var(--ink-faint); padding-bottom: .35rem; }
+.trade dt { color: var(--ink-soft); font-weight: 600; }
+.trade dd { margin: 0; }
+.trade ul { list-style: none; margin: 0; padding: 0; }
+.trade li { font-variant-numeric: lining-nums tabular-nums; }
+.trade li span { color: var(--ink-soft); }
+.trade .none { color: var(--ink-faint); font-style: italic; }
+
+/* ---------- Sıralama ---------- */
+.ranking h2 { font-weight: 400; font-size: 1.5rem; margin: .4rem 0 .6rem; }
+.rank { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.rank button, .rank a {
+  width: 100%; display: grid; grid-template-columns: 1.6rem 1fr auto; gap: .6rem; align-items: center;
+  padding: .55rem .7rem; text-align: left; cursor: pointer;
+  font: .95rem/1.2 var(--serif); color: var(--ink);
+  background: #f8f2e6; border: 1px solid var(--ink-faint); border-left: 8px solid var(--c0); border-radius: 0;
+  transition: transform .15s var(--ease), border-color .15s var(--ease), box-shadow .15s var(--ease);
+}
+.rank a { text-decoration: none; }
+.rank button:hover, .rank a:hover { border-color: var(--ink); box-shadow: 3px 3px 0 var(--paper-edge); transform: translate(-1px, -1px); }
+.rank button:active, .rank a:active { transform: translate(1px, 1px); box-shadow: none; }
+.rank button:focus-visible, .rank a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.rank button[aria-pressed="true"] { border-color: var(--ink); background: #fffaf0; font-weight: 700; }
+.rank .pos { font: 700 .75rem/1 var(--sans); color: var(--ink-soft); }
+.rank .val { font: .85rem/1 var(--sans); font-variant-numeric: lining-nums tabular-nums; }
+
+.noscript { padding: 0 clamp(1rem, 4vw, 3rem); font-style: italic; }
+
+/* ---------- Dar ekran ---------- */
+@media (max-width: 640px) {
+  .atlas .labels text { font-size: 36px; letter-spacing: .04em; stroke-width: 7; }
+  .atlas .labels .full { display: none; }
+  .atlas .labels .short { display: inline; }
+  .atlas .cities text, .atlas .neighbours text { display: none; }
+  .atlas .seas text { font-size: 24px; letter-spacing: .2em; }
+  .atlas .seas text:nth-child(n+3) { display: none; }
+  .atlas .province-lines { stroke-width: 1; }
+  .atlas .region-lines { stroke-width: 2.6; }
+  .atlas .coast { stroke-width: 2.2; }
+  .atlas .cities circle { r: 4; }
+  .cartouche { position: static; max-width: none; margin-top: .5rem; }
+  .figures .lead dd { font-size: 1.8rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* ---------- Renk sınıfları (data-class: 0–4) ---------- */
+.sw[data-class="0"], .chip[data-class="0"] { background: var(--c0); }
+.sw[data-class="1"], .chip[data-class="1"] { background: var(--c1); }
+.sw[data-class="2"], .chip[data-class="2"] { background: var(--c2); }
+.sw[data-class="3"], .chip[data-class="3"] { background: var(--c3); }
+.sw[data-class="4"], .chip[data-class="4"] { background: var(--c4); }
+.rank [data-class="0"] { border-left-color: var(--c0); }
+.rank [data-class="1"] { border-left-color: var(--c1); }
+.rank [data-class="2"] { border-left-color: var(--c2); }
+.rank [data-class="3"] { border-left-color: var(--c3); }
+.rank [data-class="4"] { border-left-color: var(--c4); }
+
+/* ---------- Betiksiz paneller: tıklanan bölge :target olur ---------- */
+.region-panel { display: none; }
+.region-panel:target { display: block; }
+.panel:has(.region-panel:target) .panel-hint { display: none; }
+.js .region-panel { display: none !important; }
+.panel-month { margin: -.4rem 0 .4rem; font: .74rem/1.3 var(--sans); color: var(--ink-soft); }
+.trade .total { color: var(--ink-faint); font-size: .76rem; }
+.events { margin: 1rem 0 0; font: 600 .82rem/1.4 var(--sans); }
+.events a { color: var(--ink); text-underline-offset: 3px; }
+.events a:hover { color: var(--c4); }
+.events a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.atlas .region:focus-visible path { stroke: var(--focus); stroke-width: 3; }
+.js .atlas .region:focus-visible path { stroke: none; }

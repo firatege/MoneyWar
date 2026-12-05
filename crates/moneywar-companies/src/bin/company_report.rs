@@ -10,12 +10,12 @@
 //! - `food`: eski gönderilen oyun (`scenarios/food.json`), `report.html`; iz denetiminin
 //!   regresyon tabanı olarak duruyor.
 //! - `site <dizin>`: web sitesinin `/sirketler/` sayfaları: ülke `index.html`,
-//!   gıda `gida.html`; başlıkları ayrı, aralarında ve canlı oyuna bağlantı var
-//!   (Docker imajı yapılırken üretilir).
+//!   gıda `gida.html`, bölge haritası `harita.html`; başlıkları ayrı, aralarında ve canlı
+//!   oyuna bağlantı var (Docker imajı yapılırken üretilir).
 
 use std::{error::Error, fs, path::Path, process::ExitCode};
 
-use moneywar_companies::{CompanyRules, Section, Shock, Simulation, render_html};
+use moneywar_companies::{CompanyRules, Section, Shock, Simulation, render_html, render_map_page};
 use moneywar_society::{Event, Job, Region, Scenario, Supply};
 
 const BASELINE: &str = include_str!("../../../moneywar-society/scenarios/baseline.json");
@@ -99,24 +99,38 @@ fn generate_country(dir: &Path) -> Result<(), Box<dyn Error>> {
 
 /// Sayfanın kütüphanedeki ortak başlığı; sitede sayfa başına değişir.
 const PAGE_TITLE: &str = "<title>Gıda ve ham madde şirketleri</title>";
-const SITE_NAV: &str = r#"<nav class="muted"><a href="/">Canlı oyun</a> · <a href="/sirketler/">Ülke senaryosu</a> · <a href="/sirketler/gida.html">Gıda senaryosu</a> · <a href="/sirketler/kayit.html">Oyun kaydı</a></nav>"#;
+const SITE_NAV: &str = r#"<nav class="muted"><a href="/">Canlı oyun</a> · <a href="/sirketler/">Ülke senaryosu</a> · <a href="/sirketler/gida.html">Gıda senaryosu</a> · <a href="/sirketler/kayit.html">Oyun kaydı</a> · <a href="/sirketler/harita.html">Harita</a></nav>"#;
 
-/// Sitenin iki sayfası (`/sirketler/`): ülke `index.html`, gıda `gida.html`.
+/// Sitenin sayfaları (`/sirketler/`): ülke `index.html`, gıda `gida.html` ve
+/// bölge haritası `harita.html` (ülke sayfasının ilk bölümüyle aynı oyun; CSS
+/// ve betiği `web/public/sirketler/`'de).
 fn generate_site(dir: &Path) -> Result<(), Box<dyn Error>> {
-    let country = render_html(&[country()?, dear_oil()?]);
+    let main = country()?;
+    let map = render_map_page(&main.history, &main.names, MAP_SCENARIO)?;
+    let country = render_html(&[main, dear_oil()?]);
     let food = render_html(&food_sections()?);
     fs::create_dir_all(dir)?;
     let pages = [
-        ("index.html", "Şirket oyunu: ülke senaryosu", &country),
-        ("gida.html", "Şirket oyunu: gıda senaryosu", &food),
+        (
+            "index.html",
+            site_page(&country, "Şirket oyunu: ülke senaryosu")?,
+        ),
+        (
+            "gida.html",
+            site_page(&food, "Şirket oyunu: gıda senaryosu")?,
+        ),
+        ("harita.html", map),
     ];
-    for (name, title, html) in pages {
+    for (name, html) in pages {
         let path = dir.join(name);
-        fs::write(&path, site_page(html, title)?)?;
+        fs::write(&path, html)?;
         println!("Sayfa: {}", path.canonicalize()?.display());
     }
     Ok(())
 }
+
+/// Haritanın başlığındaki senaryo adı.
+const MAP_SCENARIO: &str = "Ülke senaryosu, firmalı, 500 ay";
 
 /// Sayfaya kendi başlığını ve site bağlantılarını koyar.
 fn site_page(html: &str, title: &str) -> Result<String, Box<dyn Error>> {
@@ -313,6 +327,7 @@ mod tests {
         assert!(page.contains("<title>Şirket oyunu: ülke senaryosu</title>"));
         assert!(page.contains("<body>\n<nav") && page.contains("/sirketler/gida.html"));
         assert!(page.contains("/sirketler/kayit.html"));
+        assert!(page.contains("/sirketler/harita.html"));
         assert!(!page.contains("<script"));
         assert!(site_page("<html></html>", "x").is_err());
     }
