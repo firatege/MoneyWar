@@ -3650,6 +3650,28 @@ hazinenin rezerv üstü bütününe çıkıyor ve alım gıda fiyatını bandın
 canlandırır, sorunu çözmez. `sur` ve `all` iki güvenceyi kırıyor, açılmamalı. Büyüme için
 sonraki adım toplumdaki hane harcama/birikim kuralı (salt okunur crate; ayrı onay ister).
 
+## Sahip geliri ve firma kasası sınırı açıldı (`owncap`), 2026-12-06
+
+**Sahibin kararı:** önceki bölümün bütün koşulları tutan `owncap` deneyi ülkede açılır.
+`country.json`'da `state.owner_income: {}` ve `firms.cap_months: 0` (başka değişiklik yok;
+dosya s28'in `country.owncap.json`'uyla JSON olarak aynı). Kod değişmedi.
+
+- **Ölçüm:** s28'deki `owncap` sütunu (50 oyun × 500 ay; birim satış bir kez +%2, işsizlik
+  −36 kişi, zarar ayı 157 → 134, kapanış 0, sepet <%95 0, gıda min 13.513). Pazar fiyatı
+  ölçümünün (aşağıdaki bölüm) kontrol sütunu bu oyundur.
+- **İz:** `worlds/trace-country.json` yeniden kaydedildi (20/20); `worlds/trace.json` yeniden
+  kaydedilmeden 100/100.
+- **Testler:** 538 test geçti. Dokunulan tek dosya `tests/owners.rs`: üç testin kontrolü
+  eskiden anahtarsız ülke dosyasıydı; şimdi `control()` iki anahtarı bir kopyadan kaldırarak
+  (sahip geliri yok, `cap_months` 12) aynı oyunu kuruyor, üç test öncekiyle bit bit aynı oyunları
+  karşılaştırıyor. Yeni test `the_country_returns_owner_income`: ülke dosyasında iki anahtar
+  açık ve sahip geliri hanelere dağıtılıyor.
+- **Rapor ve harita:** `company-report site` ile üç sayfa üretildi, öncekiyle metin olarak
+  karşılaştırıldı (NaN/boş yok; sahiplik tablosunda bağımsız seviye 647 → 677, firmalar
+  680–727 → 691–708). Sayfada sahip gelirinin ayrı bir satırı yok (devlet bütçesi tablosu yalnız
+  devletin gelirini gösteriyor; sahip geliri devlet geliri değil); eklenmedi. Tarayıcıda
+  bakılmadı.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.

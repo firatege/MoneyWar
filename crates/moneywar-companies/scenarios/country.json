@@ -164,7 +164,8 @@
     "education": { "step_bps": 1000, "max_bps": 10000, "cost_wage_bps": 500 },
     "education_demand": { "need_months": 12, "step_bps": 500, "max_bps": 2000,
                           "cost_wage_bps": 1500 },
-    "export_support": { "max_bps": 500 }
+    "export_support": { "max_bps": 500 },
+    "owner_income": {}
   },
   "foreign": {
     "gateways": ["marmara", "ege", "akdeniz", "karadeniz", "dogu_anadolu", "guneydogu_anadolu"],
@@ -257,7 +258,7 @@
   "firms": {
     "start_fund": 15407146,
     "keep_bps": 7500,
-    "cap_months": 12,
+    "cap_months": 0,
     "cap_payout_months": 12,
     "input_bps": [9100, 9325, 9550, 9775, 10000],
     "deals": {

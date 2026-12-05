@@ -16,8 +16,18 @@ use serde_json::{Value, json};
 
 const COUNTRY: &str = include_str!("../scenarios/country.json");
 
+/// Kontrol: sahibin kararından önceki ülke (sahip geliri yok, firma kasası
+/// sınırı 12 aylık gider). Ülke dosyası iki anahtarı da açık taşır; kontrol
+/// onları bir kopyadan kaldırarak kurulur.
+fn control(v: &mut Value) {
+    v["state"].as_object_mut().unwrap().remove("owner_income");
+    v["firms"]["cap_months"] = json!(12);
+}
+
+/// Kontrol üstüne `edit`.
 fn rules(edit: impl Fn(&mut Value)) -> Result<CompanyRules, moneywar_companies::CompanyError> {
     let mut value: Value = serde_json::from_str(COUNTRY).unwrap();
+    control(&mut value);
     edit(&mut value);
     CompanyRules::from_json(&value.to_string())
 }
@@ -129,4 +139,18 @@ fn the_surplus_budget_spends_above_the_reserve() {
     assert!(last(&spent) < last(&plain));
     let without = rules(|v| v["state"]["budget"]["spend_surplus"] = json!(true));
     assert!(without.is_err(), "fazlayı harcamak devlet alımı ister");
+}
+
+/// Ülke dosyasında iki anahtar açık: her ay sahip geliri raporlanır ve
+/// hanelere dağıtılır; firma kasası sınırı başlangıç parasıdır.
+#[test]
+fn the_country_returns_owner_income() {
+    let value: Value = serde_json::from_str(COUNTRY).unwrap();
+    assert_eq!(value["state"]["owner_income"], json!({}));
+    assert_eq!(value["firms"]["cap_months"], json!(0));
+    let live = play(&CompanyRules::from_json(COUNTRY).unwrap(), 36);
+    let given: u64 = (live.reports().iter())
+        .map(|r| r.state.owner_income.unwrap().given)
+        .sum();
+    assert!(given > 0);
 }
