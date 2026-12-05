@@ -1348,3 +1348,95 @@ satır satır aynı (izler 100/100 ve 20/20, `tests/buying.rs`).
   sınar (bedel = teslim × (fiyat + taşıma), mal bütçesi ve ayın parası içinde, teslim ≤
   istek). Olaylar `state.buy`, `state.tender`; `kayit.js` "devlet alımı", "devlet ihalesi";
   rapor sayfasında devlet bölümüne alım tablosu.
+
+#### İş C: ölçüm (ülke, 50 × 500, eşli)
+
+Kontrol K0 = İş A sonrası ülke (`c0`; `a1` ile oyun oyun aynı). Mal listesi ve teslim yeri
+(en çok işsizli bölge) her koşuda aynı; ihalede `bid_bps` 5.000 (sahip adına: tesis beklenen
+talebinin en çok yarısını devlete ayırır). Bütçe büyütme koşuları yalnız deney: yama
+`target/backup/s21/exp_patch.py` (commit edilmedi), koşucu `runC.sh`, çözümleme `anC.py`,
+tablo `tableC.txt`. Her büyütme koşusunun kendi alımsız kontrolü var (`k_*`): vergi ya da
+eğitim değişikliğinin etkisi alımın etkisinden ayrılsın diye.
+
+| koşu | gelir TL/yıl | eğitim TL/yıl | alım parası / harcanan TL/yıl | işsizlik bps son 60 | 261–500 |
+|---|---|---|---|---|---|
+| c0 (K0) | 181.864 | 84.254 | 0 / 0 | 957,9 | 923,3 |
+| p1 | 181.811 | 84.144 | 2.414 / 1.102 | 958,3 | 923,6 |
+| t1 | 181.982 | 84.209 | 2.418 / 696 | 957,1 | 922,5 |
+| k_edu (eğitim yok) | 183.892 | 0 | 0 / 0 | 858,2 | 842,2 |
+| p_edu / t_edu | 184.569 / 184.170 | 0 | 87.912 / 68.103 ; 87.654 / 69.338 | 851,3 / 851,0 | 836,0 / 835,7 |
+| k_draw (tavan + yedeği aşanın %10'u) | 181.299 | 157.216 | 0 / 0 | 1.050,9 | 994,7 |
+| p_draw / t_draw | 181.228 / 181.250 | 156.523 / 156.590 | 2.422 / 1.139 ; 2.423 / 717 | 1.049,4 / 1.048,8 | 993,9 / 993,2 |
+| k_tax5 (kâr payı vergisi %50) | 868.385 (4,8×) | 384.249 | 0 / 0 | 1.235,2 | 1.130,8 |
+| p_tax5 / t_tax5 | 869.533 / 868.001 | ~384.000 | 29.957 / 19.297 ; 29.633 / 13.979 | 1.230,1 / 1.228,7 | 1.129,0 / 1.127,0 |
+| k_taxmax (kâr payı %100 + kurumlar %20) | 1.841.548 (10,1×) | 447.011 | 0 / 0 | 1.299,5 | 1.161,6 |
+| p_taxmax / t_taxmax | 1.875.700 / 1.880.377 | ~447.000 | 452.167 / 276.113 ; 454.589 / 289.738 | 1.294,6 / 1.285,5 | 1.141,6 / 1.135,0 |
+
+20× gelir vergiyle kurulamadı: kâr payı vergisi yalnız oyundan çıkan paradan alınır (yılda
+~1,74 M TL taban), %100'de bile ~10×; kurumlar vergisi (deney yaması: çalışan tesisin pozitif
+kârının %20'si, kâr payından önce) +0,53 M TL/yıl ekledi. Ulaşılan en büyük çarpan 10,1×.
+
+Eşli fark (alım − kendi kontrolü; ort, artan/azalan):
+
+| ölçü | p1−c0 | t1−c0 | p_edu−k_edu | t_edu−k_edu | p_tax5−k_tax5 | t_tax5−k_tax5 | p_taxmax−k_taxmax | t_taxmax−k_taxmax |
+|---|---|---|---|---|---|---|---|---|
+| işsiz son 60 kişi | +1,0 (30/20) | −2,5 (21/29) | −19,8 (7/43) | −20,4 (6/44) | −16,0 | −20,5 | −16,4 (11/39) | −43,3 (4/46) |
+| işsizlik bps 261–500 | +0,2 | −0,8 | −6,3 | −6,6 | −1,8 | −3,8 | −20,0 (3/47) | −26,6 (4/46) |
+| gıda min bps | +1,1 | −10,8 | +43,6 | +58,6 | +11,3 | −14,7 | −407,3 (10/40) | −354,1 (9/41) |
+| ısınma min bps | −20,5 | +28,4 | +56,2 | +43,1 | +16,3 | −79,7 | −202,7 | −174,2 |
+| sepet min bps | +0,4 | +5,9 | +18,3 | +4,9 | −5,2 | −19,5 | −9,1 | +0,6 |
+| sepet <%95 bölge-ay (oyun ort.) | +0,06 | 0,0 | −0,06 | 0,0 | 0,0 | +0,06 | 0,0 | 0,0 |
+| satış TL/yıl 261–500 | −14.612 | −2.288 | +110.329 | +120.853 | +4.732 | +15.412 | +414.821 | +483.976 |
+| tesis kadrosu 261–500 | −2,7 | +1,0 | +21,7 | +24,1 | +2,4 | +5,3 | +64,1 | +91,6 |
+| alınan malların kadrosu | +0,2 | +1,4 | +16,1 | +17,0 | +3,2 | +3,9 | +42,2 | +62,8 |
+| girdi üreticilerinin kadrosu | −2,6 | −0,3 | +5,0 | +6,2 | −0,8 | +1,0 | +24,3 | +29,8 |
+| kurdurma (oyun başı) | +1,2 | +3,4 | +23,0 | +26,2 | +13,1 | +12,2 | +116,4 | +128,4 |
+| kaldırılan iş yeri | −1,8 | −0,8 | +2,3 | +3,9 | +5,4 | +4,7 | +103,5 | +63,8 |
+| hazine 500. ay TL | −24.973 | −17.571 | −2,79 M | −2,87 M | −0,72 M | −0,56 M | −10,06 M | −10,45 M |
+
+Mal başına (onaylı bütçe, oyun başı bütün oyun, istenen / teslim / TL): p1 gıda
+2.546/1.475/15.972, giysi 4.621/2.941/12.203, çelik 1.957/568/5.202, alet 701/222/3.613,
+patlayıcı 1.461/998/8.908. t1'de ayrıca kesilen dilim (paraya sığmayan) 4.365 birim; t1
+teslim oranı p1'e yakın, harcaması %37 düşük. Kıtlık kuralı yüzünden teslim istenenin
+%30–80'i (çelik ve alet en düşük: üretici talebi dar). Kapanış: p_taxmax'ta oyun başı 3,2,
+diğerlerinde 0. Fiyatlar onaylı bütçede değişmedi (tür ort. ±1 kuruş); taxmax'ta alet +10
+(pazar), −4,5 (ihale).
+
+Hazine yolu (TL, 100/200/300/400/500. ay): c0 1,13 M / 1,96 / 2,69 / 3,41 / 4,05; p1 1,13 /
+1,95 / 2,67 / 3,38 / 4,02; t1 aynı düzeyde; p_edu 1,45 / 2,47 / 3,29 / 4,09 / 4,85;
+p_taxmax 14,2 / 25,0 / 34,0 / 41,9 / 48,0. Kural kasayı korur: hiçbir koşuda hazine düşmedi.
+
+**Karar kuralı (önceden sabit), onaylı bütçe (P1/T1):**
+
+- Güvence testleri: alım kapalıyken hepsi geçiyor; açık ülke izi denenmedi (aşağıdaki iki
+  koşul zaten tutmadı).
+- Sepet/gıda/ısınma eşli ortalaması −10 bps'ten kötü değil: P1 ısınma −20,5 ✗; T1 gıda
+  −10,8 ✗.
+- "Sepet <%95" toplamı artmıyor: P1 +3 (bir oyun) ✗; T1 0 ✓.
+
+İkisi de tutmadı; iki biçim de kodda, ülkede kapalı, `country.json` değişmedi. Not: onaylı
+bütçede alım parası yılda ~2.400 TL (eğitim tavanın %97'sini alıyor); farklar oyun-oyun
+gürültüsü düzeyinde (işsizlik ±1 bps), kural gürültüde kaldı.
+
+**Devlet ne kadar büyük olmalı (alımın kendi kontrolüne göre, 261–500 işsizlik):** yılda
+~1 bin TL alım ±1 bps (gürültü); ~15–20 bin TL −2…−4 bps; ~70 bin TL −6…−7 bps; ~280–290 bin TL
+−20…−27 bps. Kabaca doğrusal: 10 bin TL/yıl alım başına ~−1 bps; işsizliği 1 puan (100 bps)
+indirmek için yılda ~1,0–1,4 M TL alım gerekir: bugünkü toplam gelirin (184 bin) 6–8 katı.
+Bu bir tahmin (dışdeğerleme, ölçülmedi). Aynı ölçekte gıda tabanı −350…−400 bps düşüyor:
+yedek payı kuralı ortalamayı korusa da en kötü bölge-ayı korumuyor.
+
+İhale büyük bütçede pazardan alımdan iyi: taxmax'ta işsizlik −14,0 vs −4,9 (son 60),
+kadro +91,6 vs +64,1, kaldırılan iş yeri +63,8 vs +103,5 (sözleşme üretime yıl boyu sabit
+talep veriyor; pazardan alımın her ay satıcı değiştirmesi tesis açıp kapattırıyor; tahmin).
+
+**Kapsam dışı bulgu (düzeltilmedi):** eğitim harcaması işsizliği artırıyor. Eğitimi kapatmak
+(k_edu) işsizliği 50/50 oyunda düşürdü: −99,7 bps (−317 kişi); tavanı büyütüp eğitime fazla
+para gidince (k_draw, yıllık eğitim 84 → 157 bin TL) +92,9 bps; vergi %50 (eğitim 384 bin)
++277 bps. Alımın etkisinin onlarca katı. Sebep ölçülmedi (eğitim kalitesi işgücünü genel
+işten çıkarıp nitelikli işe yönlendiriyor olabilir; tahmin). Ayrıca tavan büyütme (ii)
+alıma ulaşmadı: eğitim açgözlü paylaşımla tavanın tamamını alıyor, alım yine ~2.400 TL.
+
+Açık sorular (sahibe): (1) eğitimin işsizliği artırması bilinçli mi, toplum modelinde mi
+bakılmalı? (2) Alım eğitimle aynı tavanda kalırsa hiç para görmüyor; alıma ayrı pay
+(`budget` içinde oran) mı istenir? (3) Gıda tabanını korumak için hane malı alımı kapalı mı
+olsun (yalnız çelik/alet/patlayıcı)?
