@@ -1706,3 +1706,40 @@ gıda min 13.601 ≥ 9.500; işsizlik 744 ≤ 829 bps. `country.json`'a §6.12'd
 2000, cost_wage_bps 1500 }` yazıldı (kalite kuralı `education` anahtarı yerinde; talep kuralı
 varken harcamaz). Ülke izi yeniden kaydedildi; iz 100/100, ülke izi 20/20.
 
+
+### 6.14 Teşhis: pazar fiyatında Marmara ve Ege ormanları neden kapanıyor (yalnız ölçüm)
+
+Kod ve senaryo değişmedi. Düzenek `target/backup/s25` `forest` komutu: 50 oyun × 500 ay,
+pazar fiyatı `mp=2500` (yaklaşma 2.500, bant 2.500–17.500), `b5322f0` `country.json`
+(karışımsız; karışımlı ülkeyle sonuç aynı: Marmara 50, Ege 48 oyunda kapanıyor). Orman açık ve
+üretirken ayların ortalaması; parçalar kayıttan (`wage`, `inputs/produced`, `demand`) ve
+türün kuralından (`output_per_worker` 300, `core_crew` 2), birim kuruş.
+
+| bölge | tomruk verimi | ay (50 oyun) | ücret (prim bps) | emek/birim | dış girdi | çekirdek | toplam (kayıttaki) | fiyat | en ucuz komşu varışı (fiyat + 30) | kapandığı oyun (ilk kapanış ortanca ay) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Marmara | 4.000 | 1.858 | 9.662 (52) | 81,2 | 19,6 | 3,8 | 104,6 (105,4) | 105,9 | 77,2 | 48 (54) |
+| Ege | 4.000 | 3.191 | 9.762 (27) | 82,0 | 20,0 | 3,8 | 105,7 (106,2) | 106,0 | 83,2 | 49 (94) |
+| Akdeniz | 18.000 | 25.000 | 9.656 (165) | 18,3 | 19,0 | 0,7 | 38,0 (39,4) | 44,8 | — | 0 |
+| Karadeniz | 18.000 | 25.000 | 9.394 (99) | 17,8 | 19,1 | 1,0 | 37,9 (39,3) | 44,1 | — | 0 |
+
+İç Anadolu, Doğu, Güneydoğu'da tomruk kaynağı yok (orman kurulmaz). Maliyet-artı fiyatta
+(pazar fiyatı kapalı) aynı parçalar: Marmara 109,2 / fiyat 118,8, Ege 106,3 / 115,6, kapanış
+yok (ucuz alım siparişin en çok %25'i: §6.13).
+
+**Fark nereden:** 104,6 − 38,0 ≈ 67 kuruşun ~63'ü emek: işçi başı çıktı 300 × verim, Marmara
+ve Ege'de 120, Akdeniz ve Karadeniz'de 540 (4,5 kat). Ücret bölgeler arasında aynı (senaryoda
+her bölgede genel 95 TL; prim farkı ±%2), dış girdi aynı (20, firma verimiyle ±1), tomruğun
+girdisi yok, seviye/büyüklük yalnız çekirdek kadroyla ~3 kuruş fark yapıyor. Taşıma 30.
+Zengin ormanın fiyatı + taşıma (~74–83) yoksul ormanın emek + dış girdisinin (~101) altında:
+pazar fiyatı varış fiyatına yaklaşınca yoksul orman her satışta zarar ediyor.
+
+**Kasıtlı mı?** Yön kasıtlı: `goods-chains-plan.md` (ülke senaryosu kaynakları) "tomruk
+Karadeniz ve Akdeniz 18.000, diğerleri 4.000" diyor (Karadeniz ve Akdeniz ormanları). Büyüklük
+bir kalibrasyon değil, bütün kaynaklarda kullanılan "yoksul bölge" varsayılanı (pamuk 4.000,
+petrol 3.000, kömür 2.500, demir 3.000); taşıma (30) ile karşılaştırılarak seçildiğine dair
+bir not yok. Çıkarım (hesap, ölçülmedi): pazar fiyatında yoksul orman, zengin komşunun varışı
+~74'te dengeye gelmek için emek/birim ≤ ~50 ister, yani verim ≳ 6.300 bps; ya da taşıma ≳ 65.
+Yani coğrafya kasıtlı, ama "kapanırlar" sonucu verim farkının taşımaya göre büyüklüğünden
+geliyor; bu sayının seçimi bir veri kazası sayılabilir. Sahibin kararı: yoksul ormanların
+pazar fiyatında kapanması istenen bir coğrafya sonucu mu (o zaman mobilya zinciri tomruğu
+Akdeniz ve Karadeniz'den taşır), yoksa verim/taşıma yeniden mi seçilecek.
