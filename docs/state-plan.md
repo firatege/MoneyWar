@@ -925,3 +925,59 @@ değişmedi.
 - Sepet minimumundaki düşüşün prime bağlı olup olmadığı (oyun oyun eşleştirilmiş ölçüm).
 - Prim etkisi küçük (yılda ~450 TL); kıt malların (meyve, pamuk) çok olduğu bir ülkede
   daha da küçük. Oranı büyütmek sahibin kararı.
+
+#### Eşli ölçüm ve karar (2026-12-05)
+
+Aynı 50 oyun (10 senaryo + 40 geliştirme dünyası, aynı tohum), ülke, 500 ay; eğitim
+açık; prim kapalı → açık (`max_bps` 500). Minimum: oyun içinde 24. aydan sonraki en kötü
+bölge-ay (gıda ve ısınma: mevcut ÷ ihtiyaç; sepet: ev eşyası, giysi, mobilya satış ÷
+talep). Fark = açık − kapalı, bps.
+
+| | gıda min | ısınma min | sepet min |
+|---|---|---|---|
+| iyileşen / kötüleşen / aynı oyun | 27 / 22 / 1 | 18 / **28** / 4 | 1 / **4** / 45 |
+| fark ort / ortanca | +19,1 / +2,5 | −8,9 / −1,0 | −0,8 / 0 |
+| en büyük düşüş | −74 (dev-05-away) | −1.136 (dev-22-growing) | −89 (dev-35-price_crisis) |
+| en büyük artış | +138 (dev-06-away) | +1.317 (dev-23-growing) | +152 (price_crisis) |
+| oyunun ortalama değerinin farkı, ort | +1,06 | −0,80 | −0,001 |
+| 50 oyunun en kötüsü kapalı / açık | 13.040 / 13.012 | 12.180 / 12.155 | 9.345 / 9.256 |
+
+- Sepet <%95 bölge-ay (üç mal toplamı): 12 → 9. Hepsi bir senaryo olayının (Karadeniz,
+  80. ay) aynı ayı; price_crisis 3 → 0, dev-32/34/35 3 → 3.
+- Sepet 45 oyunda iki kolda da hiç %100'ün altına inmiyor; fark yalnız price_crisis
+  ailesinde (80. ay Karadeniz).
+- **Yollar her oyunda 25. ayda ayrılıyor:** ilk primli ihracatın ayı (bütün oyunlarda
+  ilk prim alet, Ege'den ~17 birim, 25. ay; ilk yılın tavanı 0, 13. ayın bütçesi istek
+  ölçer). O ay yalnız tesis, bölge ve dış ticaret kaydı farklı; 26. aydan sonra firmalar,
+  yollar, 28–32. aydan sonra toplum. Yani ayrılma primle başlıyor, sonrası gidişat.
+- **Primli malların iç açığı:** tahıl, alet, kumaş için karşılanmayan iç talep (haneler +
+  tesis girdisi, 24+) 50 oyunun hepsinde iki kolda da **0**.
+- En kötü düşüşlerin izi (olay günlüğü ve en kötü ayın tesis kaydı):
+  - dev-22-growing, ısınma −1.136: en kötü ay 343, Güneydoğu yakıt; ihtiyaç 6.453, mevcut
+    kapalı 9.289 / açık 8.040 (yine %125). Yakıtın tek girdisi kömür, istenenin tamamı
+    alınmış (o = b, yurt dışı/öbür bölgeden). Düşüş yakıt üreticisinin ay başı stoğunda;
+    primli mal zincirde yok.
+  - dev-21-growing, ısınma −847: ay 282, İç Anadolu yakıt; 8.834 → 7.788, kömür tam
+    alınmış. Aynı düzen.
+  - dev-35-price_crisis, sepet −89: ay 80, Karadeniz ev eşyası; üretici iki kolda 9.000
+    üretiyor, girdisi (çelik, plastik) tam alınmış, satış 8.547 → 8.473 (ay başı stok
+    farkı, talep olayla sıçradığı ay). Alet ev eşyasının girdisi değil.
+  - dev-05-away, gıda −74: ay 269, Güneydoğu gıda; tahıl tam ve yerel alınmış (o = b),
+    meyve kıtlık alımıyla iki kolda aynı oranda.
+  Düşüşler primli malın iç arzından gelmiyor; ilgisiz zincirlerde (kömür → yakıt, meyve,
+  ev eşyası stoğu) gidişatın kaymasından geliyor.
+
+**Karar kuralı (planlayanın, ölçümden önce):**
+
+| koşul | sonuç |
+|---|---|
+| eşli fark ortalaması üç ölçüde de ≥ −10 bps | tuttu (+19,1 / −8,9 / −0,8) |
+| kötüleşen ≤ 1,5 × iyileşen | ölçü başına **tutmadı**: ısınma 28 > 27 (1,5 × 18), sepet 4 > 1,5 (1,5 × 1); gıda tuttu (22 ≤ 40,5). Üç ölçü toplanırsa 54 ≤ 69 tutardı; kural ölçü başına okundu |
+| en kötü oyunlarda düşüş primli malın iç eksikliğinden değil | tuttu |
+| <%95 sepet bölge-ay artmıyor | tuttu (12 → 9) |
+
+**Sonuç: kapalı kalıyor.** `country.json` değişmedi, ülke izi yeniden kaydedilmedi.
+Kötüleşen oyun sayısı farkının (ısınmada 28/18, sepette 4/1) prim yüzünden mi gidişat
+yüzünden mi olduğu bu ölçümle de ayrılmıyor: oyun başına farklar iki yöne dağılıyor
+(ısınma −1.136…+1.317), düşüşlerin hiçbiri primli mala bağlanmıyor. Ham çıktı:
+`target/backup/s17/pair1.txt`, `pair1-detail.txt`.
