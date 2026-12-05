@@ -1091,3 +1091,170 @@ sepet bölge-ay 12 → 12.
 küçük: devlet ithal edilen ham kerestede tek tesise ~60 ayda bir adım ekliyor; işsizliğe
 ölçülebilir etkisi yok, bağımsız seviyelerin bir kısmının yerini alıyor ve satışı hiç
 olmuyor. Ham çıktı: `target/backup/s17/pub5.txt` (ilk deneme `pub1.txt`).
+
+### 6.10 Teşhis: işsizlik, karşılanmayan talep, bekleme, özelleştirme, ölçü tanımları (2026-12-05)
+
+Yalnız ölçüm; kural, senaryo, iz değişmedi. Ülke, 50 oyun × 500 ay (10 senaryo + 40
+geliştirme dünyası), eğitim açık, prim kapalı; kamu tesisi kapalı (`country:nopub`) ve
+açık (`country`, bugünkü hâli) eşli. Ölçüm için geçici kayıt yaması
+`target/backup/s18/diag.patch` (crate'e `diag` modülü; büyüme/satın alma teklifleri ve
+kamu taramasının yuvaları satır olarak), düzenek `target/backup/s18/exp/src/diag.rs`
+(yalnız yama uygulanmışken derlenir), ham çıktı `target/backup/s18/diag1.txt` (eşli),
+`diag2.txt` (girdi açığının dökümü). Sayılar oyun başına; para kuruş (÷100 = TL).
+
+#### Soru 1: işsiz varken neden iş açılmıyor
+
+**Cevap: işsizlerin ~%60'ı boş işlerin dolma hızından (toplumun iş piyasası kuralı), ~%40'ı
+işgücünün iş sayısını aşmasından; tesislerin işi talebe bağlı, talep büyümüyor; "17.191
+karşılanmayan talep" gerçek bir açık değil, ithal girdi siparişlerinin yuvarlama
+artığı.**
+
+Son 60 ay ortalaması, yedi bölge toplamı (kişi):
+
+| | genel | teknik | uzmanlık | zanaat | toplam |
+|---|---|---|---|---|---|
+| iş (`posts`) | 13.220 | 8.784 | 4.657 | 145 | 26.806 |
+| boş iş (`vacancies`) | 969 | 469 | 186 | 18 | **1.642** |
+| uygun arayan (`qualified_seekers`) | 2.564 | 1.298 | 555 | 9 | |
+
+| | temel | lise | yüksek | usta | toplam |
+|---|---|---|---|---|---|
+| işsiz | 1.359 | 788 | 542 | 9 | **2.698** |
+
+- **Her bölgede, her eğitim türünde aynı anda boş iş ve işsiz var.** İşe alım sınırı
+  (`LaborReport.limits`) bölge-ayların genel işte %85'inde, teknikte %90'ında, uzmanlıkta
+  ~%100'ünde "işe alım yavaş" (`FillSpeed`), kalanında "işsizlerin iş bulması zaman
+  alıyor" (`SearchSpeed`); "uygun eğitimli işsiz yok" hiç yok (zanaatte "boş iş kalmadı"). Nitelik uyuşmazlığı değil.
+- **Ayrıştırma (emin, sayı tutuyor):** işsiz = (işgücü − iş) + boş iş = (27.870 − 26.806)
+  + 1.642 = 1.064 + 1.642 = 2.706 ≈ 2.698. Boş iş payı senaryonun iş piyasası
+  kurallarından: `separation_bps` 120 (ayda ~300 kişi işten ayrılıyor), `fill_bps` 2500
+  (boş işin en çok %25'i bir ayda dolar) → kararlı hâlde ~300 / 0,25 ≈ 1.200 + yeni
+  işler. Bu kural `crates/moneywar-society` senaryolarında (on senaryoda da aynı).
+- **Zaman içinde (ay 24 → 500):** işgücü 26.471 → 27.970 (+1.499), genel iş 12.720 →
+  13.256 (+536; tesis işi 6.427 → 6.473, +46; kalan diğer genel işler), işsiz 2.192 →
+  2.771 (+579). Teknik/uzmanlık işleri senaryonun `economy.posts`'undan gelir, yalnız
+  olaylar (`posts_bps`) değiştirir; companies yalnız `posts[GENERAL]`'ı yazar
+  (`setup::connect`: diğer genel işler + tesislerin genel işleri). Ülkedeki 20 türün
+  hepsi `"job": "general"`; seviye büyüyünce teknik iş artmaz.
+- **Tesis işini sınırlayan talep, iş yeri değil.** İş = (hedef üretim ÷ işçi başı verim +
+  çekirdek kadro) ÷ beklenen doluluk (`plan::plan`); hedef üretim beklenen talep + stok
+  düzeltmesi. Son 60 ay: iş 6.468, gereken 6.423, kadro 6.169, **iş yeri 8.146** (%79
+  dolu). "Boş iş yeri yok" (`NoPlaces`) kararı tesis-ayların %0,4'ü; tesis-ayların %96'sı
+  `Steady`. İşten çıkarma (genel) 0. Tesis büyümek ister ancak gereken iş 6 ay üst üste
+  kapasitenin ≥%90'ıysa (`finance::wanted_places`); 2,57 M açık tesis-aydan 12.152'si.
+
+**Karşılanmayan talep:** oyun başına hane 206 birim, girdi 17.022 birim (24+). Girdi
+siparişi 197,76 M birim, alım 197,74 M: açık siparişin **%0,009**'u. Üretimi gerçekten
+durduran eksik girdi (`missing`) oyun başına **4 birim**. Açığın %94'ü "yerel ham madde
+yetmiyor" sebepli, kaynağı olmayan bölgedeki tesis başına ayda 1–2 birim: petrol 5.380,
+demir 3.334, pamuk 2.973, meyve 2.772, tomruk 1.545 (oyun başı, 476 ayda). Ayda ort. 34
+birim (medyan), en kötü %5 ay toplamın %10'u; kriz değil, sürekli küçük artık. Beş büyük
+"açık"ın beşi de (Marmara/İç Anadolu/Ege/Akdeniz/Doğu petrol) kaynağı olmayan bölgede
+kapalı tesis yuvası: büyüyecek üretici yok, alım başka bölgeden/yurt dışından tam
+yapılıyor, birkaç birim kalıyor. Gerçek açığı olan üretici yok: sahip olduğu talebin
+karşılanmayanı en çok olan açık tesislerde bile oran %0,1 (Doğu kimya), %0,03 (Doğu
+çelik); ikisinde de firma teklifleri eşiği geçiyor ve kurduruyor (Doğu çelik 6,1, kimya
+2,1 kurdurma/oyun). Tahmin: hane açığının (206) çoğu senaryo olayları (Karadeniz 80. ay).
+Bu yüzden §6.9'daki "karşılanmayan talep düşer" beklentisinin düşecek bir şeyi yoktu.
+
+**Bekleme sayımı:** oyun başına 5.769 yuva-ay, 21 farklı yuva. Yalnız **18'inde (%0,3)** tesis
+o ay büyümek istiyordu; o 18'in hepsinde kasası yeten bir firma teklifi vardı (firma o ay
+başka iş seçti). Bekledikten sonraki 12 ayda o yuvada firma kurdurması 249 (yuva-ayların
+%4,3'ü), 24 ayda 423; bekleme görülen 21 yuvadan 6'sında sonra hiç kurdurma oldu. En çok
+bekleme: Güneydoğu pamuk 489, Doğu demir 488, Karadeniz kömür 483, Güneydoğu petrol 483,
+Ege pamuk 480 (tümünde "istiyorken" ~0). Sebep: aday mal "ülkede 12 ay ithalat ya da açık"
+(`pick::gaps`); ithal edilen her malın bütün tesisleri aday; `growth::passes` tesisi
+"büyümek istiyor" sayarak sınar. Gerçekte bu tesislerin talebi karşılanıyor, büyümek
+istemiyorlar; firma da devlet de kursa iş yeri boş kalırdı. **Bekleme devleti işe yarar bir
+yerden alıkoymuyor; sayı "firma eşiği geçerdi"yi sayıyor, "firma kuracak"ı değil.**
+(Kod notu: `state/public.rs` modül yorumu "tesis büyümek istiyor (`wanted`), yerel talebi
+karşılanmıyor" diyor; kod `wanted` ve tesisin kendi açığını aramıyor (§6.9 karar 2 ile
+uyumlu). Yorum eski; kural hatası değil.)
+
+**Kamu tesisi neden yalnız tomruk ve işsizliğe neden etkisiz:**
+- İthal edilen mallardan firma eşiğini geçmeyen tek tesisler verimi düşük (4000)
+  Ege ve Marmara tomruk ormanları; aday sırası en çok işsizli bölge (Ege 451, Marmara 432
+  kişi). Yani devlet, kuruluşu gereği, firmaların kârsız bulduğu yere kuruyor.
+- 412 yatırım (oyun başına 8,2), ort. 2,18 iş yeri. Tesisin işi: açılıştan önceki ay 35,1,
+  açılış ayı 35,1, 12 ay sonra 34,7; kadro +12 ayda 33,3. **Açılan iş 0:** iş talebe bağlı,
+  tesiste zaten boş iş yeri vardı.
+- Kaldırılan iş yeri 99,4 → 113,7; farkın tamamı tomrukta (33,1 → 47,7). Yatırım başına
+  60 ayda o tesiste 3,7 yer kalkıyor (yeni kamu yeri boş kalıyor, kaldırmada önce
+  bağımsız seviye gidiyor).
+- **Net (eşli, son 60 ay):** tesis işi 6.468,5 → 6.468,0; kadro 6.168,3 → 6.168,8;
+  işsiz 2.697,6 → 2.697,9. Sıfır.
+
+**Ölçümün gösterdiği kaldıraç (uygulanmadı):** işsizliğin büyük kısmı tek bir toplum
+kuralına bağlı: `labor_rules.fill_bps` (2500). Boş iş ~1.640; bunun dolma hızı yükselirse
+işsiz aynı oranda düşer. Kalan ~1.060 kişilik yapısal kısım için iş sayısını talep belirliyor;
+iş yeri/seviye eklemek (devlet ya da firma) iş açmıyor.
+
+#### Soru 2: özelleştirme neden hiç olmuyor
+
+**Cevap: kamu satışına özgü bir hesap hatası yok; o tomruk ormanlarının seviyesi hiçbir
+sahibe 96 ayda dönmüyor; aynı tesislerdeki bağımsız seviyeler de hiç satılmıyor.**
+
+| (24+ teklifler, kuruş) | kamu seviyesi (satılık tesis) | Ege/Marmara tomruk bağımsız seviye | Akdeniz tomruk (kabul edilen) |
+|---|---|---|---|
+| teklif sayısı (oyun başı) | 2.193 | 2.355 | 21,6 alım |
+| eşiği geçen | **0** | **0** | hepsi |
+| fiyat (k ≈ 1,2 seviye) | 246.542 | 195.062 | 263.988 |
+| aylık kazanç | 1.278 | 950 | 3.968 |
+| geri ödeme fiyat/kazanç, medyan (en az) | **192 (109)** | **202 (111)** | 67,4 (ort.) |
+| tesis değeri / ort. kâr (ay) | 5,83 M / 30.064 | 4,65 M / 21.913 | 6,25 M / — |
+
+- Fiyat iki yolda da aynı formül (`purchase::price`): ⌈değer × k × 11.000 / (L × 10.000)⌉;
+  değer = kasa + stok + girdi stoku + (yapımdakiler dahil) iş yeri × iş yeri değeri
+  (`purchase::worth`). İnşaat maliyeti değil, defter değeri. Satılık tesiste (çoğunlukla
+  Marmara) değer 5,83 M: iş yeri 62,7 × 60.397 = 3,79 M (%65), kasa+stok 2,04 M (%35);
+  seviye başına ~190 bin, %10 primle ~209 bin. Yapım bedeli seviye başına ~114–118 bin
+  (2 yer × ~57–59 bin). Satış fiyatı yapım bedelinin ~1,8 katı (kasa ve stok fiyata giriyor).
+- Kazanç `stake::gain`: firmanın kâr payının değişimi, tesisin son 12 ay ort. kârı × k / L
+  (+ verim tasarrufu). Geri ödeme ≈ 1,1 × değer ÷ aylık kâr ≈ 1,1 × 194 ≈ 213 ay ≫ 96.
+  Satın alma eşiği ile kurdurma eşiği aynı ekonomik test; devlet tam da kurdurma eşiğinin
+  geçmediği yere kurduğu için satış eşiği de geçmiyor (seçim kuralının doğal sonucu).
+- Satılık listesi: 50 oyunda 22.558 yuva-ay; 22.201'i Marmara tomruk (13. ayın yatırımı),
+  357'si Ege. Satış olmadığı için `last_sale` hiç kurulmuyor, "en uzun kâr eden" hep aynı
+  tesis; öbür kamu tesisleri neredeyse hiç listelenmiyor (kuralın yazıldığı gibi; Ege de
+  eşiği geçmediği için sonucu değiştirmiyor).
+- **Para birimleri:** kamu kâr payı oyun başına 2.260.824 **kuruş** = 22.608 TL; kamu
+  seviye-ay başına 895 kuruş (tesisin kârı seviye-ay başına 963; kâr payı ≈ kâr, payout
+  26,56 M ≥ kâr 26,22 M). Yatırım 1,07 M kuruş = 10.687 TL. Kamu payı / yatırım ≈ 2,1
+  (500 ayın toplamı); seviye başına ~114 bin yapım ÷ 895 kuruş/ay ≈ 127 ay, firmanın 96
+  aylık ölçüsüyle kârsız. Önceki "kazanç ayda ~460, geri ödeme
+  ~400 ay" bu ölçümde **çıkmadı** (kazanç ort. 1.278, medyan geri ödeme 192); çelişki yok:
+  devletin seviye başı 895 kuruşu ile firmanın 1,2 seviyelik ~1.278 kuruşu aynı kârın
+  payları.
+
+#### Soru 3: raporlar arası sayılar
+
+| çift | iki tanım (kod) | hüküm |
+|---|---|---|
+| en büyük firma payı 25,9 / 20,7 ↔ 1.935 / 1.822 | eski (`s17/exp/src/main.rs` `measure`): son 60 ayda tesis satışının firmanın seviye payıyla ağırlıklandırılmış toplamı ÷ bütün satış, %; yeni (`pubs.rs`): 500. ay firmanın seviye sayısı ÷ bütün seviyeler, bps | farklı ölçüler. Aynı koşuda ikisi: kamu kapalı 2.588/2.070 ciro ve 1.935/1.822 seviye; açık 2.588/2.069 ve 1.934/1.822. İkisi de doğru, karşılaştırılamaz |
+| sepet <%95 bölge-ay 4 (3) ↔ 12 (9) | eski: her mal ayrı satırda (ev eşyası 4, giysi 4, mobilya 4); eşli: üç mal toplamı | aynı olay (Karadeniz 80. ay, 4 oyun); 12 = 3 × 4, 9 = 3 × 3 |
+| hazine 4,07 M TL ↔ 406,93 M | eski TL (÷100); yeni ham kuruş (`state.closing`) | aynı: 406.926.643 kuruş = 4.069.266 TL |
+| bağımsız payı 1.193 ↔ 1.235 / 1.214 | eski: 500. ay seviye payının **medyanı**; yeni: aynı payın **ortalaması** (kamu kapalı / açık) | aynı koşuda medyan 1.193, ort. 1.235 (kapalı); açık: medyan 1.201, ort. 1.214 |
+| (ek) "10.350 inşaat" | `pubs.rs` 50 oyunun **toplamı** | oyun başına 207 kurdurma+kuruluş |
+| (ek) kamu kâr payı 2,26 M, yatırım 1,07 M | ham kuruş | 22.608 TL, 10.687 TL |
+
+**Standart ölçüm (bundan sonra her ölçüm bu tabloyu doldurur):** 50 oyun (`trace::games`),
+500 ay; para **TL** (kuruş ÷ 100, iki ondalık en çok), oran **bps**; akış pencereleri
+**25–500. ay** ("24+"), stok/oran pencereleri **son 60 ay** (441–500) ortalaması, durum
+ölçüleri **500. ay**; 50 oyun için ortalama, ayrıca belirtilirse medyan, en kötü oyun.
+
+| ölçü | tanım |
+|---|---|
+| hazine | 500. ay `World::treasury`, TL, ort. / en düşük |
+| en büyük firma **seviye** payı | 500. ay max_firma(seviye) ÷ toplam seviye, bps; en çok / ort. |
+| en büyük firma **ciro** payı | son 60 ay Σ satış × firma seviyesi / L ÷ Σ satış, bps; en çok / ort. |
+| bağımsız seviye payı | 500. ay bağımsız ÷ toplam, bps; ort. ve medyan ikisi birden |
+| sepet <%95 | 24+, üç mal **toplamı**, bölge-ay, 50 oyun toplamı (ve oyun sayısı) |
+| gıda / ısınma / sepet min | 24+, en kötü bölge-ay, bps |
+| işsizlik | son 60 ay, kişi ve bps; **boş iş** (vacancies) ve **işgücü − iş** ayrı satır |
+| tesis işi / kadro / iş yeri | son 60 ay, kişi |
+| karşılanmayan | hane (talep − satış) ve **üretimi durduran girdi eksiği** (`missing`) ayrı; sipariş − alım artığı ayrıca ve "artık" etiketiyle |
+| kurdurma + kuruluş, kaldırılan iş yeri | oyun **başına**, bütün oyun |
+| kapanan tesis | oyun başına |
+
+**Hata bulunmadı.** Satış kuralı yazıldığı gibi çalışıyor; tek uyuşmazlık
+`state/public.rs` modül yorumu (yukarıda).
