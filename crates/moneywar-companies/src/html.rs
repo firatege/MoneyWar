@@ -2,6 +2,8 @@
 
 use std::fmt::Write as _;
 
+mod government;
+
 use moneywar_society::{History as SocietyHistory, Region};
 
 use crate::{
@@ -100,13 +102,14 @@ fn render_section(section: &Section) -> String {
         .map(|region| render_region(&section.history, &section.names, *region))
         .collect();
     format!(
-        r#"<section><h2>{}</h2><p>{}</p>{}<div class="regions">{regions}</div>{}{}{}</section>"#,
+        r#"<section><h2>{}</h2><p>{}</p>{}<div class="regions">{regions}</div>{}{}{}{}</section>"#,
         escape(section.title),
         escape(section.text),
         render_facts(&section.history),
         render_table(section),
         render_owners(section),
         render_foreign(section),
+        government::render_government(section.history.reports(), &section.names, section.title),
     )
 }
 
