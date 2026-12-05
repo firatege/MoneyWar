@@ -38,6 +38,11 @@
     "state.treasury": "hazine",
     "state.tax": "kâr payı vergisi",
     "state.tariff": "gümrük değişti",
+    "state.spend": "eğitim harcaması",
+    "state.premium": "ihracat primi",
+    "state.build": "kamu tesisi kuruldu",
+    "state.sell": "özelleştirme",
+    "state.plant_income": "kamu tesisi kâr payı",
   };
   const ACTOR_LABELS = {
     firm: "firma",
