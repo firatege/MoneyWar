@@ -499,6 +499,7 @@ fn budget() -> BudgetRules {
     BudgetRules {
         spend_bps: 5_000,
         reserve_bps: 10_000,
+        spend_surplus: false,
     }
 }
 

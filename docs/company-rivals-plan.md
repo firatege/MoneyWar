@@ -3433,6 +3433,223 @@ aynı kalırsa 5 bölge-aylık kalıntıyla). Pazar fiyatını açmadan önce ka
 anahtarla yeniden kaydı, (3) iki `events` testinin pazar fiyatı gösterimine göre karara
 bağlanması.
 
+## Para oyunda kalsın: para haritası ve üç deney, 2026-12-05
+
+Soru: bugünkü ülkede birim satış 40 yılda yalnız +%2 büyüyor. Para nereden gelip nereye
+gidiyor, firmaların 26 M TL'si neden duruyor, para oyunda kalırsa ekonomi büyür mü?
+
+**Sonuç (ölçüldü):** hiçbir deney büyümeyi başlatmıyor. Üçü birden (`all`) satılan birimi bir
+kez %2,5 yükseltiyor (31–40. yıl 9,72 → 10,03 M birim/yıl), sonra eğim kontrolle aynı (+%2,4 /
+40 yıl, kontrol +%1,9). Sınır para değil, hanelerin harcama kuralı: hane gelirinin yarısından
+fazlası (yılda 26–27 M TL) harcanmadan yok oluyor; ek gelirin yalnız %10'u (ek tüketim kuralı)
+pazara dönüyor. Firma kasası işleri hiç sınırlamıyor (en büyük iş 64 bin TL, başlangıç parası
+154 bin TL; tesis-ayların yalnız %1–2'si büyümek istiyor).
+
+Ölçüm: `target/backup/s28` (`exp` koşucu, `analyze28.py`, ham `out/*.jsonl`), 50 oyun × 500 ay,
+`trace::games()`, eşli. Bütün anahtarlar `country.json`'da kapalı.
+
+### Para haritası (bugünkü ülke, `c`; M TL/yıl, on yıllık ortalama; ölçüldü)
+
+| akış | 1–10. yıl | 11–20. | 21–30. | 31–40. | 41–42. (20 ay) |
+|---|---|---|---|---|---|
+| **haneler** gelir | 46,83 | 47,34 | 47,67 | 48,06 | 48,28 |
+| ücret (bütün işler) | 36,31 | 36,99 | 37,32 | 37,71 | 37,92 |
+| destek | 10,45 | 10,31 | 10,29 | 10,29 | 10,29 |
+| harcama: temel sepet | 19,51 | 19,49 | 19,71 | 19,84 | 19,87 |
+| harcama: ek tüketim | 1,31 | 1,38 | 1,37 | 1,39 | 1,41 |
+| **harcanmayan gelir (yok olur)** | 26,02 | 26,47 | 26,59 | 26,83 | 27,00 |
+| **tesisler** satış | 34,84 | 34,86 | 35,14 | 35,39 | 35,46 |
+| maaş | 7,70 | 7,75 | 7,84 | 7,90 | 7,92 |
+| dış girdi (oyun dışı) | 9,40 | 9,26 | 9,26 | 9,26 | 9,21 |
+| yerel + başka bölgeden ara mal | 13,98 | 13,94 | 14,02 | 14,12 | 14,14 |
+| taşıma + yurt dışı alım (oyun dışı) | 0,87 | 0,86 | 0,86 | 0,87 | 0,87 |
+| kâr payı | 2,70 | 3,03 | 3,14 | 3,23 | 3,30 |
+| **firmalar** kâr payı | 0,34 | 1,17 | 1,74 | 2,27 | 2,82 |
+| kasada kalan (%75) | 0,25 | 0,88 | 1,31 | 1,70 | 2,12 |
+| sahibine (oyun dışı) | 0,08 | 0,29 | 0,47 | 1,25 | 1,16 |
+| bunun kasa fazlası (`excess`) | 0,00 | 0,00 | 0,04 | 0,69 | 0,45 |
+| seviye alımı bağımsızlardan (oyun dışı) | 0,21 | 0,23 | 0,20 | 0,41 | 0,69 |
+| kurdurma | 0,02 | 0,01 | 0,01 | 0,00 | 0,00 |
+| **devlet** kâr payı vergisi | 0,24 | 0,21 | 0,19 | 0,22 | 0,16 |
+| ithalat gümrüğü | 0,01 | 0,01 | 0,01 | 0,01 | 0,01 |
+| harcama (eğitim) | 0,03 | 0,03 | 0,04 | 0,05 | 0,04 |
+| **oyun dışı** bağımsız sahiplerin payı | 2,36 | 1,86 | 1,40 | 0,96 | 0,48 |
+| ithalat / ihracat | 0,11 / 0,05 | 0,11 / 0,05 | 0,11 / 0,04 | 0,11 / 0,04 | 0,11 / 0,04 |
+
+| stok, dönem sonu (M TL) | 10. yıl | 20. | 30. | 40. | 500. ay |
+|---|---|---|---|---|---|
+| tesis kasaları | 3,47 | 3,54 | 3,62 | 3,66 | 3,67 |
+| firma kasaları (5 firma) | 1,04 | 7,49 | 18,13 | 24,20 | 25,82 |
+| hazine | 2,29 | 4,23 | 5,79 | 7,64 | 7,86 |
+
+Haneler para yaratır (ücret ve destek toplumdan gelir) ve harcamadıklarını kaybeder: oyunun asıl
+para kaynağı ve asıl sızıntısı burası. Firmaların kâr payı içinden oyun dışına giden yılda
+1,5–2,6 M TL; hane sızıntısının onda biri.
+
+**Firma kasası neden duruyor (ölçüldü):** kasa kuralı `cap = max(gider × cap_months 12,
+start_fund)`. "Gider" tesislerin maaş + girdi + alımından firmanın payı; firma bunları ödemiyor
+(tesis kendi kasasından ödüyor), yalnız iş (seviye alımı, kurdurma) ve sermaye çağrısı ödüyor.
+Böylece sınır 12 aylık tesis gideri kadar (31–40. yılda firma başına 4,2 M TL) ve kasa ona kadar
+doluyor; fazlanın yalnız 1/12'si ayda sahibine çıkıyor. İşler küçük ve talepten sınırlı:
+
+| firma teşhisi (`c`) | 1–10. yıl | 11–20. | 21–30. | 31–40. | 41–42. |
+|---|---|---|---|---|---|
+| firma kasası ort. (firma başına) TL | 108.572 | 759.961 | 2.530.570 | 4.219.307 | 5.000.265 |
+| kasa sınırı ort. TL | 661.286 | 2.139.644 | 3.197.534 | 4.210.130 | 5.312.543 |
+| sınırı aşan firma-ay % | 0,0 | 0,0 | 8,1 | 78,7 | 44,7 |
+| iş yapılan firma-ay % | 90,8 | 100,0 | 100,0 | 99,9 | 97,6 |
+| iş başına para TL | 4.191 | 3.931 | 3.430 | 6.815 | 11.846 |
+| kurdurma / satın alma /yıl | 14,4 / 40,1 | 5,7 / 54,4 | 2,4 / 57,6 | 1,5 / 58,5 | 1,2 / 57,4 |
+| büyümek isteyen tesis-ay % (gereken iş ≥ %90 yer) | 22,18 | 5,15 | 2,64 | 1,60 | 1,27 |
+
+En büyük iş 64.312 TL; başlangıç parasını (154.071 TL) aşan iş yok. Firmalar neredeyse her ay
+bir iş yapıyor (ayda bir iş sınırı); kurdurma çok az çünkü tesisler büyümek istemiyor. Yani kasa
+**kural yüzünden** (12 aylık gider sınırı) birikiyor, ama birikmesi işleri durdurmuyor: kurulacak
+değerli bir şey yok (talep sınırlı).
+
+### Kurallar (anahtar yokken oyun bit bit aynı)
+
+**(a) Sahip geliri, `state.owner_income: {}`.** Oyundan çıkan kâr payı (bağımsız sahiplerin payı
++ firmaların sahibine verdiği), kâr payı vergisinden sonra, ulusal bir hesaba girer ve aynı ay
+bölgelere o bölgedeki tesislerin ödediği özel kâr payıyla (kamu payı hariç) orantılı, aşağı
+yuvarlanmış paylarla dağıtılır; artan kuruş hesapta kalır. Bölgenin payı devletin hane hesabına
+(`SchoolReport.owners`) yazılır ve gelecek ay eğitim parasının yoluyla (`wage_bonus`, genel işçi
+başına maaşa eklenir) ödenir; hanelerin harcama kuralından geçer. Toplum crate'i değişmedi.
+Defter (`books::state`) payları bağımsız hesaplayıp karşılaştırır; para yoktan çıkmaz.
+- *Sahip adına verilen karar:* sahipler bölgede yaşayan halk (Vic3'te kâr payı kapitalist ve
+  aristokrat nüfusun geliri, aynı bölgede harcanır). Toplumda ayrı bir sahip sınıfı yok; tek
+  yazılabilir kanal `wage_bonus` (genel işçiler). Bu yüzden gelir işçilere gider.
+- *Sahip adına verilen karar:* firmaların bağımsızlardan seviye alımında ödediği para (yılda
+  0,2–0,7 M TL) dahil edilmedi: o sermaye satışıdır, kâr değil.
+
+**(b) Atıl firma kasası sahibine, mevcut anahtar `firms.cap_months: 0`.** Yeni kod yok: sınır
+`max(0, start_fund)` = başlangıç parası olur, fazlası 12 ayda sahibine çıkar; (a) açıksa hanelere
+döner.
+- *Sahip adına verilen karar:* başlangıç parası tutulur çünkü firmanın kendi kuralları kasayı
+  yalnız işler için kullanıyor ve işler bunun çok altında. Vic3'te yatırım havuzunun taşan kısmı
+  sahiplere döner; en yakın kural bu.
+
+**(c) Devlet fazlayı harcar, `state.budget.spend_surplus: true` (devlet alımı ister).** Yıl
+başında yıllık bütçe `hazine − kasada kalacak` (rezerv = geçen yılın geliri × `reserve_bps`)
+bütünüdür; tavan yine aylık 1/12. Alım kuralı (`state.purchases`, §6.11 malları) harcar.
+- *Sahip adına verilen karar:* hanelere para yerine devlet alımı. Vic3'te devlet fazlası
+  hükümet binalarının mal tüketimine (talep) gider; ayrıca hane yolu (a) ile aynı sızıntıdan
+  geçerdi. Alımsız `spend_surplus` geçersiz (doğrulama hatası).
+
+### Karşılaştırma (50 oyun × 500 ay; ölçüldü)
+
+`c` kontrol, `own` (a), `cap0` (b), `owncap` (a+b), `buy` yalnız devlet alımı, `sur` alım +
+(c), `all` (a+b+c).
+
+| ölçü | c | own | cap0 | owncap | buy | sur | all |
+|---|---|---|---|---|---|---|---|
+| tesis satışı M birim/yıl, 31–40. yıl | 9,719 | 9,879 | 9,719 | 9,917 | 9,735 | 9,792 | 10,031 |
+| tesis satışı M TL/yıl, 31–40. yıl | 35,39 | 35,78 | 35,40 | 35,89 | 35,47 | 35,77 | 36,45 |
+| hazine 500. ay M TL (ort / en düşük) | 7,86 / 5,61 | 7,93 / 5,67 | 10,17 / 7,01 | 10,29 / 7,12 | 5,63 / 4,70 | 0,40 / 0,18 | 0,61 / 0,36 |
+| firma nakdi 500. ay M TL | 25,82 | 25,85 | 2,04 | 2,13 | 25,59 | 25,45 | 1,73 |
+| sepet <%95 bölge-ay | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| gıda / ısınma min bps | 13.601 / 13.859 | 13.513 / 13.737 | 13.601 / 13.753 | 13.513 / 13.307 | 13.554 / 13.631 | 13.300 / 13.460 | 13.333 / 13.920 |
+| işsiz son 60 ay | 2.060 | 2.029 | 2.060 | 2.024 | 2.043 | 2.018 | 1.969 |
+| boş iş ; işgücü − iş | 1.916 ; 153 | 1.943 ; 95 | 1.912 ; 157 | 1.949 ; 83 | 1.925 ; 126 | 1.942 ; 85 | 1.993 ; −16 |
+| tesis işi / genel kadro / iş yeri | 7.031 / 5.881 / 8.768 | 7.090 / 5.923 / 8.850 | 7.029 / 5.880 / 8.768 | 7.106 / 5.933 / 8.863 | 7.058 / 5.900 / 8.804 | 7.105 / 5.938 / 9.005 | 7.206 / 6.013 / 9.151 |
+| kurdurma ; satın alma /oyun | 241 ; 2.201 | 257 ; 2.184 | 241 ; 2.199 | 259 ; 2.181 | 260 ; 2.181 | 315 ; 2.128 | 344 ; 2.101 |
+| kapanan tesis /oyun | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| zarar tesis-ayı (24+) /oyun | 157 | 133 | 156 | 134 | 175 | 327 | 395 |
+| artık emir (birim/oyun) | 16.392 | 16.908 | 16.388 | 16.902 | 16.548 | 25.572 | 36.832 |
+
+Eşli farklar, 31–40. yıl (ortalama; artan/azalan oyun):
+
+| fark | own | cap0 | owncap | buy | sur | all |
+|---|---|---|---|---|---|---|
+| satış birim/yıl | +159.970 (50/0) | +557 (5/0) | +198.504 (50/0) | +16.702 (47/3) | +72.985 (50/0) | +311.782 (50/0) |
+| satış TL/yıl | +396.177 | +12.378 | +506.404 | +88.243 | +380.503 | +1.062.287 |
+| genel kadro | +44 | −1 | +54 | +18 | +54 | +135 |
+| işsiz son 60 | −31 (10/40) | 0 | −36 | −17 | −42 | −91 |
+| gıda min bps | +29 | 0 | +32 | +52 | −122 (13/37) | −122 (13/37) |
+
+### On yıllık seriler (ölçüldü)
+
+| `c` | 1–10. yıl | 11–20. | 21–30. | 31–40. | 41–42. |
+|---|---|---|---|---|---|
+| satış M birim/yıl | 9,559 | 9,580 | 9,655 | 9,719 | 9,743 |
+| ortalama fiyat kuruş | 364,5 | 363,9 | 364,0 | 364,1 | 364,0 |
+| hane alımı M birim/yıl | 4,050 | 4,059 | 4,091 | 4,118 | 4,129 |
+| genel kadro | 5.801 | 5.800 | 5.820 | 5.862 | 5.887 |
+| hane geliri / harcaması M TL | 46,83 / 20,81 | 47,34 / 20,87 | 47,67 / 21,07 | 48,06 / 21,23 | 48,28 / 21,28 |
+
+| `owncap` | 1–10. yıl | 11–20. | 21–30. | 31–40. | 41–42. |
+|---|---|---|---|---|---|
+| satış M birim/yıl | 9,730 | 9,773 | 9,859 | 9,917 | 9,931 |
+| ortalama fiyat kuruş | 362,6 | 361,8 | 361,6 | 361,9 | 361,9 |
+| hane alımı M birim/yıl | 4,126 | 4,147 | 4,183 | 4,208 | 4,214 |
+| genel kadro | 5.842 | 5.854 | 5.875 | 5.916 | 5.937 |
+| hane geliri / harcaması M TL | 49,09 / 21,05 | 49,87 / 21,14 | 50,37 / 21,37 | 50,71 / 21,52 | 50,76 / 21,55 |
+| sahip geliri hanelere M TL/yıl | 2,24 | 2,49 | 2,65 | 2,59 | 2,42 |
+| ortalama maaş kuruş | 11.089 | 11.309 | 11.505 | 11.495 | 11.372 |
+
+| `all` | 1–10. yıl | 11–20. | 21–30. | 31–40. | 41–42. |
+|---|---|---|---|---|---|
+| satış M birim/yıl | 9,796 | 9,878 | 9,959 | 10,031 | 10,007 |
+| ortalama fiyat kuruş | 363,3 | 363,2 | 363,0 | 363,4 | 363,5 |
+| hane alımı M birim/yıl | 4,129 | 4,153 | 4,189 | 4,218 | 4,213 |
+| genel kadro | 5.888 | 5.931 | 5.949 | 5.997 | 6.012 |
+| hane geliri / harcaması M TL | 49,14 / 21,09 | 50,01 / 21,22 | 50,48 / 21,44 | 50,94 / 21,61 | 50,68 / 21,61 |
+| devlet alımı M TL/yıl | 0,16 | 0,27 | 0,25 | 0,27 | 0,23 |
+| hazine dönem sonu M TL | 0,78 | 0,70 | 0,73 | 0,66 | 0,61 |
+| zarar tesis-ayı /yıl | 5,7 | 11,7 | 10,1 | 10,2 | 11,2 |
+
+Fiyatlar her yerde yerinde (362–365 kuruş): artış enflasyon değil, daha çok mal. Ama artış ilk
+on yılda bir kez geliyor; eğim kontrolle aynı.
+
+### Ne sınırlıyor (çıkarım, ölçümle desteklenen)
+
+1. Hane harcama kuralı: sepeti aşan gelirin %10'u (`spend_extra_bps` 1.000) harcanır, gerisi
+   yok olur. Sahip geliri hanelere yılda 2,2–2,7 M TL ekliyor; ek tüketim yalnız 0,2–0,3 M TL
+   artıyor (`owncap` 1,65 / kontrol 1,39 M TL). Para hanede tutulmadığı (birikim yok) için her
+   ay yeniden sızıyor; bileşik büyüme yok.
+2. Temel sepet nüfusa bağlı ve doymuş (sepet her yerde %100); daha çok gelir daha çok temel mal
+   almıyor.
+3. Firmalar ve tesisler talebe göre büyüyor; talep bir kez yükselince yeni iş yeri bir kez
+   kuruluyor (kurdurma 241 → 344), sonra yine durgun.
+4. Devlet fazlası küçük: hazine 40 yılda 7,9 M TL biriktiriyor (yılda ~0,2 M); `sur` onu
+   harcayınca alım yılda 0,15–0,27 M TL. Alım tesisleri zarara itiyor (zarar ayı 157 → 327;
+   artık emir 16 → 26 bin): devletin aylık talebi dalgalı.
+
+Büyüme için para değil, haneler ya da talep kuralı değişmeli (birikim ya da gelirle büyüyen ek
+tüketim). Bu toplum crate'inde: hane harcama oranı ve birikim orada (`moneywar-society`, salt
+okunur; denenmedi).
+
+### Güvence testleri (anahtar açık; `country.json` geçici değiştirildi, geri kondu, `cmp` ile aynı)
+
+| test | own | owncap | buy | sur | all |
+|---|---|---|---|---|---|
+| `market_prices_stay_in_their_band_and_move_slowly` | geçiyor | geçiyor | geçiyor | **kırılıyor** (baseline 73. ay Marmara gıda) | **kırılıyor** |
+| `staffing_is_calm_and_waves_do_not_grow` | geçiyor | geçiyor | geçiyor | **kırılıyor** (baseline Marmara gıda 37 dönüş) | **kırılıyor** |
+| `the_quick_country_trace_matches_the_record` | kırılıyor (beklenen: iz anahtarsız kayıtlı) | aynı | aynı | aynı | aynı |
+| `buying::a_rule_without_money_changes_nothing`, `a_tender_holds_for_a_year` | geçiyor | geçiyor | kırılıyor (test alımı kendisi ekler; dosyada zaten var) | aynı | aynı |
+| `owners.rs` (yeni; anahtarsız dosyayı kontrol sayar) | 1 kırılıyor (beklenen) | 1 | 1 | 1 | 2 |
+| diğerleri | 535 geçti | 535 | 533 | 531 | 530 |
+
+Anahtarsız: bütün testler geçti (`out/tests-c.txt`), `company-trace check` 100/100 ve 20/20.
+Ham: `out/tests-<ad>.txt`. Fazlayı harcayan bütçe iki güvenceyi kırıyor; yalnız alım kırmıyor:
+kıran şey (çıkarım, ölçülmedi) alımın büyüklüğü: tavan geçen yılın gelirinin yarısından
+hazinenin rezerv üstü bütününe çıkıyor ve alım gıda fiyatını bandın dışına itiyor.
+
+### Karar kuralı (ölçüldü)
+
+| koşul | own | cap0 | owncap | sur | all |
+|---|---|---|---|---|---|
+| güvence testleri (iz ve test tasarımı hariç) | tuttu | tuttu (dosya ölçümü; test koşulmadı, oyun kontrolle neredeyse aynı) | tuttu | **tutmadı** | **tutmadı** |
+| kapanış ≤ 0,5 | tuttu (0) | tuttu (0) | tuttu (0) | tuttu (0) | tuttu (0) |
+| sepet <%95 ≤ kontrol (0) | tuttu | tuttu | tuttu | tuttu | tuttu |
+| gıda min ≥ 9.500 | tuttu (13.513) | tuttu (13.601) | tuttu (13.513) | tuttu (13.300) | tuttu (13.333) |
+| işsizlik ≤ kontrol | tuttu (2.029) | tuttu (2.060) | tuttu (2.024) | tuttu (2.018) | tuttu (1.969) |
+
+**Sahibe:** bütün koşulları tutan `owncap` (sahip geliri + `cap_months` 0): birim satış bir kez
++%2, işsizlik −36, zarar ayı 157 → 134, kapanış yok. Büyümeyi başlatmıyor; açmak oyunu biraz
+canlandırır, sorunu çözmez. `sur` ve `all` iki güvenceyi kırıyor, açılmamalı. Büyüme için
+sonraki adım toplumdaki hane harcama/birikim kuralı (salt okunur crate; ayrı onay ister).
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.

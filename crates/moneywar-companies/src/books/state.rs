@@ -61,13 +61,17 @@ pub(crate) fn check_state(
     let bought = buying_line(r).ok_or(broken("devlet alımı"))?;
     let spent = premiums + bought + r.schools.iter().map(|s| wide(s.spent)).sum::<u128>();
     let given = (r.schools.iter().zip(to_homes)).all(|(s, (pay, bonus, workers))| {
-        let owed = i128::from(s.carried) + i128::from(s.spent) - i128::from(s.paid);
+        let owed =
+            i128::from(s.carried) + i128::from(s.spent) + i128::from(s.owners) - i128::from(s.paid);
         s.spent == *pay
             && wide(s.paid) == wide(*bonus) * wide(*workers)
             && owed == i128::from(s.owed)
     });
     if spent != wide(r.spending) || !given {
         return Err(broken("eğitim harcaması"));
+    }
+    if !check_owner_income(r, plants) {
+        return Err(broken("sahip geliri"));
     }
     let is_kept = wide(r.opening) >= wide(r.spending) + wide(r.reserve);
     if r.spending > r.allowance || (r.spending > 0 && !is_kept) {
@@ -141,4 +145,36 @@ fn are_premiums_right(r: &StateReport, routes: &[ForeignRoute]) -> bool {
                 .sum();
             units == u128::from(p.units) && paid == u128::from(p.paid) && p.paid <= p.budget
         })
+}
+
+/// Sahip geliri, `state::owners` kullanılmadan: ayın geliri dışarı giden kâr
+/// payı − vergi; her bölgenin payı `⌊(ay başı + gelir) × ağırlık / toplam
+/// ağırlık⌋`, ağırlık bölgenin tesislerinin kamu payı dışındaki kâr payı;
+/// dağıtılan + kalan = ay başı + gelir. Kural yoksa hiçbir bölgeye yazılmaz.
+pub(crate) fn check_owner_income(
+    r: &StateReport,
+    plants: &[Vec<CompanyReport>; Region::COUNT],
+) -> bool {
+    let wide = u128::from;
+    let Some(o) = &r.owner_income else {
+        return r.schools.iter().all(|s| s.owners == 0);
+    };
+    let weight = |list: &Vec<CompanyReport>| -> Option<u128> {
+        let each = list.iter().map(|c| c.payout.checked_sub(c.public_payout));
+        each.map(|w| w.map(wide)).sum()
+    };
+    let Some(weights) = plants.iter().map(weight).collect::<Option<Vec<u128>>>() else {
+        return false;
+    };
+    let all: u128 = weights.iter().sum();
+    let total = wide(o.opening) + wide(o.income);
+    let out = wide(r.independents_out) + wide(r.owners_out);
+    let is_share = |(s, w): (&crate::state::SchoolReport, &u128)| {
+        wide(s.owners) == (total * w).checked_div(all).unwrap_or(0)
+    };
+    let given: u128 = r.schools.iter().map(|s| wide(s.owners)).sum();
+    out.checked_sub(wide(r.dividend_tax)) == Some(wide(o.income))
+        && r.schools.iter().zip(&weights).all(is_share)
+        && wide(o.given) == given
+        && wide(o.closing) + given == total
 }

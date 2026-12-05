@@ -19,12 +19,13 @@ pub use budget::SchoolReport;
 pub(crate) use budget::educate;
 pub(crate) use buying::{Book as BuyBook, Buying, Orders, Seller, sell};
 pub use buying::{BuyForm, BuyLine, BuyingReport, Contract, GoodBudget};
+pub use owners::OwnerReport;
 pub(crate) use premium::Candidate;
 pub use premium::PremiumReport;
 pub use public::{PublicBuild, PublicPlant, PublicReport};
 pub use rules::{
     Bounds, BudgetRules, BuyGood, Delivery, EducationDemand, EducationRules, ExportSupport,
-    PublicPlants, Purchases, StateRules, TariffPolicy, TaxRules, Tenders,
+    OwnerIncome, PublicPlants, Purchases, StateRules, TariffPolicy, TaxRules, Tenders,
 };
 pub(crate) use schooling::educate as open_schools;
 pub use schooling::{EducationReport, LevelReport};
@@ -42,6 +43,7 @@ use tariff::{Lane, Watch, review};
 
 mod budget;
 mod buying;
+pub(crate) mod owners;
 mod premium;
 pub(crate) mod public;
 pub(crate) mod rules;
@@ -97,6 +99,9 @@ pub struct StateReport {
     /// Devlet alımı (kural yoksa yok).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub buying: Option<BuyingReport>,
+    /// Sahip geliri (kural yoksa yok).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_income: Option<OwnerReport>,
 }
 
 /// Dünyada tutulan: mal başına (tür numarasıyla) güncel ithalat gümrüğü ve
@@ -106,8 +111,10 @@ pub(crate) struct Policy {
     pub tariffs: Vec<u32>,
     watch: Vec<Watch>,
     purse: Purse,
-    /// Bölge başına hanelere henüz ödenmemiş devlet parası.
+    /// Bölge başına hanelere henüz ödenmemiş devlet parası (ve sahip geliri).
     owed: [i64; N],
+    /// Sahip gelirinin bölgelere dağıtılmamış kuruşları.
+    owner_pool: u64,
     /// Mal başına (tür numarasıyla) geçen ayın prim isteği ve kıtlığı; prim
     /// kuralı yoksa boş.
     need: Vec<u64>,
@@ -145,6 +152,8 @@ pub(crate) struct Government {
     support: Option<ExportSupport>,
     public: Option<PublicPlants>,
     buying: Option<Buying>,
+    /// Sahip geliri kuralı var mı?
+    owner_income: bool,
     /// Mal başına: bir dış pazar alıyor mu (ihraç edilebilir mi)?
     exported: Vec<bool>,
     /// Eşitlik kurasının tohumu (`firms.tie_seed`, yoksa 0).
@@ -197,6 +206,7 @@ impl Government {
                 })?,
                 None => None,
             },
+            owner_income: state.is_some_and(|s| s.owner_income.is_some()),
             exported: crate::foreign::bought_abroad(rules),
             seed: rules.firms.as_ref().and_then(|f| f.tie_seed).unwrap_or(0),
         })
@@ -218,6 +228,7 @@ impl Government {
             watch: vec![Watch::default(); self.lanes.len()],
             purse: Purse::default(),
             owed: [0; N],
+            owner_pool: 0,
             need: Vec::new(),
             short: Vec::new(),
             public: public::Book::default(),
@@ -229,6 +240,11 @@ impl Government {
     /// Devlet alımı kuralı.
     pub(crate) const fn buying(&self) -> Option<&Buying> {
         self.buying.as_ref()
+    }
+
+    /// Sahip geliri kuralı var mı?
+    pub(crate) const fn owner_income(&self) -> bool {
+        self.owner_income
     }
 
     /// Bütçe kuralı var mı?
@@ -397,26 +413,31 @@ impl Schools {
         Ok(out)
     }
 
-    /// Ay sonu: bölge başına ödenen devlet payıyla kayıtlar (`paid`, ödenen ve
-    /// kalan).
-    pub(crate) fn settle(&self, paid: &[u64; N]) -> Result<[SchoolReport; N], CompanyError> {
+    /// Ay sonu: bölge başına ödenen devlet payıyla ve bölgeye yazılan sahip
+    /// geliriyle kayıtlar (`paid`, `owners`, kalan).
+    pub(crate) fn settle(
+        &self,
+        paid: &[u64; N],
+        owners: &[u64; N],
+    ) -> Result<[SchoolReport; N], CompanyError> {
         let mut out = self.reports;
-        for (s, paid) in out.iter_mut().zip(paid) {
-            let spent = i128::from(s.spent);
+        for ((s, paid), owners) in out.iter_mut().zip(paid).zip(owners) {
+            let spent = i128::from(s.spent) + i128::from(*owners);
             let owed = i128::from(s.carried) + spent - i128::from(*paid);
             s.paid = *paid;
+            s.owners = *owners;
             s.owed = i64::try_from(owed).map_err(|_| CompanyError::Overflow)?;
         }
         Ok(out)
     }
 
-    /// Ay sonu: hesap, ayın geliriyle; tavan ve kasa kaydı; ödenmemiş para;
-    /// eğitim talebinin hesabı bu ayın boş işleriyle.
+    /// Ay sonu: hesap, ayın geliriyle; tavan ve kasa kaydı; ödenmemiş para ve
+    /// sahip gelirinin kalanı; eğitim talebinin hesabı bu ayın boş işleriyle.
     pub(crate) fn close(
         &self,
         policy: Policy,
         (income, society): (u64, &StepReport),
-        settled: &[SchoolReport; N],
+        (settled, owner_pool): (&[SchoolReport; N], u64),
     ) -> Result<Policy, CompanyError> {
         let schooling = match &self.demand {
             Some((book, _)) => book.clone().close(society),
@@ -425,6 +446,7 @@ impl Schools {
         Ok(Policy {
             purse: self.purse.earn(income)?,
             owed: settled.map(|s| s.owed),
+            owner_pool,
             schooling,
             ..policy
         })
@@ -446,6 +468,11 @@ impl Schools {
 }
 
 impl Policy {
+    /// Sahip gelirinin dağıtılmamış kuruşları.
+    pub(crate) const fn owner_pool(&self) -> u64 {
+        self.owner_pool
+    }
+
     /// Ay sonu devlet alımı defteri.
     pub(crate) fn with_buy(self, buy: buying::Book) -> Self {
         Self { buy, ..self }

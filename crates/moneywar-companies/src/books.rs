@@ -717,6 +717,8 @@ mod abroad;
 mod state;
 
 pub(crate) use abroad::{Outside, check_foreign};
+#[cfg(test)]
+pub(crate) use state::check_owner_income;
 pub(crate) use state::check_state;
 
 #[cfg(test)]

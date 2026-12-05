@@ -83,9 +83,9 @@ pub use rules::{
 pub use setup::in_kurus;
 pub use state::{
     Bounds, BuyForm, BuyGood, BuyLine, BuyingReport, Contract, Delivery, EducationDemand,
-    EducationReport, ExportSupport, GoodBudget, LevelReport, Outcome, PremiumReport, PublicBuild,
-    PublicPlant, PublicPlants, PublicReport, Purchases, StateReport, StateRules, TariffPolicy,
-    TariffReview, TaxRules, Tenders,
+    EducationReport, ExportSupport, GoodBudget, LevelReport, Outcome, OwnerIncome, OwnerReport,
+    PremiumReport, PublicBuild, PublicPlant, PublicPlants, PublicReport, Purchases, StateReport,
+    StateRules, TariffPolicy, TariffReview, TaxRules, Tenders,
 };
 pub use trade::{Direction, ForeignRoute, Route, RouteKind, TradeReason};
 pub use world::{Simulation, World};

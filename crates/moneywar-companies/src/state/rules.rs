@@ -32,7 +32,16 @@ pub struct StateRules {
     pub purchases: Option<Purchases>,
     #[serde(default)]
     pub tenders: Option<Tenders>,
+    /// Sahip geliri (`state::owners`): oyundan çıkan kâr payı, vergiden sonra,
+    /// tesislerin bölgesindeki hanelere maaş olarak döner. Yoksa oyundan çıkar.
+    #[serde(default)]
+    pub owner_income: Option<OwnerIncome>,
 }
+
+/// Sahip geliri: ayarı yok; anahtarın varlığı kuralı açar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnerIncome {}
 
 /// Devletin aldığı bir mal ve bütçeden payı (`share_bps`; malların payları
 /// toplamı en çok %100).
@@ -117,6 +126,11 @@ pub struct ExportSupport {
 pub struct BudgetRules {
     pub spend_bps: u32,
     pub reserve_bps: u32,
+    /// Fazlayı harca: yıllık bütçe, `spend_bps` tavanı yerine hazinenin kasada
+    /// kalacak paranın üstündeki bütün kısmıdır (devlet alımı ister). Yoksa
+    /// `false`.
+    #[serde(default)]
+    pub spend_surplus: bool,
 }
 
 /// Eğitim kalitesi: devlet bölgenin eğitim yatırımını (toplumun
@@ -243,6 +257,10 @@ fn validate_spending(state: &StateRules) -> Result<(), CompanyError> {
         .is_some_and(|b| b.spend_bps > BPS || b.reserve_bps > 10 * BPS)
     {
         return bad("bütçe: harcama en çok gelirin %100'ü, kasa en çok 10 yıllık gelir");
+    }
+    let buys = state.purchases.is_some() || state.tenders.is_some();
+    if state.budget.is_some_and(|b| b.spend_surplus) && !buys {
+        return bad("bütçe: fazlayı harcamak devlet alımı ister");
     }
     if state.export_support.is_some() && state.budget.is_none() {
         return bad("ihracat primi bütçe kuralı ister");

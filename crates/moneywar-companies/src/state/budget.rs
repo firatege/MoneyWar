@@ -58,7 +58,12 @@ impl Purse {
         let (allowance, reserve) = match rules {
             Some(r) => {
                 let reserve = share(last_year, r.reserve_bps)?;
-                let yearly = share(last_year, r.spend_bps)?.min(treasury.saturating_sub(reserve));
+                let surplus = treasury.saturating_sub(reserve);
+                let yearly = if r.spend_surplus {
+                    surplus
+                } else {
+                    share(last_year, r.spend_bps)?.min(surplus)
+                };
                 (yearly / u64::from(MONTHS_PER_YEAR), reserve)
             }
             None => (0, 0),
@@ -104,10 +109,19 @@ pub struct SchoolReport {
     /// Ay başında hanelere henüz ödenmemiş devlet parası, bu ay ortalama maaşın
     /// devlet payıyla ödenen (pay × işçi) ve ay sonunda kalan:
     /// `owed = carried + spent − paid`. Kalan, aşağı yuvarlamanın kuruşları ve
-    /// işçi sayısının değişimidir; sonraki ay ödenir.
+    /// işçi sayısının değişimidir; sonraki ay ödenir. Sahip geliri kuralı
+    /// varsa bölgeye bu ay yazılan sahip geliri (`owners`) de hesaba girer
+    /// (gelecek ay ödenir): `owed = carried + spent + owners − paid`.
     pub carried: i64,
     pub paid: u64,
     pub owed: i64,
+    #[serde(skip_serializing_if = "is_nothing")]
+    pub owners: u64,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde imzası")]
+const fn is_nothing(value: &u64) -> bool {
+    *value == 0
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde imzası")]
