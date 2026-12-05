@@ -16,6 +16,7 @@
   document.documentElement.classList.add("js");
 
   const CLASSES = 5;
+  const TOP_OWNERS = 5;
   const F = Object.fromEntries(DATA.facility_fields.map((name, i) => [name, i]));
   const nf = new Intl.NumberFormat("tr-TR");
   const nf1 = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -196,10 +197,16 @@
 
   function ownerList(r) {
     const ol = el("ol", "owners");
-    const owners = r.owners.slice(0, 5);
+    // En büyük beş; devletin seviyesi varsa ilk beşe girmese de sona eklenir
+    // (page.rs `shown_owners` ile aynı).
+    const owners = r.owners.slice(0, TOP_OWNERS);
+    if (!owners.some((o) => o.public)) {
+      const publicOwner = r.owners.slice(TOP_OWNERS).find((o) => o.public);
+      if (publicOwner) owners.push(publicOwner);
+    }
     const top = owners.length ? Math.max(1, owners[0].levels) : 1;
     for (const o of owners) {
-      const who = o.firm === null ? "Bağımsız" : DATA.firms[o.firm] || "?";
+      const who = o.public ? "Devlet" : o.firm === null ? "Bağımsız" : DATA.firms[o.firm] || "?";
       const li = el("li");
       const bar = el("span", "bar");
       bar.style.width = Math.max(4, Math.floor((100 * o.levels) / top)) + "%";

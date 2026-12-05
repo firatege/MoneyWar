@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 
 use moneywar_society::Region;
 
-use super::{Flow, MapData, RegionSummary, map_data};
+use super::{Flow, MapData, OwnerSummary, RegionSummary, map_data};
 use crate::{CompanyError, History, Names};
 
 /// Mapshaper + `clean_svg.py` çıktısı (`assets/map-tools/`).
@@ -18,6 +18,8 @@ pub(crate) const MAP_SVG: &str = include_str!("../../assets/turkiye-bolgeler.svg
 const CLASSES: u64 = 5;
 /// Kayıt görüntüleyicisinin bölge süzgeci (`kayit.js`, `region` = numara).
 const LOG_VIEWER: &str = "/sirketler/kayit.html?region=";
+/// Panelde listelenen en büyük sahip sayısı (`harita.js` aynısını kullanır).
+const TOP_OWNERS: usize = 5;
 
 /// Sayfanın tamamı. `scenario` başlıkta görünen senaryo adıdır.
 pub fn render_map_page(
@@ -335,9 +337,19 @@ fn render_plants(data: &MapData, r: &RegionSummary) -> String {
     })
 }
 
-fn render_owners(data: &MapData, r: &RegionSummary) -> String {
+/// Panelde gösterilen sahipler: en büyük `TOP_OWNERS`; devletin bölgede seviyesi
+/// varsa ilk beşe girmese de sona eklenir.
+pub(crate) fn shown_owners(owners: &[OwnerSummary]) -> Vec<&OwnerSummary> {
+    let mut shown: Vec<&OwnerSummary> = owners.iter().take(TOP_OWNERS).collect();
+    if !shown.iter().any(|o| o.public) {
+        shown.extend(owners.iter().skip(TOP_OWNERS).find(|o| o.public));
+    }
+    shown
+}
+
+pub(crate) fn render_owners(data: &MapData, r: &RegionSummary) -> String {
     let most = r.owners.first().map_or(1, |o| o.levels.max(1));
-    r.owners.iter().take(5).fold(String::new(), |mut html, o| {
+    shown_owners(&r.owners).into_iter().fold(String::new(), |mut html, o| {
         let who = match (o.firm, o.public) {
             (Some(f), _) => data.firms.get(f).map_or("?", String::as_str),
             (None, true) => "Devlet",

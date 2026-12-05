@@ -3,8 +3,11 @@ use std::collections::BTreeSet;
 use moneywar_society::{Region, Scenario};
 
 use super::{
-    map_data,
-    page::{MAP_SVG, Scale, embed_json, group, lira, percent, render_map_page},
+    OwnerSummary, map_data,
+    page::{
+        MAP_SVG, Scale, embed_json, group, lira, percent, render_map_page, render_owners,
+        shown_owners,
+    },
     snapshot_months,
 };
 use crate::{CompanyRules, Direction, History, Simulation, rules::REGION_KEYS};
@@ -184,4 +187,39 @@ fn colour_classes_have_equal_counts_and_merge_ties() {
     let flat = Scale::from_values(&[7, 7]);
     assert!(flat.breaks.is_empty() && flat.class(7) == 0);
     assert!(Scale::from_values(&[]).breaks.is_empty());
+}
+
+/// Devletin seviyesi varsa ilk beşe girmese de panelde ayrı satırdır; ilk beşteyse
+/// iki kez yazılmaz, hiç yoksa liste beşte kalır.
+#[test]
+fn the_state_shows_even_outside_the_top_five() {
+    let rules = country();
+    let data = map_data(&play(&rules, 12), &rules.names(), "t").unwrap();
+    let firm = |f: usize, levels: u64| OwnerSummary {
+        firm: Some(f),
+        levels,
+        public: false,
+    };
+    let state = |levels: u64| OwnerSummary {
+        firm: None,
+        levels,
+        public: true,
+    };
+    let mut owners: Vec<OwnerSummary> = (0..6).map(|f| firm(f, 20 - f as u64)).collect();
+    assert_eq!(shown_owners(&owners).len(), 5);
+    owners.push(state(2));
+    let shown = shown_owners(&owners);
+    assert_eq!(shown.len(), 6);
+    assert!(shown[5].public && shown[5].levels == 2);
+    let mut region = data.snapshots.last().unwrap()[0].clone();
+    region.owners = owners.clone();
+    let html = render_owners(&data, &region);
+    assert_eq!(html.matches("<li>").count(), 6);
+    assert!(html.contains("<li><span>Devlet</span>"));
+    assert!(html.contains(r#"<span class="n">2 sv.</span></li>"#));
+    owners.insert(1, state(19));
+    owners.pop();
+    let shown = shown_owners(&owners);
+    assert_eq!(shown.len(), 5);
+    assert_eq!(shown.iter().filter(|o| o.public).count(), 1);
 }
