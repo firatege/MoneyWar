@@ -39,6 +39,7 @@ mod purchase;
 mod report;
 mod rules;
 mod setup;
+mod skills;
 mod staff;
 mod stake;
 mod state;
@@ -81,9 +82,10 @@ pub use rules::{
 };
 pub use setup::in_kurus;
 pub use state::{
-    Bounds, BuyForm, BuyGood, BuyLine, BuyingReport, Contract, Delivery, ExportSupport, GoodBudget,
-    Outcome, PremiumReport, PublicBuild, PublicPlant, PublicPlants, PublicReport, Purchases,
-    StateReport, StateRules, TariffPolicy, TariffReview, TaxRules, Tenders,
+    Bounds, BuyForm, BuyGood, BuyLine, BuyingReport, Contract, Delivery, EducationDemand,
+    EducationReport, ExportSupport, GoodBudget, LevelReport, Outcome, PremiumReport, PublicBuild,
+    PublicPlant, PublicPlants, PublicReport, Purchases, StateReport, StateRules, TariffPolicy,
+    TariffReview, TaxRules, Tenders,
 };
 pub use trade::{Direction, ForeignRoute, Route, RouteKind, TradeReason};
 pub use world::{Simulation, World};

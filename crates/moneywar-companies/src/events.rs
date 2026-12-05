@@ -106,6 +106,7 @@ kinds! {
     DividendTax => "state.tax",
     TariffChange => "state.tariff",
     StateSpend => "state.spend",
+    StateSchool => "state.school",
     ExportPremium => "state.premium",
     StateBuy => "state.buy",
     StateTender => "state.tender",
@@ -658,6 +659,7 @@ fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
             });
         }
     }
+    out.extend(schools(month, s)?);
     for p in s.premiums.iter().filter(|p| p.paid > 0) {
         out.push(Event {
             good: Some(p.good),
@@ -678,6 +680,35 @@ fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
             after: some(s.closing)?,
             ..Event::new(month, EventKind::Treasury, Actor::State)
         });
+    }
+    Ok(out)
+}
+
+/// Eğitim talebiyle açılan okullar (§6.12): `reason` düzey (`lise`, `higher`),
+/// `units` açılan adım, `before`/`after` o düzeydeki okulların payı (bps),
+/// `extra` açık (12 aylık ortalama), `amount` bölgenin bu ayki eğitim bedeli.
+fn schools(month: u32, s: &crate::StateReport) -> Result<Vec<Event>, CompanyError> {
+    let Some(education) = &s.education else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for (region, levels) in education.regions.iter().enumerate() {
+        for (level, l) in ["lise", "higher"].into_iter().zip(levels) {
+            if l.opened_bps == 0 {
+                continue;
+            }
+            let spent = s.schools.get(region).map_or(0, |x| x.spent);
+            out.push(Event {
+                region: Some(region),
+                reason: Some(level),
+                amount: some(spent)?,
+                units: some(l.opened_bps)?,
+                extra: some(l.gap)?,
+                before: some(l.shift_bps - l.opened_bps)?,
+                after: some(l.shift_bps)?,
+                ..Event::new(month, EventKind::StateSchool, Actor::State)
+            });
+        }
     }
     Ok(out)
 }

@@ -23,9 +23,11 @@ pub(crate) use premium::Candidate;
 pub use premium::PremiumReport;
 pub use public::{PublicBuild, PublicPlant, PublicReport};
 pub use rules::{
-    Bounds, BudgetRules, BuyGood, Delivery, EducationRules, ExportSupport, PublicPlants, Purchases,
-    StateRules, TariffPolicy, TaxRules, Tenders,
+    Bounds, BudgetRules, BuyGood, Delivery, EducationDemand, EducationRules, ExportSupport,
+    PublicPlants, Purchases, StateRules, TariffPolicy, TaxRules, Tenders,
 };
+pub(crate) use schooling::educate as open_schools;
+pub use schooling::{EducationReport, LevelReport};
 pub(crate) use tariff::{Month, Seen, observe};
 pub use tariff::{Outcome, TariffReview};
 
@@ -43,6 +45,7 @@ mod buying;
 mod premium;
 pub(crate) mod public;
 pub(crate) mod rules;
+mod schooling;
 mod tariff;
 
 const N: usize = Region::COUNT;
@@ -78,6 +81,10 @@ pub struct StateReport {
     pub school_gaps: [u64; N],
     /// Bölge başına öğrenci, kalite düzeyi ve eğitim harcaması.
     pub schools: [SchoolReport; N],
+    /// Eğitim talebi: bölge ve düzey başına açık ve açılan okullar (kural
+    /// yoksa yok).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub education: Option<EducationReport>,
     /// Bu ayın gümrük incelemeleri (inceleme ayı değilse boş).
     pub reviews: Vec<TariffReview>,
     /// Bu ayın ihracat primleri (bütçesi ya da ödemesi olan mallar; kural yoksa
@@ -109,6 +116,8 @@ pub(crate) struct Policy {
     pub(crate) public: public::Book,
     /// Devlet alımının teslim yeri ve süren sözleşmeleri (kural yoksa boş).
     pub(crate) buy: buying::Book,
+    /// Eğitim talebinin hesabı (kural yoksa boş).
+    schooling: schooling::Book,
 }
 
 /// Ayın eğitim harcaması, toplum adımından önce: yılı dönmüş hesap ve bölge
@@ -117,6 +126,8 @@ pub(crate) struct Policy {
 pub(crate) struct Schools {
     purse: Purse,
     pub reports: [SchoolReport; N],
+    /// Eğitim talebinin yeni hesabı ve kaydı (kural yoksa yok).
+    demand: Option<(schooling::Book, EducationReport)>,
 }
 
 /// Kuralların simülasyondaki kopyası.
@@ -130,6 +141,7 @@ pub(crate) struct Government {
     lanes: Vec<(bool, Lane)>,
     budget: Option<BudgetRules>,
     education: Option<EducationRules>,
+    demand: Option<EducationDemand>,
     support: Option<ExportSupport>,
     public: Option<PublicPlants>,
     buying: Option<Buying>,
@@ -176,6 +188,7 @@ impl Government {
             lanes,
             budget: state.and_then(|s| s.budget),
             education: state.and_then(|s| s.education),
+            demand: state.and_then(|s| s.education_demand),
             support: state.and_then(|s| s.export_support),
             public: state.and_then(|s| s.public_plants),
             buying: match state {
@@ -209,6 +222,7 @@ impl Government {
             short: Vec::new(),
             public: public::Book::default(),
             buy: buying::Book::default(),
+            schooling: schooling::Book::default(),
         }
     }
 
@@ -290,20 +304,33 @@ impl Government {
             wage: wages[region.index()],
             level_bps: society.education_level(region),
         });
-        let reports = match &self.education {
-            Some(rules) => {
-                budget::allocate(rules, purse.cap(treasury), &needs, (self.seed, month))?
+        let cap = purse.cap(treasury);
+        let draw = (self.seed, month);
+        // Eğitim talebi varsa kalite kuralı harcamaz (§6.12).
+        let (reports, demand) = match (&self.demand, &self.education) {
+            (Some(rules), _) => {
+                let plan =
+                    schooling::plan(rules, (&policy.schooling, society), (&needs, cap), draw)?;
+                (plan.schools, Some((plan.book, plan.report)))
             }
-            None => needs.map(|n| SchoolReport {
-                students: n.students,
-                ..SchoolReport::default()
-            }),
+            (None, Some(rules)) => (budget::allocate(rules, cap, &needs, draw)?, None),
+            (None, None) => (
+                needs.map(|n| SchoolReport {
+                    students: n.students,
+                    ..SchoolReport::default()
+                }),
+                None,
+            ),
         };
         let mut reports = reports;
         for (report, carried) in reports.iter_mut().zip(policy.owed) {
             report.carried = carried;
         }
-        Ok(Schools { purse, reports })
+        Ok(Schools {
+            purse,
+            reports,
+            demand,
+        })
     }
 
     /// İncelenen mallar (bir pazarın sattığı), tür numarasıyla.
@@ -383,18 +410,29 @@ impl Schools {
         Ok(out)
     }
 
-    /// Ay sonu: hesap, ayın geliriyle; tavan ve kasa kaydı; ödenmemiş para.
+    /// Ay sonu: hesap, ayın geliriyle; tavan ve kasa kaydı; ödenmemiş para;
+    /// eğitim talebinin hesabı bu ayın boş işleriyle.
     pub(crate) fn close(
         &self,
         policy: Policy,
-        income: u64,
+        (income, society): (u64, &StepReport),
         settled: &[SchoolReport; N],
     ) -> Result<Policy, CompanyError> {
+        let schooling = match &self.demand {
+            Some((book, _)) => book.clone().close(society),
+            None => policy.schooling.clone(),
+        };
         Ok(Policy {
             purse: self.purse.earn(income)?,
             owed: settled.map(|s| s.owed),
+            schooling,
             ..policy
         })
+    }
+
+    /// Ayın eğitim talebi kaydı (kural yoksa yok).
+    pub(crate) fn education(&self) -> Option<EducationReport> {
+        self.demand.as_ref().map(|(_, report)| report.clone())
     }
 
     pub(crate) const fn limits(&self) -> (u64, u64) {

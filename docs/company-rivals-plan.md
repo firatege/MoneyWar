@@ -3005,14 +3005,14 @@ kuralı dışında, ayarlanmadı.
 
 ### Ek: sepet düşüşünün gerçek sebebi, düzeltme ve açılış (2026-12-05)
 
-**Teşhis (ölçüldü; düzenek `target/backup/s24/exp`, `diag` komutu, ham `out/diag-hd25.txt`).**
-hd25'in 64 "sepet <%95" bölge-ayının **hepsi Doğu mobilyası, 25–28. ay** (20 oyunda 25–27,
+**Teşhis (ölçüldü; bölge 6 = Güneydoğu Anadolu, commit mesajındaki "Doğu" yanlış; düzenek `target/backup/s24/exp`, `diag` komutu, ham `out/diag-hd25.txt`).**
+hd25'in 64 "sepet <%95" bölge-ayının **hepsi Güneydoğu mobilyası, 25–28. ay** (20 oyunda 25–27,
 üçünde 28); malın kendisi tek, dönem başlangıç rampası. Önceki tahmin ("ek alım gelecek ayın
 yedeğini boşaltıyor") **o aylar için yanlış**: 64 ayın 64'ünde ek satış 0, mobilya tesisi
-`InputLimited` (kereste yok), ürettiği temel talebin altında. Zincir (`away`, Doğu): 1. ayda
+`InputLimited` (kereste yok), ürettiği temel talebin altında. Zincir (`away`, Güneydoğu): 1. ayda
 ek talep başlangıç yedeğini bir kerede alıyor (stok 11.565 → 7.800), bütün bölgelerde mobilya
-talebi ~%40 sıçrıyor, kereste ve tomruk siparişleri onunla; Doğu'da orman yok, tomruğu dışarıdan
-alıyor ve paylaşımda kaybediyor (`NoSurplus`/`Shortage`, sipariş 8.784, alım ~4.700). Doğu
+talebi ~%40 sıçrıyor, kereste ve tomruk siparişleri onunla; Güneydoğu'da orman yok, tomruğu dışarıdan
+alıyor ve paylaşımda kaybediyor (`NoSurplus`/`Shortage`, sipariş 8.784, alım ~4.700). Güneydoğu
 mobilyası 11–20. aylarda 5.000–6.900 üretiyor (temel talep ~8.000); açık 24. ayın ölçüm sınırını
 3 ay geçiyor. **Girdi eksiği 106 bin birim**: %95'i ilk 10 yıl (dönem 0–1), zincir başına
 hızar ← tomruk 2,5 M (yerel orman kapalı, `Shortage`), mobilya ← kereste 1,9 M (kereste

@@ -27,6 +27,7 @@ use crate::{
         Rulebook, Setup, connect, country_prices, export_demands, in_kurus, start_demands,
         start_extra_of, start_local, start_prices,
     },
+    skills::SkillMarket,
     staff::Workers,
     stake::Shortfall,
     state::{self, Candidate, Government, Orders, Policy, Schools, Seen, Seller, StateReport},
@@ -320,19 +321,19 @@ impl Simulation {
                 .collect::<Result<Vec<_>, _>>()
         })?;
         let input = state::educate(connect(&input, &openings)?, &schools.reports);
+        let input = state::open_schools(input, &schools.reports);
         let (society, report) = step(&world.society, &input)?;
         let workers = try_regions(|region| count_workers(world, &society, &report, region))?;
-        let middles = try_regions(|region| {
-            let i = region.index();
-            let office = self.office(region, month);
-            office.serve_households(&openings[i], &workers[i], (&report, orders.as_ref()))
-        })?;
+        let skilled = Region::ALL.map(|region| SkillMarket::new(&society, &input, region));
+        let staff = (&workers, &skilled);
+        let middles = self.serve(&openings, staff, (&report, orders.as_ref()), month)?;
         let offers = self.offers(&quotes, (&world.policy.tariffs, &backed.1), month);
         let trading = (&world.owners, (offers.as_slice(), orders.as_ref()));
         let (locals, closings, ((routes, foreign, needs), prices)) =
             self.close(&openings, middles, trading, month)?;
         let paid = (&workers, &other_wages, &input);
         self.check_books(world, (&locals, &closings), (&society, &report), paid)?;
+        crate::skills::check_all(&closings, &skilled)?;
         let olds = world.locals.each_ref();
         let (landed, (seen, short)) = self.watch((&olds, &closings), &offers)?;
         let priced = (quotes.as_slice(), world.policy.tariffs.as_slice());
@@ -400,6 +401,22 @@ impl Simulation {
             policy,
         };
         Ok((next, report))
+    }
+
+    /// Bölgelerin hanelere satışı, maaşı ve üretimi (`Office::serve_households`):
+    /// genel işçiler ve nitelikli iş pazarı toplum adımından sonra.
+    fn serve(
+        &self,
+        openings: &[Opening; Region::COUNT],
+        (workers, skilled): (&[Workers; Region::COUNT], &[SkillMarket; Region::COUNT]),
+        sold: (&StepReport, Option<&Orders>),
+        month: u32,
+    ) -> Result<[Midmonth; Region::COUNT], CompanyError> {
+        try_regions(|region| {
+            let i = region.index();
+            let staff = (&workers[i], &skilled[i]);
+            (self.office(region, month)).serve_households(&openings[i], staff, sold)
+        })
     }
 
     /// Tesislerin dış girdi bedelleri ay sonu defterlerine uyar; defter ve
@@ -1002,6 +1019,7 @@ impl Simulation {
             owners_out: out.1,
             school_gaps: state::school_gaps(society),
             schools: settled,
+            education: schools.education(),
             reviews,
             premiums,
             public,
@@ -1010,7 +1028,7 @@ impl Simulation {
         let tax_bps = self.government.tax_bps();
         let deals = (routes, purchases, month);
         books::check_state(&report, (plants, firms), (tax_bps, paid), deals)?;
-        Ok((report, schools.close(policy, income, &settled)?))
+        Ok((report, schools.close(policy, (income, society), &settled)?))
     }
 
     /// Bölgeler arası ticaretin (`books::check_trade`) ve dış ticaretin hesabı

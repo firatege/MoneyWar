@@ -272,7 +272,17 @@ fn render_panel(data: &MapData, region: Region, r: &RegionSummary, scale: &Scale
             false,
         ),
     ];
-    let figures = figures
+    let schools = (r.education.iter()).flat_map(|levels| {
+        ["Lise açığı", "Yükseköğretim açığı"]
+            .into_iter()
+            .zip(levels)
+            .map(|(label, (gap, shift))| {
+                let opened = format!("okul +%{}", percent(u64::from(*shift)));
+                (label, gap.to_string(), opened, false)
+            })
+    });
+    let figures = (figures.into_iter().chain(schools))
+        .collect::<Vec<_>>()
         .iter()
         .fold(String::new(), |mut html, (label, value, extra, lead)| {
             let small = if extra.is_empty() {

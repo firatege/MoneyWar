@@ -65,11 +65,21 @@ pub(crate) struct Team {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Staffing {
+    /// Genel işçiler.
     pub staff: u64,
+    /// Dolu nitelikli işler: teknik, uzmanlık (`skills`); `assign` sıfır verir.
+    pub skilled: [u64; 2],
     /// Diğer genel işlerden gelenler; `staff` bunları da içerir.
     pub moved: u64,
     pub carry: u64,
     pub part: u64,
+}
+
+impl Staffing {
+    /// Bütün çalışanlar: genel ve nitelikli.
+    pub(crate) fn workers(&self) -> Result<u64, CompanyError> {
+        add(add(self.staff, self.skilled[0])?, self.skilled[1])
+    }
 }
 
 /// Önce kalanlar, sonra işten işe geçenler, en son yeni işçiler paylaştırılır.
@@ -111,6 +121,7 @@ pub(crate) fn assign(
     Ok((staff.into_iter().zip(moved).zip(moves))
         .map(|(((staff, part), moved), (_, carry))| Staffing {
             staff,
+            skilled: [0, 0],
             moved,
             carry,
             part,

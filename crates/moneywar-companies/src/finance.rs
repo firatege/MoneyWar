@@ -156,6 +156,7 @@ pub(crate) mod tests {
             stock: 0,
             jobs: 95,
             staff: 95,
+            skilled: 0,
             capacity: 100,
             level_places: 1,
             project: None,

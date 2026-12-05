@@ -64,6 +64,11 @@ pub(crate) struct Cut {
     pub undone: bool,
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde imzası")]
+const fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
 /// Ay sonundaki durum; para kuruştur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Company {
@@ -72,7 +77,11 @@ pub struct Company {
     pub stock: u64,
     /// Açtığı işler; hepsi dolu olmayabilir.
     pub jobs: u64,
+    /// Genel işçiler.
     pub staff: u64,
+    /// Dolu nitelikli işler (`skills`); işleri hep genel olan türde sıfır.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub skilled: u64,
     /// İş yerleri; iş sayısının üst sınırı. Her zaman `level_places`'in tam katıdır.
     pub capacity: u64,
     /// Bir seviyenin iş yeri; tesis kurulurken bir kez belirlenir, sonra değişmez.

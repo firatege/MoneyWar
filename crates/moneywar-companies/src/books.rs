@@ -158,8 +158,12 @@ pub(crate) fn check(
         entries(pair, closing).all(|(old, new, r)| check(old, new, r))
     };
     let posts = u128::from(society.labor[region.index()].posts[GENERAL]);
+    // Tesislerin genel işleri: nitelikli işler (`skills`) toplumun diğer işleridir.
     let jobs: u128 = entries(pair, closing)
-        .map(|(.., r)| u128::from(r.jobs))
+        .map(|(.., r)| {
+            let skilled = u128::from(r.skilled_posts[0]) + u128::from(r.skilled_posts[1]);
+            u128::from(r.jobs).saturating_sub(skilled)
+        })
         .sum();
     // Girdi stoklarının değişimi, girdi kayıtlarından (girdisiz türde sıfır).
     let materials = (closing.materials.iter()).map(|bins| {
@@ -585,7 +589,7 @@ fn is_cash_balanced(old: &Company, new: &Company, r: &CompanyReport) -> bool {
         && (r.founding > 0 || r.founding_firm.is_none())
         && new.grant.is_none()
         && new.founding.is_none()
-        && u128::from(r.wages) == product(new.staff, r.wage)
+        && u128::from(r.wages) == product(new.staff.saturating_add(new.skilled), r.wage)
         && r.closing_cash == new.cash
         && income == sum(&paid) + u128::from(new.cash)
 }
@@ -680,8 +684,16 @@ fn are_levels_whole(old: &Company, new: &Company, r: &CompanyReport) -> bool {
         && project.checked_rem(places) == Some(0)
 }
 
+/// Genel işçiler genel işlere, dolu nitelikli işler nitelikli işlere sığar.
 fn are_jobs_right(old: &Company, new: &Company, r: &CompanyReport) -> bool {
-    new.staff <= new.jobs && new.jobs == r.jobs && r.jobs <= old.capacity
+    let [t, p] = r.skilled_posts.map(u128::from);
+    let general = u128::from(new.jobs).checked_sub(t + p);
+    general.is_some_and(|general| u128::from(new.staff) <= general)
+        && r.skilled[0] <= r.skilled_posts[0]
+        && r.skilled[1] <= r.skilled_posts[1]
+        && u128::from(new.skilled) == u128::from(r.skilled[0]) + u128::from(r.skilled[1])
+        && new.jobs == r.jobs
+        && r.jobs <= old.capacity
 }
 
 /// Bölünemeyen birkaç kişi "diğer işlere" girer; onların sayısı taraf

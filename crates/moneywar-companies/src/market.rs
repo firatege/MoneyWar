@@ -184,7 +184,8 @@ pub(crate) fn learn(
     let speed = rules.learning_bps;
     let seen = now.harvest_bps.max(MIN_YIELD_BPS);
     let yield_bps = approach(company.expected_yield_bps, seen, speed)?;
-    let fill = fill_rate(company.staff, company.jobs, rules)?;
+    let workers = company.staff.saturating_add(company.skilled);
+    let fill = fill_rate(workers, company.jobs, rules)?;
     let demand = approach(company.expected_demand, demand, speed)?;
     let made = unit_cost(now.wage, now.input_cost, yield_bps, rules)?;
     Ok(Outlook {
@@ -260,6 +261,7 @@ mod tests {
             stock: 0,
             jobs: 100,
             staff: 100,
+            skilled: 0,
             capacity: 120,
             level_places: 1,
             project: None,

@@ -2,8 +2,9 @@ use moneywar_society::{Region, Scenario};
 
 use super::render_government;
 use crate::{
-    CompanyRules, Kind, MonthReport, PremiumReport, PublicBuild, PublicPlant, PublicReport,
-    Simulation, state::SchoolReport,
+    CompanyRules, EducationDemand, Kind, MonthReport, PremiumReport, PublicBuild, PublicPlant,
+    PublicReport, Simulation, StateRules,
+    state::{EducationRules, SchoolReport},
 };
 
 const BASELINE: &str = include_str!("../../../../moneywar-society/scenarios/baseline.json");
@@ -24,6 +25,7 @@ fn blank(template: &MonthReport, month: u32) -> MonthReport {
     (s.import_tariffs, s.export_tariffs, s.dividend_tax) = (0, 0, 0);
     (s.allowance, s.reserve) = (0, 0);
     s.schools = [SchoolReport::default(); Region::COUNT];
+    s.education = None;
     s.premiums = Vec::new();
     s.public = Some(PublicReport::default());
     r
@@ -36,13 +38,48 @@ fn there_is_no_section_without_state_spending() {
     assert_eq!(render_government(&play(&rules, 3), &rules.names(), "t"), "");
 }
 
+/// Ülke kuralları, eğitim talebi verilen kuralla (yoksa kalite kuralı).
+fn country(demand: Option<EducationDemand>) -> CompanyRules {
+    let rules = CompanyRules::from_json(COUNTRY).unwrap();
+    let state = rules.state.clone().unwrap();
+    CompanyRules {
+        state: Some(StateRules {
+            education: Some(EducationRules {
+                step_bps: 1_000,
+                max_bps: 10_000,
+                cost_wage_bps: 500,
+            }),
+            education_demand: demand,
+            ..state
+        }),
+        ..rules
+    }
+}
+
 /// Ülke oyununda bölüm yedi bölgenin eğitim kalitesini yazar.
 #[test]
 fn the_country_game_shows_the_budget_and_every_region() {
-    let rules = CompanyRules::from_json(COUNTRY).unwrap();
+    let rules = country(None);
     let html = render_government(&play(&rules, 3), &rules.names(), "Ülke");
     assert!(html.contains("Devletin bütçesi, yıl yıl"));
     assert!(html.contains("Eğitim kalitesi, son ay (ay 3)"));
+    for region in Region::ALL {
+        assert!(html.contains(&format!(r#"<th scope="row">{}</th>"#, region.name())));
+    }
+}
+
+/// Eğitim talebi kuralıyla bölüm, kalite yerine bölge ve düzey başına açığı yazar.
+#[test]
+fn the_education_demand_is_shown_by_region_and_level() {
+    let rules = country(Some(EducationDemand {
+        need_months: 12,
+        step_bps: 500,
+        max_bps: 2_000,
+        cost_wage_bps: 1_500,
+    }));
+    let html = render_government(&play(&rules, 3), &rules.names(), "Ülke");
+    assert!(html.contains("Eğitimin arzı ve talebi, son ay (ay 3)"));
+    assert!(!html.contains("Eğitim kalitesi, son ay"));
     for region in Region::ALL {
         assert!(html.contains(&format!(r#"<th scope="row">{}</th>"#, region.name())));
     }

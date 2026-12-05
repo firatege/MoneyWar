@@ -78,6 +78,11 @@ pub struct RegionSummary {
     pub bought: u64,
     pub extra_bought: u64,
     pub extra_spent: u64,
+    /// Eğitim talebi (§6.12): lise ve yükseköğretim açığı (o düzeyi isteyen boş
+    /// işler − o düzeyde işsizler, 12 aylık ortalama) ve açılmış okulların payı
+    /// (bps). Kural yoksa yazılmaz.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub education: Option<[(i64, u32); 2]>,
     /// Açık tesislerin seviye toplamı.
     pub levels: u64,
     pub facilities: Vec<FacilitySummary>,
@@ -246,6 +251,8 @@ fn summary(
         bought: (local.markets.iter()).try_fold(0, |t, m| add(t, m.sold))?,
         extra_bought: (local.markets.iter()).try_fold(0, |t, m| add(t, m.extra_sold))?,
         extra_spent: (local.markets.iter()).try_fold(0, |t, m| add(t, m.extra_paid))?,
+        education: (report.state.education.as_ref())
+            .map(|e| e.regions[region.index()].map(|l| (l.gap, l.shift_bps))),
         levels: (facilities.iter()).try_fold(0, |t, f| add(t, u64::from(f.levels)))?,
         facilities,
         owners: owners(world, region)?,

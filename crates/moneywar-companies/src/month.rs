@@ -21,6 +21,7 @@ use crate::{
     pay::{self, Side},
     plan::{self, Plan, count},
     setup::{Conditions, Rulebook, Setup, Shared, Values},
+    skills::{SkillMarket, Skills},
     staff::{Staffing, Team, Workers, assign, other_workers},
     state::{BuyLine, Orders},
     trade::{Deal, RegionDeal},
@@ -50,6 +51,8 @@ pub(crate) struct PlantDesk {
     /// parayla alır (`remaining_bps`).
     basket: bool,
     pub job: JobKind,
+    /// İşlerin nitelikli payları (`skills`).
+    pub skills: Skills,
     pub desk: Desk,
     /// Türün girdileri ve tesisin her girdiden stoğu, aynı sırayla.
     inputs: Vec<Input>,
@@ -155,6 +158,7 @@ impl Office<'_> {
             feeds: kind.feeds,
             basket: kind.basket_bps.is_some(),
             job: kind.job,
+            skills: rules.skills,
             desk: self.open_desk(&plant.company, now, rules)?,
             inputs: kind.inputs.clone(),
             materials: plant.materials.clone(),
@@ -195,12 +199,13 @@ impl Office<'_> {
     pub(crate) fn serve_households(
         &self,
         opening: &Opening,
-        workers: &Workers,
+        (workers, skilled): (&Workers, &SkillMarket),
         (society, orders): (&StepReport, Option<&Orders>),
     ) -> Result<Midmonth, CompanyError> {
         let teams = teams(opening)?;
         let posts = opening.shared.other_posts;
         let staffing = assign(workers, &teams, posts, self.rules.common.move_bps)?;
+        let staffing = with_skilled(staffing, opening, skilled)?;
         let staff: Vec<u64> = staffing.iter().map(|s| s.staff).collect();
         let others = other_workers(workers.total, &staff)?;
         let sides = sides(opening, &staff, others);
@@ -527,8 +532,8 @@ impl Office<'_> {
             unit_cost,
             closing_cash: next.cash,
             profit,
-            decision: explain(plan.decision, shift.staffing.staff, plan.jobs, rules)?,
-            ..describe(desk, shift, values)
+            decision: explain(plan.decision, shift.staffing.workers()?, plan.jobs, rules)?,
+            ..describe(desk, shift, (values, rules.skills))
         };
         Ok((next, report))
     }
@@ -655,18 +660,39 @@ fn ordering_demand(company: &Company) -> u64 {
     }
 }
 
-/// Gıda tesisi, sonra ham madde şirketi.
+/// Gıda tesisi, sonra ham madde şirketi. Genel işçiler yalnız genel işlere
+/// paylaştırılır (nitelikli işler `with_skilled`).
 fn teams(opening: &Opening) -> Result<Vec<Team>, CompanyError> {
-    opening.desks().map(team).collect()
+    (opening.desks.iter())
+        .map(|plant| team(&plant.desk, plant.skills))
+        .collect()
 }
 
-fn team(desk: &Desk) -> Result<Team, CompanyError> {
+fn team(desk: &Desk, skills: Skills) -> Result<Team, CompanyError> {
     Ok(Team {
-        jobs: desk.plan.jobs,
+        jobs: skills.general(desk.plan.jobs)?,
         premium_bps: pay::paid_premium(&desk.now)?,
         carry: desk.company.move_carry,
         part: desk.company.staff_part,
     })
+}
+
+/// Tesislerin dolu nitelikli işleri: bölgenin o işlerde çalışanlarının
+/// tesisin işlerine düşen payı (`SkillMarket::filled`).
+fn with_skilled(
+    staffing: Vec<Staffing>,
+    opening: &Opening,
+    market: &SkillMarket,
+) -> Result<Vec<Staffing>, CompanyError> {
+    (staffing.into_iter().zip(&opening.desks))
+        .map(|(staffing, plant)| {
+            let posts = plant.skills.posts(plant.desk.plan.jobs)?;
+            Ok(Staffing {
+                skilled: market.filled(posts)?,
+                ..staffing
+            })
+        })
+        .collect()
 }
 
 /// `staff`, tesislerin ve ham madde şirketinin işçileridir.
@@ -856,7 +882,9 @@ fn work(
 ) -> Result<Shift, CompanyError> {
     let Desk { company, now, .. } = desk;
     let Sold { needed, sale, .. } = sold;
-    let wages = mul(staffing.staff, now.wage)?;
+    // Nitelikli işçiye de tesisin maaşı ödenir (`skills`).
+    let workers = staffing.workers()?;
+    let wages = mul(workers, now.wage)?;
     // İş sayısı kasaya göre sınırlı olduğu için maaş her zaman ödenir.
     let cash = add(company.cash, sale.money)?
         .checked_sub(wages)
@@ -866,7 +894,7 @@ fn work(
     // Girdiden önce gelecek ayın maaşı ayrılır; yoksa kasa boşalınca kadro
     // bir anda dağılır ve yeniden kurulması yıllar sürer.
     let spare = cash.saturating_sub(next_payroll(desk)?);
-    let output = market::produce(company, now, staffing.staff, left, spare, materials, rules)?;
+    let output = market::produce(company, now, workers, left, spare, materials, rules)?;
     let inputs = mul(output.made, now.outside_cost)?;
     Ok(Shift {
         needed,
@@ -1166,6 +1194,7 @@ fn record(
     Ok(Company {
         jobs: plan.jobs,
         staff: shift.staffing.staff,
+        skilled: add(shift.staffing.skilled[0], shift.staffing.skilled[1])?,
         move_carry: shift.staffing.carry,
         staff_part: shift.staffing.part,
         stock: shift.stock,
@@ -1193,7 +1222,7 @@ fn explain(
 }
 
 /// Ayın satış ve üretim kaydı; ödemeler ve yeni fiyat sonradan eklenir.
-fn describe(desk: &Desk, shift: &Shift, values: Values) -> CompanyReport {
+fn describe(desk: &Desk, shift: &Shift, (values, skills): (Values, Skills)) -> CompanyReport {
     let Desk {
         company, now, plan, ..
     } = desk;
@@ -1202,6 +1231,8 @@ fn describe(desk: &Desk, shift: &Shift, values: Values) -> CompanyReport {
         jobs_before: desk.jobs_before,
         jobs: plan.jobs,
         staff: shift.staffing.staff,
+        skilled_posts: skills.posts(plan.jobs).unwrap_or_default(),
+        skilled: shift.staffing.skilled,
         needed_jobs: plan.needed,
         moved: shift.staffing.moved,
         needed: shift.needed,
@@ -1641,6 +1672,7 @@ mod tests {
             },
             staffing: Staffing {
                 staff: 0,
+                skilled: [0, 0],
                 moved: 0,
                 carry: 0,
                 part: 0,

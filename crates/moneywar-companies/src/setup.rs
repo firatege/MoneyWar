@@ -16,6 +16,7 @@ use crate::{
     market,
     math::{BPS, add, mul, portions, ratio, share},
     month::Opening,
+    skills::SKILLED,
     trade::Freights,
     world::try_regions,
 };
@@ -394,6 +395,7 @@ fn absent(t: &FacilityType, price: u64, inputs: &[Option<(Input, u64)>], fill: u
         stock: 0,
         jobs: 0,
         staff: 0,
+        skilled: 0,
         capacity: 0,
         level_places: 1,
         project: None,
@@ -440,6 +442,7 @@ fn unwanted(opened: Opened) -> Opened {
         stock: 0,
         jobs: 0,
         staff: 0,
+        skilled: 0,
         capacity: 0,
         project: None,
         expected_demand: 0,
@@ -865,6 +868,7 @@ fn found(
         stock: add(demand, share(demand, rules.spare_stock_bps)?)?,
         jobs,
         staff: 0,
+        skilled: 0,
         capacity: ratio(jobs, full, u64::from(rules.start_use_bps))?.max(1),
         // Seviye boyu `open_plant`'ta belirlenir.
         level_places: 1,
@@ -1070,10 +1074,13 @@ pub(crate) fn connect(
     let mut result = input.clone();
     for (region, opening) in result.regions.iter_mut().zip(openings) {
         let shared = &opening.shared;
-        let jobs = (opening.desks.iter())
-            .filter(|plant| plant.job == JobKind::General)
-            .try_fold(0, |sum, plant| add(sum, plant.desk.plan.jobs))?;
-        region.economy.posts[GENERAL] = add(shared.other_posts, jobs)?;
+        let [general, technical, professional] = plant_posts(opening)?;
+        region.economy.posts[GENERAL] = add(shared.other_posts, general)?;
+        // Tesislerin nitelikli işleri senaryonun sabit işlerinin üstüne biner.
+        for (job, posts) in SKILLED.iter().zip([technical, professional]) {
+            let slot = &mut region.economy.posts[*job as usize];
+            *slot = add(*slot, posts)?;
+        }
         region.economy.wages[GENERAL] = opening.average_wage;
         region.economy.basket = shared.basket;
         region.economy.essentials_cost = shared.essentials;
@@ -1085,6 +1092,21 @@ pub(crate) fn connect(
         }
     }
     Ok(result)
+}
+
+/// Genel işli tesislerin işleri: genel, teknik, uzmanlık (`skills`).
+fn plant_posts(opening: &Opening) -> Result<[u64; 3], CompanyError> {
+    (opening.desks.iter())
+        .filter(|plant| plant.job == JobKind::General)
+        .try_fold([0; 3], |[g, t, p], plant| {
+            let jobs = plant.desk.plan.jobs;
+            let [technical, professional] = plant.skills.posts(jobs)?;
+            Ok([
+                add(g, plant.skills.general(jobs)?)?,
+                add(t, technical)?,
+                add(p, professional)?,
+            ])
+        })
 }
 
 #[cfg(test)]

@@ -20,6 +20,10 @@ pub struct StateRules {
     pub budget: Option<BudgetRules>,
     #[serde(default)]
     pub education: Option<EducationRules>,
+    /// Eğitimin arzı ve talebi (§6.12); varsa kalite kuralı (`education`)
+    /// harcamaz.
+    #[serde(default)]
+    pub education_demand: Option<EducationDemand>,
     #[serde(default)]
     pub export_support: Option<ExportSupport>,
     #[serde(default)]
@@ -126,6 +130,22 @@ pub struct BudgetRules {
     reason = "JSON anahtarları birimini taşır (bps)"
 )]
 pub struct EducationRules {
+    pub step_bps: u32,
+    pub max_bps: u32,
+    pub cost_wage_bps: u32,
+}
+
+/// Eğitimin arzı ve talebi (§6.12): bir bölgede bir eğitim düzeyinin (lise,
+/// yükseköğretim) açığı — o düzeyi isteyen boş işler − o düzeyde işsizler, 12
+/// aylık ortalama — `need_months` ay üst üste artıysa devlet okul açar: yeni
+/// yetişkinlerin o düzeydeki payı `step_bps` artar (temel eğitimden), düzey başına
+/// en çok `max_bps`. Açılan okul kapanmaz; bedeli her ay ödenir: öğrenci × genel
+/// maaş × `cost_wage_bps` × pay ÷ %100 (yükseköğretim iki kat). Para bölgenin
+/// hanelerine maaş olarak gider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EducationDemand {
+    pub need_months: u32,
     pub step_bps: u32,
     pub max_bps: u32,
     pub cost_wage_bps: u32,
@@ -240,8 +260,24 @@ fn validate_spending(state: &StateRules) -> Result<(), CompanyError> {
             bad("eğitim: adım 1–10.000, en çok 10.000, bedel en çok maaşın %100'ü")
         }
         _ => Ok(()),
+    }?;
+    match state.education_demand {
+        Some(_) if state.budget.is_none() => bad("eğitim talebi bütçe kuralı ister"),
+        Some(e)
+            if !(1..=MAX_NEED_MONTHS).contains(&e.need_months)
+                || !(1..=MAX_SHIFT_BPS).contains(&e.step_bps)
+                || e.max_bps > MAX_SHIFT_BPS
+                || e.cost_wage_bps > BPS =>
+        {
+            bad("eğitim talebi: 1–120 ay, adım ve tavan en çok %50, bedel en çok maaşın %100'ü")
+        }
+        _ => Ok(()),
     }
 }
+
+/// Eğitim talebinin bekleme süresi ve pay kayması için sınırlar.
+const MAX_NEED_MONTHS: u32 = 120;
+const MAX_SHIFT_BPS: u32 = BPS / 2;
 
 fn validate_public(state: &StateRules) -> Result<(), CompanyError> {
     let Some(p) = state.public_plants else {

@@ -409,6 +409,7 @@ mod tests {
             stock: 4_200,
             jobs: 100,
             staff: 100,
+            skilled: 0,
             capacity: 120,
             level_places: 1,
             project: None,

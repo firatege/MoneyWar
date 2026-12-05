@@ -93,6 +93,12 @@ pub struct SchoolReport {
     pub students: u64,
     /// Devletin senaryonun eğitim yatırımına eklediği kalite (bps).
     pub quality_bps: u32,
+    /// Eğitim talebiyle açılan okullar (§6.12): yeni yetişkinlerin lise ve
+    /// yükseköğretim payına bu ay eklenen (temel eğitimden). Kural yoksa yok.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub lise_bps: u32,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub higher_bps: u32,
     /// Bu ayki bedel (kuruş); bölgenin hanelerine maaş olarak gider.
     pub spent: u64,
     /// Ay başında hanelere henüz ödenmemiş devlet parası, bu ay ortalama maaşın
@@ -102,6 +108,11 @@ pub struct SchoolReport {
     pub carried: i64,
     pub paid: u64,
     pub owed: i64,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde imzası")]
+const fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 /// Bir bölgenin dağıtıma girenleri: öğrenci, genel maaş ve eğitim seviyesi.
@@ -175,7 +186,7 @@ pub(crate) fn allocate(
 }
 
 /// Eşitliği bozan kura: yalnız tohuma, aya ve bölgeye bağlı.
-fn lot(seed: u64, month: u32, region: usize) -> u64 {
+pub(super) fn lot(seed: u64, month: u32, region: usize) -> u64 {
     let region = u64::try_from(region).unwrap_or(u64::MAX);
     [u64::from(month), region]
         .into_iter()

@@ -120,6 +120,7 @@ fn desk(spec: &Spec, types: &Types, at: usize) -> PlantDesk {
         feeds: kind.feeds,
         basket: kind.basket_bps.is_some(),
         job: kind.job,
+        skills: crate::skills::Skills::default(),
         desk: Desk {
             company,
             plan,
@@ -155,6 +156,7 @@ fn opening(specs: &[Spec; 4], types: &Types) -> Opening {
 
 const STAFF: Staffing = Staffing {
     staff: 10,
+    skilled: [0, 0],
     moved: 0,
     carry: 0,
     part: 0,

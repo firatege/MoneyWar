@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use moneywar_society::Region;
 
 use super::{escape, show_lira, show_percent};
-use crate::{BuyForm, Kind, MonthReport, Names, StateReport};
+use crate::{BuyForm, EducationReport, Kind, MonthReport, Names, StateReport};
 
 /// Bütçe yılı (`state::budget`): 1–12. ay birinci yıl, 13–24. ay ikinci yıl.
 const MONTHS_PER_YEAR: u32 = 12;
@@ -136,6 +136,9 @@ fn region_name(index: usize) -> &'static str {
 }
 
 fn render_schools(last: &MonthReport, title: &str) -> String {
+    if let Some(education) = &last.state.education {
+        return render_demand(last, education, title);
+    }
     let rows = (last.state.schools.iter().enumerate()).fold(String::new(), |mut html, (i, s)| {
         let _ = write!(
             html,
@@ -151,6 +154,40 @@ fn render_schools(last: &MonthReport, title: &str) -> String {
         r#"<div class="scroll" tabindex="0" role="region" aria-label="Eğitim kalitesi: {title}"><table>
 <caption>Eğitim kalitesi, son ay (ay {}): devletin bölgenin eğitim yatırımına eklediği düzey. Para her ay eğitimi en geride kalan bölgeye gider ve bölgenin hanelerine maaş olarak ödenir.</caption>
 <thead><tr><th scope="col">Bölge</th><th scope="col">Öğrenci</th><th scope="col">Kalite</th><th scope="col">Harcama (ay)</th></tr></thead>
+<tbody>{rows}</tbody></table></div>"#,
+        last.society.month,
+        title = escape(title),
+    )
+}
+
+/// Eğitim talebi (§6.12): bölge ve düzey başına açık ve açılan okullar.
+fn render_demand(last: &MonthReport, education: &EducationReport, title: &str) -> String {
+    let rows =
+        (education.regions.iter().enumerate()).fold(String::new(), |mut html, (i, levels)| {
+            let spent = last.state.schools.get(i).map_or(0, |s| s.spent);
+            let _ = write!(
+                html,
+                r#"<tr><th scope="row">{}</th>"#,
+                escape(region_name(i))
+            );
+            for l in levels {
+                let _ = write!(
+                    html,
+                    "<td>{}</td><td>{}</td><td>{}</td><td>{}</td>",
+                    l.vacancies,
+                    l.unemployed,
+                    l.gap,
+                    show_percent(u64::from(l.shift_bps)),
+                );
+            }
+            let _ = write!(html, "<td>{}</td></tr>", show_lira(u128::from(spent)));
+            html
+        });
+    format!(
+        r#"<div class="scroll" tabindex="0" role="region" aria-label="Eğitim talebi: {title}"><table>
+<caption>Eğitimin arzı ve talebi, son ay (ay {}). Açık: o düzeyi isteyen boş işler − o düzeyde işsizler, son 12 ayın ortalaması. Açık 12 ay üst üste artıysa devlet okul açar: yeni yetişkinlerin o düzeydeki payı artar (temel eğitimden). Açılan okul kapanmaz; bedeli bölgenin hanelerine maaş olarak gider.</caption>
+<thead><tr><th scope="col" rowspan="2">Bölge</th><th scope="colgroup" colspan="4">Lise (teknik işler)</th><th scope="colgroup" colspan="4">Yükseköğretim (uzmanlık)</th><th scope="col" rowspan="2">Harcama (ay)</th></tr>
+<tr><th scope="col">Boş iş</th><th scope="col">İşsiz</th><th scope="col">Açık</th><th scope="col">Okul payı</th><th scope="col">Boş iş</th><th scope="col">İşsiz</th><th scope="col">Açık</th><th scope="col">Okul payı</th></tr></thead>
 <tbody>{rows}</tbody></table></div>"#,
         last.society.month,
         title = escape(title),

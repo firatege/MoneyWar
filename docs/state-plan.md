@@ -1440,3 +1440,163 @@ Açık sorular (sahibe): (1) eğitimin işsizliği artırması bilinçli mi, top
 bakılmalı? (2) Alım eğitimle aynı tavanda kalırsa hiç para görmüyor; alıma ayrı pay
 (`budget` içinde oran) mı istenir? (3) Gıda tabanını korumak için hane malı alımı kapalı mı
 olsun (yalnız çelik/alet/patlayıcı)?
+
+### 6.12 Eğitimin arzı ve talebi; nitelikli işler (2026-12-05, ülkede kapalı)
+
+İstek: "gerekli olan işler artınca üniversite açılsın, lise açılsın". Eğitim, nitelikli
+iş isteyen boş işlere göre büyüsün.
+
+#### Fizibilite (toplum crate'i değişmeden, okundu)
+
+| soru | cevap |
+|---|---|
+| (i) eğitim kalitesi düzey başına ayarlanabilir mi | Hayır, bölge başına tek sayı (`education_investment_bps`). Ama düzey başına etki **mümkün**: `entrant_education_bps` (yeni yetişkinlerin temel/lise/yüksek payı) her ay yazılabilir; seviye onun üstüne uygulanır (`education::entrant_mix`). |
+| (ii) okul yeri düzey başına | Hayır: tek toplam (`supplies[Learning]`). Düzey başına yer yok; payı değiştirmek yeri gerektirmez. |
+| (iii) nitelikli işleri şirketler her ay yazabilir mi | Evet: `economy.posts[1..3]` ve `wages` her ay girdidir (`connect` zaten `posts[0]`'ı yazıyor). |
+| (iv) iş → eğitim şartı, boş nitelikli iş, eğitime göre işsiz | Evet: teknik iş lise+, uzmanlık yükseköğretim, zanaat usta ister; `LaborReport.vacancies[iş]`, `qualified_seekers`, `limits`; `Labor.unemployed[eğitim]`. |
+
+Sonuç: **bütünüyle yapılabilir**, toplumda değişiklik gerekmedi. Zanaat (usta) kullanılmadı:
+çıraklık ve `training_places` ayrı bir mekanizma, devletin onu büyütecek kolu yok.
+
+#### Ne yazıldı
+
+- **İş karışımı** (`facilities[].skills { technical_bps, professional_bps }`, `skills.rs`):
+  tesisin toplam işi bugünkü gibi talepten; karışım onu böler. Teknik ve uzmanlık payı
+  toplumun `posts[1]`, `posts[2]`'sine **senaryonun sabit işlerinin üstüne**, kalanı genel
+  işlere yazılır. Toplum işçiyi işverene göre saymadığı için bölgenin o işte çalışanları
+  işlerin payına göre tesislere bölünür (aşağı yuvarlanır). Genel işçiler yalnız genel
+  işlere paylaştırılır (`staff::assign`'e giden iş sayısı genel paydır). Payların toplamı
+  en çok %50; yalnız genel işli türde. Karışımı yazılmayan tür bugünkü gibidir.
+- **Dolmayan nitelikli iş üretmez (orantılı kesinti).** Tesisin çalışanı = genel işçi + dolu
+  nitelikli iş; boş nitelikli işi genel işçi tutamaz. Beklenen doluluk (`learn`) bütün
+  çalışanlardan öğrenildiği için tesis açığı daha çok iş açarak kısmen kapatır (ölçüldü:
+  toplam çalışan aynı kaldı). Prim kararı yalnız genel işlerin doluluğuna bakar.
+- **Maaş:** tesis nitelikli işçiye de kendi (genel + prim) maaşını öder; toplumun ödediği
+  teknik/uzmanlık maaşının kalanı, senaryonun diğer nitelikli işleri gibi dışarıdandır.
+  Defter: `wages = (genel + nitelikli) × maaş`; tesisin genel işi + diğer genel iş = toplumun
+  genel işi; nitelikli dolu ≤ iş; dolu = bölgenin çalışanlarının payı (`skills::check`).
+- **Eğitim talebi** (`state.education_demand { need_months, step_bps, max_bps,
+  cost_wage_bps }`, `state/schooling.rs`): her ay bölge × düzey (lise ↔ teknik işler,
+  yükseköğretim ↔ uzmanlık işleri) açık = geçen ayın o düzeyi isteyen boş işleri − ay
+  başında o düzeyde işsizler. Açığın 12 aylık ortalaması `need_months` ay üst üste artıysa
+  okul açılır: o bölgede yeni yetişkinlerin o düzeydeki payı `step_bps` artar (temel
+  eğitimden), düzey başına en çok `max_bps`; sayaç sıfırlanır. Açık ≤ 0 iken yeni okul
+  açılmaz; açılan kapanmaz. Bedel her ay: öğrenci × genel maaş × `cost_wage_bps` × pay
+  (yükseköğretim iki kat); para bölgenin hanelerine maaş olarak gider (kalitenin yolu).
+  Sıra değişmedi: eğitim (yalnız açık olan yerde) → devlet alımı → prim; artan alıma.
+  Tavan eski okulların bedeline yetmezse o ay paylar aynı oranda küçülür. Aynı ay birden çok
+  aday: açığı büyük olan önce, eşitlikte tohumlu kura (`lot`, ayrı tuz).
+- Kural varken **kalite kuralı harcamaz** (`education` yok sayılır); kural yokken kalite
+  kuralı satır satır aynı (ülke ve gıda izleri 100/100, 20/20 aynı).
+- Kayıt: `MonthReport.state.education` (bölge × düzey: boş iş, işsiz, açık, ardışık ay,
+  okul payı, uygulanan, açılan), `SchoolReport.lise_bps/higher_bps`, tesis kaydında
+  `skilled_posts`, `skilled`; olay `state.school` (`reason` lise/higher, `units` adım,
+  `before`/`after` pay, `extra` açık, `amount` bölgenin aylık bedeli), `kayit.js` etiketi
+  "okul açıldı"; rapor sayfasında kural varken kalite tablosu yerine bölge × düzey tablosu;
+  harita verisinde `education: [(açık, pay), (açık, pay)]` ve bölge panelinde iki satır.
+
+#### Sahip adına verilen kararlar
+
+**İş karışımı (teknik / uzmanlık, bps; yazılmayan tür %100 genel):**
+
+| tür | teknik | uzmanlık | gerekçe |
+|---|---|---|---|
+| tarla, meyve bahçesi, pamuk, orman, kereste | 0 | 0 | el emeği; istek "kereste %100 genel" |
+| gıda fabrikası | 1.000 | 0 | hat bakımı, kalite kontrol |
+| kömür ve demir madeni | 1.000 | 0 | makine ve patlatma teknisyeni |
+| petrol kuyusu | 2.000 | 500 | sondaj teknisyeni, mühendis |
+| kimya | 3.000 | 1.500 | en nitelikli tür: proses operatörü, kimyager |
+| gübre | 2.500 | 500 | kimya türevi, daha basit |
+| patlayıcı, plastik | 2.500 | 1.000 | kimya türevi, güvenlik ve formül |
+| çelik | 2.500 | 500 | istek (70/25/5) |
+| alet | 3.000 | 500 | tezgâh, ölçü; ustalık yerine teknik |
+| yakıt (kömürden) | 1.500 | 500 | işleme tesisi |
+| ev eşyası | 2.000 | 500 | montaj + tasarım |
+| kumaş | 1.000 | 0 | dokuma makinesi bakımı |
+| giysi | 500 | 0 | çoğu dikiş |
+| mobilya | 1.000 | 0 | çoğu genel; zanaat modellenmedi |
+
+**Diğer kararlar:**
+
+1. Nitelikli işler senaryonun sabit işlerinin **üstüne** (genel işler aynı ölçüde azalır,
+   toplam iş aynı). Diğer yol ("yerine": tesis senaryonun teknik işlerinden alır, genel iş
+   değişmez) geçici yamayla ölçüldü (`skR`, `skedR`): işsizlik aynı (801 / 801 bps), hane
+   geliri −0,38 M TL/yıl, `skedR`'de ısınma tabanı 12.935 (üstüne 13.745). Üstüne seçildi.
+2. Dolmayan nitelikli iş → orantılı kesinti (genel işçiyle doldurma yok).
+3. Tesis nitelikli işçiye kendi maaşını öder; fark dışarıdan. Üstüne yolunda bu yeni bir dış
+   para kaynağı: hane geliri +0,41 M TL/yıl (`sk` − kontrol, 50/50 oyunda artı; gelirin
+   %0,9'u). Tesis teknik maaşını öderse tesislerin maliyeti artar; ölçülmedi.
+4. Açık düzey başına kendi düzeyindeki işsizle: teknik açık − lise işsiz, uzmanlık açık −
+   yüksek işsiz (yüksek eğitimli teknik işe de girebilir ama lise açığından düşülmez; istek
+   böyle tarif ediyor).
+5. `need_months` 12, adım %5 (yeni yetişkinlerin), tavan %20/düzey/bölge, bedel maaşın
+   %15'i × pay (yüksek ×2). Erken sinyal (nitelikli iş artış hızı) **eklenmedi**: ölçümde
+   açığın kendisi başta geçici (aşağıda); erken sinyal geçici açığa daha da çok yatırırdı.
+
+#### Ölçüm (ülke, 50 × 500, eşli; kontrol c1 = İş 1 sonu, `country.json`; düzenek `target/backup/s24`, `analyze_ed.py`, `analyze.py`)
+
+c1 kontrol; `sk` yalnız karışım (kalite kuralı açık); `ed` yalnız eğitim talebi (karışımsız,
+kalite kapalı); `sked` ikisi (aday); `skedR` ikisi, "yerine" yolu. Sayılar oyun başına,
+yedi bölgenin toplamı, son 60 ay.
+
+| ölçü | c1 | sk | ed | sked | skedR |
+|---|---|---|---|---|---|
+| tesis teknik işi / dolu | — | 706 / 606 | — | 711 / 607 | 710 / 608 |
+| tesis uzmanlık işi / dolu | — | 96 / 52 | — | 97 / 53 | 96 / 53 |
+| bütün teknik işler ; boş ; lise işsiz | 8.784 ; 454 ; 721 | 9.490 ; 533 ; 693 | 8.784 ; 536 ; 590 | 9.495 ; 600 ; 604 | 8.784 ; 534 ; 584 |
+| bütün uzmanlık işleri ; boş ; yüksek işsiz | 4.657 ; 186 ; 523 | 4.753 ; 190 ; 513 | 4.657 ; 192 ; 444 | 4.754 ; 197 ; 441 | 4.657 ; 192 ; 442 |
+| lise okulu açılışı (adım/oyun) ; 500. ay payı (7 bölge toplamı) | 0 | 0 | 2,74 ; 1.370 | 5,26 ; 2.630 | 2,76 ; 1.380 |
+| yükseköğretim okulu açılışı | 0 | 0 | 0 | 0 | 0 |
+| **eğitimli işsiz** (lise + yüksek) | 1.244 | 1.206 | 1.034 | **1.044** | 1.026 |
+| boş nitelikli iş, işçi-ay (24+) ; kaybolan üretim (üretimin bps'i) | 0 | 65.374 ; 233 | 0 | 66.248 ; 236 | 65.822 ; 235 |
+| tesis çalışanı (genel + dolu nitelikli) | 6.558 | 6.566 | 6.564 | 6.566 | 6.557 |
+| eğitim harcaması TL/yıl ; devlet alımı | 94.330 ; 0 | 95.411 ; 0 | 4.670 ; 0 | 36.452 ; 0 | 5.321 ; 0 |
+| hazine 500. ay | 4,47 M | 4,51 M | 8,25 M | 6,99 M | 8,27 M |
+| işgücü | 27.889 | 27.898 | 27.536 | 27.594 | 27.537 |
+| **işsiz kişi ; bps** | 2.325 ; 829 | 2.246 ; 801 | 2.070 ; 749 | **2.039 ; 736** | 2.019 ; 731 |
+| boş iş (hepsi) ; işgücü − iş | 1.754 ; 580 | 1.789 ; 466 | 1.903 ; 175 | 1.928 ; 120 | 1.961 ; 66 |
+| hane geliri M TL/yıl | 47,28 | 47,69 | 47,08 | 47,53 | 47,10 |
+| tesis satışı M TL/yıl (261–500) | 34,39 | 34,47 | 34,44 | 34,50 | 34,41 |
+| sepet <%95 bölge-ay ; gıda / ısınma min | 0 ; 13.692 / 13.423 | 0 ; 13.462 / 13.792 | 0 ; 13.526 / 13.484 | 0 ; 13.492 / 13.745 | 0 ; 13.524 / 12.935 |
+| Doğu nüfusu 500. ay | 8.437 | 8.448 | 8.446 | 8.459 | 8.457 |
+| kapanan tesis /oyun | 0 | 0 | 0 | 0 | 0 |
+
+Eşli (− c1, 50 oyun): `sked` işsizlik −92,2 bps (49 oyunda düştü, en kötü +0,2), eğitimli
+işsiz −200 (50/50), hane geliri +0,25 M TL/yıl (45 oyunda arttı), satış +0,11 M, hazine
++2,51 M. **Bunun çoğu kalite kuralının kapanmasından:** `ed` (karışımsız) −79,5 bps, eğitimli
+işsiz −211; karışım tek başına (`sk`) −27,9 bps. Kalite kuralının işsizliği artırdığı §6.7'de
+ölçülmüştü (karma etkisi); eğitim talebi yalnız açık olan yerde ve yalnız lise payını
+büyütüyor.
+
+**Okulların ne zaman açıldığı:** `sked`'de 150 bölge-oyunda lise okulu açıldı (bölge sırasıyla
+15/35/30/5/30/5/30), hepsinde ilk açılış **25. ay**: bütçe tavanı ilk yıl sıfır, ikinci yılın
+tavanı 25. ayda geliyor. Açık başta tesislerin nitelikli işleri senaryonun üstüne binince
+doğuyor (ilk ay teknik boş iş ~100, lise işsiz ~77) ve toplum işe aldıkça kendiliğinden
+kapanıyor; 12 aylık ortalama geride kaldığı için okul, ay açığı ~1'e inmişken açılıyor
+(`edstory`, oyun 0, Ege). İlk açılıştan açığın ≤ 0 olduğu aya **ortanca 7 ay** (n=135; 15
+bölge-oyunda kapanmadı); bu, mezun gecikmesi değil, büyük kısmı işe alımın yetişmesi
+(yeni yetişkin payı ancak yıllar içinde işgücüne yansır; ölçülmedi). Yükseköğretimde açık
+hiç artı olmadı: yüksek işsiz (~440–520) uzmanlık boşlarının (~190) iki katı. `ed`'de
+(karışımsız) okullar ancak ~267. ayda, geç dönemde teknik boşlar büyüyünce açılıyor.
+
+**Nitelik eksiğinden üretim kaybı:** boş nitelikli işler üretimin %2,4'ü kadar; tesisler
+genel iş açarak telafi ediyor, satış düşmedi (+0,3%).
+
+#### Karar
+
+| koşul | `sked` |
+|---|---|
+| bütün güvence testleri (anahtar `country.json`'da geçici) | **tutmadı**: `a_well_beaten_by_a_domestic_rival_is_not_protected` ("Doğu kuyusu kapanmadı"); yalnız karışımla da tutmuyor (ölçüldü), eğitim kuralıyla ilgisi yok; sebep ölçülmedi. (Kendi yeni testlerim ve iki sayfa testi eski `country.json`'a bağlıydı; düzeltildi.) |
+| kapanış ≤ 0,5 | tuttu: 0 |
+| sepet <%95 ≤ kontrol (0) | tuttu: 0 |
+| işsizlik bps ≤ kontrol (829) | tuttu: 736 |
+
+**Anahtar ülkede kapalı** (`country.json` değişmedi; iz yeniden kaydedilmedi). Kod ve
+testler yerinde; açmak için karışım tablosu `facilities[].skills`'e ve `education_demand`
+`state`'e yazılır. Sahibe: (1) karışımın petrol kuyusunu (ya da kimya zincirini) etkileyen
+kısmı güvenceyi bozuyor; değerleri değiştirmek "geçsin diye ayar" olacağı için yapılmadı.
+(2) Yalnız eğitim kuralı (karışımsız, `ed`) bütün güvence testlerinden geçti (yalnız ülke
+izi farklı, beklenen) ve sayı koşullarını tutuyor (kapanış 0, sepet 0, işsizlik 749 bps);
+ama kazancın çoğu kalite kuralını kapatmaktan, okul ancak ~267. aydan sonra açılıyor.
+Karar kuralı karışımlı anahtar için yazıldığından tek başına açılmadı; sahibin kararı. (3) Tesisin nitelikli işçiye teknik maaşı ödemesi (dış para kaynağı yerine)
+ayrı bir karar.

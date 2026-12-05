@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     CompanyError, CompanyRules, OrderRules, catalog,
     math::{BPS, ratio, share},
+    skills::Skills,
 };
 
 /// Bir girdinin bir birim çıktı başına en büyük miktarı (100 birim).
@@ -181,6 +182,8 @@ pub(crate) struct FacilityType {
     /// ya da kaynağa bağlı tür.
     pub yield_from: Option<Feed>,
     pub job: JobKind,
+    /// İşlerin nitelikli payları (`skills`).
+    pub skills: Skills,
     pub start: Start,
 }
 
@@ -260,6 +263,7 @@ impl FacilityType {
             input_cost: self.outside_cost,
             core_crew: self.core_crew,
             orders: self.orders,
+            skills: self.skills,
         })
     }
 }
@@ -274,6 +278,8 @@ pub(crate) struct TypeRules {
     pub input_cost: u64,
     pub core_crew: u64,
     pub orders: OrderRules,
+    /// İşlerin nitelikli payları.
+    pub skills: Skills,
 }
 
 impl Deref for TypeRules {
@@ -548,6 +554,7 @@ pub(crate) mod tests {
             basket_bps: None,
             yield_from: None,
             job: JobKind::General,
+            skills: Skills::default(),
             start: Start::FULL,
         }
     }

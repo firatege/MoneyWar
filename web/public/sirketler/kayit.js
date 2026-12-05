@@ -40,6 +40,7 @@
     "state.tax": "kâr payı vergisi",
     "state.tariff": "gümrük değişti",
     "state.spend": "eğitim harcaması",
+    "state.school": "okul açıldı",
     "state.premium": "ihracat primi",
     "state.buy": "devlet alımı",
     "state.tender": "devlet ihalesi",

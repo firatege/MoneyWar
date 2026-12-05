@@ -13,6 +13,7 @@ use crate::{
     kinds::{FacilityType, Feed, Input, JobKind, Kind, Start},
     math::BPS,
     rules::{MAX_VALUE, REGION_KEYS},
+    skills::{SkillRules, Skills},
     world::try_regions,
 };
 
@@ -156,6 +157,9 @@ pub struct FacilityRules {
     /// Girdisi olan türde zorunlu, girdisizde yasak.
     #[serde(default)]
     pub orders: Option<OrderRules>,
+    /// İşlerin nitelikli payları (`skills`); yoksa bütün işler genel.
+    #[serde(default)]
+    pub skills: Option<SkillRules>,
 }
 
 /// Tesis ve mal adları, gösterim için; tür numarasıyla (malın adı, onu üreten
@@ -346,11 +350,20 @@ fn facility_type(
         basket_bps: good.basket.map(|basket| basket.share_bps),
         yield_from: f.yield_from,
         job: f.job,
+        skills: skills_of(f)?,
         start: Start {
             size_bps: f.start.size_bps,
             own_input_bps: f.start.own_input_bps,
         },
     })
+}
+
+/// Türün iş karışımı; nitelikli iş yalnız genel işli türde olur.
+fn skills_of(f: &FacilityRules) -> Result<Skills, CompanyError> {
+    if f.skills.is_some() && f.job != JobKind::General {
+        return bad("nitelikli iş payı yalnız genel işli türde olur");
+    }
+    Skills::new(f.skills)
 }
 
 /// Kaynağın bölge sırasıyla verimleri. Bölgede yazılmayan kaynağın verimi 0'dır:

@@ -79,7 +79,8 @@ pub(crate) fn review(
     rules: &TypeRules,
     month: u32,
 ) -> Result<(Company, PayDecision), CompanyError> {
-    let fill = match company.jobs {
+    // Prim genel işçiyi çeker: doluluk genel işlerinkidir (`skills`).
+    let fill = match rules.skills.general(company.jobs)? {
         0 => None,
         jobs => Some(ratio(company.staff, u64::from(BPS), jobs)?),
     };

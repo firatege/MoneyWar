@@ -15,7 +15,14 @@ pub struct CompanyReport {
     pub decision: Decision,
     pub jobs_before: u64,
     pub jobs: u64,
+    /// Genel işçiler.
     pub staff: u64,
+    /// Nitelikli işler (`skills`): teknik, uzmanlık; işlerin payı ve dolu
+    /// olanlar. İşleri hep genel olan türde yok.
+    #[serde(skip_serializing_if = "is_none_pair")]
+    pub skilled_posts: [u64; 2],
+    #[serde(skip_serializing_if = "is_none_pair")]
+    pub skilled: [u64; 2],
     /// Üretim hedefi için gereken iş sayısı.
     pub needed_jobs: u64,
 
@@ -204,6 +211,10 @@ pub struct RegionReport {
     /// Devlete satışlar (devlet alımı yoksa boş): mal başına en çok bir satır.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub state_sales: Vec<crate::state::BuyLine>,
+}
+
+const fn is_none_pair(value: &[u64; 2]) -> bool {
+    value[0] == 0 && value[1] == 0
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde bu imzayı ister")]
