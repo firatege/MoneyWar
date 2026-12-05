@@ -484,3 +484,114 @@ Her aşama:
 6. **Firmalar devlete para verip gümrük isteyebilsin mi?** Öneri: evet; ücret hazineye
    girsin; istihdamı büyük taraf kazansın; kıtlıkta geçmesin; 5 yıl sonra kendiliğinden
    bitsin. Şimdilik otomatik firmalar yalnız "malımı ithalattan koru" istesin.
+
+---
+
+## 6. Uygulanan: aşama 0–2 (2026-12-05)
+
+Sahibin altı soruya cevabı "hepsi önerdiğin gibi". Commit'ler: aşama 0 `cf37034`,
+aşama 1 `f2712fd`, aşama 2 `b803ee5`, ülke senaryosunda gümrüğü kapatan `fb27a4a`.
+
+### 6.1 Ne yazıldı
+
+- **Aşama 0 (ölçüm).** `MonthReport.state` (`StateReport`): hazine başı/sonu, ithalat
+  gümrüğü, ihracat vergisi, kâr payı vergisi, harcama (hep 0), dışarı giden kâr payı iki
+  akış olarak (bağımsızların payı = tesislerin ödediği − firmaların aldığı; firmaların
+  sahibine verdiği), bölge başına okul açığı (toplumun `Learning` ihtiyacından, salt
+  okunur), inceleme ayında mal başına gümrük incelemesi (`TariffReview`). Defter
+  `books::check_state` her ay. Dünya ithalat gümrüğünü kendi tutar
+  (`World::import_tariff`); teklif ve sınır denetimi onu kullanır.
+- **Aşama 1 (vergi).** `state.taxes.dividend_bps`. İki akışın her birinden ayrı ayrı aşağı
+  yuvarlanarak alınır. Olay `state.tax`. `country.json`'da %10 açık.
+- **Aşama 2 (otomatik gümrük).** `state.tariff_policy` (§3.2 değerleri + mal başına
+  isteğe bağlı `goods` sınırları). Yalnız ithalat gümrüğü, yalnız bir dış pazarın sattığı
+  mallarda. Sıra: ithalata yenilen yerli → +1 adım; yoksa kıtlık → −1 adım; yoksa
+  başlangıca doğru 1 adım. Yön değiştiren adım son adımdan 12 ay geçmeden atılmaz; aynı
+  yöne en çok 4 adım art arda. Olay `state.tariff`; rapor sayfasında "Otomatik gümrük"
+  tablosu. **Kodda var, `country.json`'da kapalı** (§6.4).
+- Kayıt veritabanı: olay türü metin sütunu, şema değişmedi (`SCHEMA_VERSION` 1).
+
+### 6.2 Sahip adına verilen kararlar
+
+1. **"Yenilen yerli" bölgeseldir.** Planın "alıcıların aldığının ≥%20'si yurt dışından"
+   ölçütü, ülke geneli değil **üreticinin kendi bölgesindeki tesislerin alımı** olarak
+   okundu. Bölge r'nin üreticisi dönem içinde (a) durdu ya da seviye kaybetti ve yurt dışı
+   varışı onun fiyatından ucuzdu, (b) bölgenin aldığının ≥%20'si yurt dışından, (c) yurt
+   dışından gelen başka bölgelerden gelenden çok. İlk taslaktaki "yurt içi rakibin
+   fiyatı" testi her iki kuyuyu da (Doğu ve ağaçtaki Ege) engelliyordu; gerçek akışlar
+   ikisini ayırıyor: Doğu'nun alıcıları 309 birim yurt dışından, 1.368 birim
+   Güneydoğu'dan alıyor (rakip yeniyor); ağaçta Ege 1.374 yurt dışından, 0 yurt içinden
+   (ithalat yeniyor).
+2. **Kıtlık ülke genelidir:** dönemde karşılanmayan talep ÷ talep ≥ %5 (tesis girdisi ve
+   haneler birlikte).
+3. **Dönüş:** sinyal yokken gümrük veri değerine adım adım döner (Vic3'te politika kendi
+   kendine kalmaz; burada "kuralsız durum" verideki değer sayıldı).
+4. Vergi iki akıştan ayrı ayrı yuvarlanır; yuvarlanan kuruşlar dışarı gider.
+
+### 6.3 Ölçümler (50 oyun × 500 ay, ülke senaryosu)
+
+| | önce | aşama 1 (vergi) | aşama 2 (vergi + gümrük açık) |
+|---|---|---|---|
+| hazine 500. ay, TL/oyun (ort / min / maks) | 338.352 / 319.438 / 360.054 | 7.676.188 / 6.816.674 / 9.958.976 | 7.672.389 / 6.816.674 / 9.958.976 |
+| gelir TL/yıl: ithalat gümrüğü / ihracat vergisi / kâr payı vergisi | 8.120 / 0 / 0 | 8.120 / 0 / 176.108 | 8.121 / 0 / 176.016 |
+| dışarı giden kâr payı TL/yıl (vergiden önce): bağımsızlar / firma sahipleri | 1.304.900 / 456.182 | aynı | 1.305.506 / 454.657 |
+| firmasız: hazine 500. ay / vergi TL/yıl | 338.245 / 0 | 10.362.807 / 240.589 | 10.363.395 / 240.603 |
+| kapanan / yeniden kurulan | 0 / 0 | 0 / 0 | 0 / 0 |
+| gıda stoğu min (bps) / ısınma min | 13.157 / 11.899 | aynı | 13.157 / 11.899 |
+| sepet malları satış/talep min; <%95 bölge-ay | 9.210; 4 | aynı | 9.210; 4 |
+| en büyük firma payı maks / ort | 27,0 / 20,9 | aynı | 27,0 / 20,7 |
+| sonda 5 firma seviye tutuyor | 50/50 | 50/50 | 50/50 |
+| bağımsız payı min / medyan (bps) | 859 / 1.276 | aynı | 859 / 1.260 |
+| ithalat / ihracat / net dışarı TL/yıl | 83.490 / 57.037 / 26.453 | aynı | 83.495 / 57.038 / 26.457 |
+
+- Vergi ekonomiyi değiştirmedi: 20 ülke oyununun 500 aylık izinde `treasury` dışında fark
+  0 satır.
+- Ülke senaryosunda gümrük yalnız kereste-hamda oynadı: 50 oyunda 15 kez kıtlıktan
+  %10→%5, 15 kez geri (oyun başına en çok 1 yön değişimi). Başka hiçbir malda sinyal
+  yanmadı; yenilen yerli 0.
+- Mal ve pazar başına akış (aşama 2, oyun başına birim): Asya'dan petrol 645.611, Rusya'dan
+  petrol 565.031, Afrika'dan petrol 193.565 ve demir 129.587; Avrupa'ya meyve 223.640,
+  Rusya'ya meyve 233.362, Asya'ya tahıl 132.594 ve kumaş 66.719; diğerleri 5.000'in altında.
+- Doğu kuyusu (%30 verim, `country:dogu`): 50/50 oyunda kapanıyor, gümrük açıkken de;
+  petrol için yenilen yerli sinyali hiç yanmadı (doğru: rakip Güneydoğu).
+- **Okul açığı: her bölgede, her ayda 0.** 10 senaryoda yer/öğrenci: 1. ay 1.386/1.249,
+  500. ay 1.386/1.091 (baseline); büyüyen senaryoda 2.621/2.177; together Marmara
+  3.054/1.930. Okul yeri her yerde öğrenciden fazla.
+
+**Ağaç + beş pazar (otomatik gümrük, 50 oyun × 500 ay):**
+
+| başlangıç ithalat gümrüğü | sabit: kapanan (petrol / demir / kereste-ham) | otomatik: kapanan | petrol gümrüğü (otomatik): en düşük–en yüksek, son medyan, değişim/oyun, en çok yön değişimi |
+|---|---|---|---|
+| veri (petrol %10) | 50 (40 / 0 / 10) | 50 (40 / 0 / 10) | %10–%45, %10, 10,6, 5 |
+| %0 | 341 (250 / 86 / 5) | 341 (250 / 86 / 5) | %0–%20, %0, 8,0, 1 |
+| %10 | 255 (250 / 0 / 5) | **256** (250 / 0 / 6) | %10–%30, %10, 8,0, 1 |
+| %25 | 30 (20 / 0 / 10) | 30 (20 / 0 / 10) | %25–%50, %25, 9,2, 7 |
+| %50 | 10 (0 / 0 / 10) | 10 (0 / 0 / 10) | hiç değişmedi |
+
+Diğer mallar (%0 başlangıç): demir %0–%20 (koruma 117, kıtlık 111, dönüş 6), kimya
+%0–%10, çelik %0–%10, alet %0–%20. Gıda ve ısınma en düşük stok her durumda ≥ %100
+(%0'da ısınma min 13.044 → 11.782 düştü).
+
+### 6.4 Yanlış olan ve açık kalan
+
+- **Otomatik gümrük hiçbir kuyuyu kurtarmıyor.** Sinyal üretici durduktan ya da seviye
+  kaybettikten sonra yanıyor; 6 aylık dönem + adım %5 + art arda en çok 4 adım, kapanmadan
+  önce yetecek korumaya ulaşmıyor. Kuyu kapanınca üretici kalmıyor, sinyal sönüyor ve
+  gümrük başlangıca dönüyor: yükselip geri inen **salınım** (veri değerinde oyun başına en
+  çok 5, %25'te 7 yön değişimi; plan sınırı 10). Her malda sınıra kilitlenme yok.
+- **Güvence tutmadı:** %10 başlangıçlı ağaçta otomatik 256, sabit 255 kapanış (bir
+  kereste-ham fazlası; kereste-hamın gümrüğü bu dünyada hiç değişmedi, etki dolaylı). Bu
+  yüzden `country.json`'da kapalı (`fb27a4a`). Açmak için `state.tariff_policy` eklenir.
+- Ülke senaryosunda açıkken 20 iz oyununun 6'sı değişiyordu (away, migration, together;
+  firmalı ve firmasız; ilk fark 12. ay, kereste-ham kıtlık indirimi).
+- Ölçülmedi: oyun içinde kıtlık indiriminin kıtlığı gerçekten azaltıp azaltmadığı (ülkede
+  kereste-ham kıtlığı 15 inceleme, indirim sonrası tekrar kıtlık sayısı ayrı ölçülmedi).
+
+### 6.5 Aşama 3 (bütçe + okul) neyle çalışacak
+
+- Ülke, firmalı: yılda ~184.000 TL gelir (gümrük ~8.100, vergi ~176.000); §2.3 tavanı
+  (geçen yılın gelirinin yarısı) yılda ~92.000 TL. 500. ayda hazinede ~7,7 milyon TL
+  birikiyor. Firmasız: ~249.000 TL/yıl.
+- **Okul açığı her yerde 0:** §3.1 kuralıyla okul yeri satın alacak bir şey yok. Aşama 3
+  okulla başlarsa ya senaryolarda okul yeri azaltılmalı ya da harcama ikinci kaldıraca
+  (`education_investment_bps`, kalite) gitmeli; bu bir sahip kararıdır.
