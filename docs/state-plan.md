@@ -778,11 +778,66 @@ gıda/ısınma ≥ %100, sepet min kötüleşmedi, `tests/country.rs` ve bütün
 
 **Açık kalanlar:**
 - **İşsizlik her bölgede +75…+120 bps arttı** (`check_society`'nin +300 sınırının içinde,
-  ama yön kötü). Sebep ölçülmedi; aday: nitelikli işçi artışı (lise+ payı +%5) genel
-  işler için iş arayan sayısını büyütüyor.
+  ama yön kötü). Sebebi aşağıda ölçüldü: katılım karması.
 - Doğu nüfusu en kötü oyunda 5.219 → 5.159; ortalama değişmedi.
 - Kalite neredeyse eşit dağılıyor (Doğu biraz önde): bütün bölgelerin eğitim seviyesi
   aynı başladığı için "en geride olan" kuralı fark yaratmıyor; bütçe maksimumun ~%19'unu
   alıyor.
 - Bağımsız sahiplerin payı medyanda 1.260 → 1.193 düştü.
 - Firmasız ülke ölçülmedi.
+
+#### İşsizlik artışının teşhisi (yalnız ölçüm, kural değişmedi)
+
+Ülke, 50 oyun × 500 ay, aynı tohumlar; sayılar son 60 ayın ortalaması, oyun başına, yedi
+bölgenin toplamı (kişi). Ayırt edici iki deney geçici bir yamayla yapıldı (commit'lenmedi,
+`target/backup/s16/experiment.patch`): **yalnız kalite** (devlet payı maaşa eklenmez, para
+hanelere gitmez) ve **yalnız ödeme** (devlet payı ödenir, eğitim yatırımına kalite
+eklenmez).
+
+| | kapalı | açık − kapalı | yalnız kalite − kapalı | yalnız ödeme − kapalı |
+|---|---|---|---|---|
+| yetişkin | 43.998 | −0,2 | +0,8 | 0,0 |
+| işgücü | 27.526 | **+343,9** | +344,1 | 0,0 |
+| çalışan (dışarıda çalışan ve çırak dahil) | 25.145 | +27,5 | +27,6 | +0,2 |
+| işsiz | 2.381 | **+316,4** | +316,5 | −0,2 |
+| temel / lise / yüksek eğitimli yetişkin | 22.034 / 13.190 / 8.775 | −2.249 / +1.334 / +916 | aynı | ~0 |
+| işsiz: temel / lise / yüksek | 1.305 / 623 / 454 | +63 / +165 / +88 | aynı | ~0 |
+| genel iş (tesislerin işleri + diğer) | 13.261 | −40,6 (tamamı tesislerin işi) | −40,4 | +0,2 |
+| teknik / uzmanlık iş (senaryodan sabit) | 8.784 / 4.657 | 0 / 0 | 0 / 0 | 0 / 0 |
+| boş teknik iş | 580 | −110,9 (lise+ dolduruyor) | −110,9 | 0 |
+| yerel çalışan: genel / teknik | 12.275 / 8.189 | −80 / +126 | −80 / +126 | 0 / 0 |
+| genel işte lise+ (aşırı nitelikli) | 1.658 | +1.205 | — | — |
+| işten çıkarma (genel, ay) | 0 | 0 | 0 | 0 |
+| ortalama genel maaş, bölgelerin ortalaması (kuruş) | 9.561 | +107 | +60 | +49 |
+| işsizlik bps, bölgeler | 803 / 960 / 820 / 731 / 926 / 1.082 / 850 | +74 / +122 / +111 / +98 / +113 / +107 / +87 | +74 / +122 / +112 / +98 / +114 / +105 / +87 | −0…−1, Doğu +4 |
+
+**Sebep (emin; sayı tam tutuyor): eğitim karması katılımı büyütüyor, işler büyümüyor.**
+- Senaryonun katılım oranları eğitime göre %55 / %65 / %78. Kalite, yeni yetişkinlerin
+  eğitimini yükseltiyor; 2.249 yetişkin temelden lise+'ya kayıyor. Eğitim başına katılım
+  oranı değişmiyor (temel 0,5498 → 0,5498; lise 0,6497 → 0,6498; yüksek 0,7796 → 0,7796).
+- Karma etkisi (Σ yetişkin farkı × kapalı oran) = −1.236,8 + 866,4 + 713,9 = **+343,5**;
+  ölçülen işgücü artışı +343,9. Yani işgücü artışının tamamı karmadan geliyor.
+- İşler artmıyor. Teknik ve uzmanlık işleri senaryodan sabit; lise+ yalnız boş teknik
+  işlerin 111'ini dolduruyor. Kalanı genel işe giriyor ya da iş arıyor. Çalışan yalnız
+  +27,5 artıyor, işsiz +316,4 kişi (oyun başına, yedi bölge) artıyor. **Çalışan düşmedi;
+  artışın %92'si yeni iş arayan.**
+- Adaylara göre: (a) nitelik uyumu ve (c) karma aynı olayın iki yüzü: karma işgücünü
+  büyütüyor, teknik işler sabit olduğu için fazlası işsiz kalıyor. (b) maaş: yalnız ödeme
+  deneyinde işsizlik değişmiyor (−0,2 kişi); tesislerin maaşı senaryonun maaşından kurulur
+  (`setup::conditions`), devlet payı tesis maliyetine girmez. (d) talep: tesislerin genel
+  işleri yalnız kalite deneyinde −40 (%0,6) düşüyor, ödeme deneyinde düşmüyor; işsizlik
+  artışının ~%13'ü kadar, ikincil. İşten çıkarma hiç yok.
+
+**Doğu nüfusu, firmasız kontrol** (`Simulation::control`, `check_society`'nin düzeni;
+500. ay; kontrol harcamadan bağımsız):
+
+| | kapalı | açık | yalnız kalite | yalnız ödeme |
+|---|---|---|---|---|
+| `together` Doğu: şirketli / kontrol 5.473 | 5.226 (−%4,51) | 5.174 (**−%5,46**) | 5.161 (−%5,70) | 5.236 (−%4,33) |
+| 50 oyun ortalaması Doğu (kontrol 8.443) | 8.412 (−%0,37) | 8.407 (−%0,43) | 8.405 (−%0,45) | 8.414 (−%0,34) |
+| en kötü oyun, kontrole göre | −%4,78 | −%5,72 | −%5,95 | −%4,60 |
+
+Fark **büyüdü** (−%4,5 → −%5,5); kalite kolundan geliyor, devlet payı biraz iyileştiriyor.
+
+**Hata bulunmadı:** yalnız ödeme deneyinde ekonomi kapalıyla neredeyse aynı (fark devlet
+payının maaşa eklenmesi); yamada `check_state` her ay tuttu.
