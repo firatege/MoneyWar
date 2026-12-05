@@ -56,6 +56,16 @@ export function SeasonHeader({
             <i className="hdr__dot" />
             {STATUS_LABEL[status]}
           </span>
+          {/* Şirket oyunu ayrı, durağan sayfalar: istemci rotası değil,
+              tam sayfa geçişi. */}
+          <a
+            className="hdr__companies"
+            href="/sirketler/"
+            title="şirket oyunu: ülke ekonomisi, harita, kayıt"
+          >
+            <span className="hdr__companies-label">Şirket oyunu →</span>
+            <span className="hdr__companies-sub">ülke ekonomisi · harita · kayıt</span>
+          </a>
           <button className="hdr__help" onClick={onHelp} title="nasıl çalışır">
             nasıl çalışır?
           </button>
