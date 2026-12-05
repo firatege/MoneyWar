@@ -1,16 +1,21 @@
 //! Devlet (`docs/state-plan.md`): hazinenin gelir satırları, oyundan dışarı giden
-//! kâr payının vergisi ve otomatik gümrük. Kural yoksa hiçbir şey değişmez; ölçüm
-//! (dışarı giden pay, okul açığı, gümrük sinyalleri) her oyunda kaydedilir.
+//! kâr payının vergisi, otomatik gümrük, bütçe ve eğitim kalitesi. Kural yoksa
+//! hiçbir şey değişmez; ölçüm (dışarı giden pay, okul açığı, öğrenci, gümrük
+//! sinyalleri) her oyunda kaydedilir.
 //!
 //! - **Vergi** yalnız oyundan zaten çıkan paradan alınır: bağımsız sahiplerin
 //!   payı ve firmaların sahibine verdiği para. Tesis ve firma kasaları, fiyatlar
 //!   ve kararlar değişmez; değişen hazine ve dışarı giden tutardır.
 //! - **Gümrük** mal başına dönem dönem gözden geçirilir (`tariff`).
+//! - **Harcama** yalnız eğitim kalitesidir (`budget`); para bölgenin hanelerine
+//!   maaş olarak döner.
 
-use moneywar_society::{Need, Region, StepReport};
+use moneywar_society::{Need as Want, Region, State, StepReport};
 use serde::Serialize;
 
-pub use rules::{Bounds, StateRules, TariffPolicy, TaxRules};
+pub use budget::SchoolReport;
+pub(crate) use budget::educate;
+pub use rules::{Bounds, BudgetRules, EducationRules, StateRules, TariffPolicy, TaxRules};
 pub(crate) use tariff::{Month, Seen, observe};
 pub use tariff::{Outcome, TariffReview};
 
@@ -19,24 +24,31 @@ use crate::{
     foreign::Foreign,
     math::{add, share},
 };
+use budget::Purse;
 use tariff::{Lane, Watch, review};
 
+mod budget;
 pub(crate) mod rules;
 mod tariff;
 
 const N: usize = Region::COUNT;
 
 /// Ayın devlet kaydı. Hazine: `closing = opening + import_tariffs +
-/// export_tariffs + dividend_tax − spending` (`books::check_state`).
+/// export_tariffs + dividend_tax − spending` (`books::check_state`);
+/// `spending ≤ allowance`, harcanınca `closing ≥ reserve`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct StateReport {
     pub opening: u64,
     pub import_tariffs: u64,
     pub export_tariffs: u64,
     pub dividend_tax: u64,
-    /// Harcama (bu aşamada hep sıfır).
+    /// Harcama: bölgelerin eğitim bedellerinin toplamı.
     pub spending: u64,
     pub closing: u64,
+    /// Bu ayın harcama tavanı (yıllık bütçe ÷ 12; ilk yıl ve kural yokken 0) ve
+    /// hazinede kalacak en az para (geçen yılın gelirinden).
+    pub allowance: u64,
+    pub reserve: u64,
     /// Oyundan dışarı giden kâr payları, vergiden önce: bağımsız sahiplerin payı
     /// ve firmaların sahibine verdiği para. Vergiden sonra dışarı giden, bunların
     /// toplamı − `dividend_tax`'tir.
@@ -44,6 +56,8 @@ pub struct StateReport {
     pub owners_out: u64,
     /// Bölge başına okul yeri açığı: öğrenci − okul yeri (toplumun kaydından).
     pub school_gaps: [u64; N],
+    /// Bölge başına öğrenci, kalite düzeyi ve eğitim harcaması.
+    pub schools: [SchoolReport; N],
     /// Bu ayın gümrük incelemeleri (inceleme ayı değilse boş).
     pub reviews: Vec<TariffReview>,
 }
@@ -54,6 +68,17 @@ pub struct StateReport {
 pub(crate) struct Policy {
     pub tariffs: Vec<u32>,
     watch: Vec<Watch>,
+    purse: Purse,
+    /// Bölge başına hanelere henüz ödenmemiş devlet parası.
+    owed: [i64; N],
+}
+
+/// Ayın eğitim harcaması, toplum adımından önce: yılı dönmüş hesap ve bölge
+/// başına kalite, bedel ve ay başında ödenmemiş devlet parası.
+#[derive(Debug, Clone)]
+pub(crate) struct Schools {
+    purse: Purse,
+    pub reports: [SchoolReport; N],
 }
 
 /// Kuralların simülasyondaki kopyası.
@@ -65,6 +90,10 @@ pub(crate) struct Government {
     acts: bool,
     /// Mal başına: incelenir mi (bir pazar satıyor mu) ve kuralı.
     lanes: Vec<(bool, Lane)>,
+    budget: Option<BudgetRules>,
+    education: Option<EducationRules>,
+    /// Eşitlik kurasının tohumu (`firms.tie_seed`, yoksa 0).
+    seed: u64,
 }
 
 impl Government {
@@ -102,6 +131,9 @@ impl Government {
             policy,
             acts,
             lanes,
+            budget: state.and_then(|s| s.budget),
+            education: state.and_then(|s| s.education),
+            seed: rules.firms.as_ref().and_then(|f| f.tie_seed).unwrap_or(0),
         })
     }
 
@@ -114,7 +146,41 @@ impl Government {
         Policy {
             tariffs: self.lanes.iter().map(|(_, l)| l.start).collect(),
             watch: vec![Watch::default(); self.lanes.len()],
+            purse: Purse::default(),
+            owed: [0; N],
         }
+    }
+
+    /// Ay başı: bütçe yılı döner, eğitim kalitesi bölgelere dağıtılır. `wages`
+    /// bölgelerin (senaryonun) genel maaşıdır; öğrenci ve eğitim seviyesi ay
+    /// başındaki toplumdan.
+    pub(crate) fn schools(
+        &self,
+        (policy, treasury): (&Policy, u64),
+        society: &State,
+        wages: &[u64; N],
+        month: u32,
+    ) -> Result<Schools, CompanyError> {
+        let purse = policy.purse.roll(self.budget, treasury, month)?;
+        let needs = Region::ALL.map(|region| budget::Need {
+            students: budget::students(society.region(region)),
+            wage: wages[region.index()],
+            level_bps: society.education_level(region),
+        });
+        let reports = match &self.education {
+            Some(rules) => {
+                budget::allocate(rules, purse.cap(treasury), &needs, (self.seed, month))?
+            }
+            None => needs.map(|n| SchoolReport {
+                students: n.students,
+                ..SchoolReport::default()
+            }),
+        };
+        let mut reports = reports;
+        for (report, carried) in reports.iter_mut().zip(policy.owed) {
+            report.carried = carried;
+        }
+        Ok(Schools { purse, reports })
     }
 
     /// İncelenen mallar (bir pazarın sattığı), tür numarasıyla.
@@ -152,7 +218,66 @@ impl Government {
             watch[k] = next;
             reviews.push(record);
         }
-        Ok((Policy { tariffs, watch }, reviews))
+        let (purse, owed) = (old.purse, old.owed);
+        Ok((
+            Policy {
+                tariffs,
+                watch,
+                purse,
+                owed,
+            },
+            reviews,
+        ))
+    }
+}
+
+impl Schools {
+    /// Ayın toplam harcaması.
+    pub(crate) fn spending(&self) -> Result<u64, CompanyError> {
+        (self.reports.iter()).try_fold(0, |sum, s| add(sum, s.spent))
+    }
+
+    /// Bölge başına bu ayın bedeli ve onunla birlikte hanelere ödenecek devlet
+    /// parası.
+    pub(crate) fn dues(&self) -> Result<[(u64, i64); N], CompanyError> {
+        let mut out = [(0, 0); N];
+        for (slot, s) in out.iter_mut().zip(&self.reports) {
+            let spent = i64::try_from(s.spent).map_err(|_| CompanyError::Overflow)?;
+            let due = s.carried.checked_add(spent).ok_or(CompanyError::Overflow)?;
+            *slot = (s.spent, due);
+        }
+        Ok(out)
+    }
+
+    /// Ay sonu: bölge başına ödenen devlet payıyla kayıtlar (`paid`, ödenen ve
+    /// kalan).
+    pub(crate) fn settle(&self, paid: &[u64; N]) -> Result<[SchoolReport; N], CompanyError> {
+        let mut out = self.reports;
+        for (s, paid) in out.iter_mut().zip(paid) {
+            let spent = i128::from(s.spent);
+            let owed = i128::from(s.carried) + spent - i128::from(*paid);
+            s.paid = *paid;
+            s.owed = i64::try_from(owed).map_err(|_| CompanyError::Overflow)?;
+        }
+        Ok(out)
+    }
+
+    /// Ay sonu: hesap, ayın geliriyle; tavan ve kasa kaydı; ödenmemiş para.
+    pub(crate) fn close(
+        &self,
+        policy: Policy,
+        income: u64,
+        settled: &[SchoolReport; N],
+    ) -> Result<Policy, CompanyError> {
+        Ok(Policy {
+            purse: self.purse.earn(income)?,
+            owed: settled.map(|s| s.owed),
+            ..policy
+        })
+    }
+
+    pub(crate) const fn limits(&self) -> (u64, u64) {
+        (self.purse.allowance, self.purse.reserve)
     }
 }
 
@@ -179,7 +304,7 @@ pub(crate) fn tax((independents, owners): (u64, u64), bps: u32) -> Result<u64, C
 /// Bölge başına okul yeri açığı: öğrenci − yer (fazla yer sayılmaz).
 pub(crate) fn school_gaps(society: &StepReport) -> [u64; N] {
     society.wellbeing.each_ref().map(|w| {
-        let learning = &w.needs[Need::Learning as usize];
+        let learning = &w.needs[Want::Learning as usize];
         learning.needed.saturating_sub(learning.supplied)
     })
 }

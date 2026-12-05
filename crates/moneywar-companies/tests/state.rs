@@ -320,3 +320,112 @@ fn protection_comes_early_and_is_held() {
     }
     assert!(reviews.iter().any(|(_, v)| v.outcome == Outcome::Holding));
 }
+
+fn spending(education: Option<Value>) -> Value {
+    let mut state = json!({
+        "taxes": { "dividend_bps": 1000 },
+        "budget": { "spend_bps": 5000, "reserve_bps": 10000 }
+    });
+    if let Some(education) = education {
+        state["education"] = education;
+    }
+    state
+}
+
+fn education(max_bps: u32) -> Value {
+    json!({ "step_bps": 1000, "max_bps": max_bps, "cost_wage_bps": 500 })
+}
+
+/// Bütçe kuralı tek başına ve kalite sınırı sıfır olan eğitim hiçbir şey
+/// harcamaz: iz ve kayıtlar (tavan ve kasa satırları dışında) aynıdır.
+#[test]
+fn a_budget_with_nothing_to_buy_changes_nothing() {
+    const MONTHS: u32 = 60;
+    let world = scenario("together");
+    let taxed = country(Some(json!({ "taxes": { "dividend_bps": 1000 } })));
+    let plain = trace_game(&world, &taxed, MONTHS, true).unwrap();
+    let base = play(&world, &taxed, MONTHS);
+    let limits: &[&[&str]] = &[&["state", "allowance"], &["state", "reserve"]];
+    for state in [spending(None), spending(Some(education(0)))] {
+        let rules = country(Some(state));
+        let traced = trace_game(&world, &rules, MONTHS, true).unwrap();
+        assert_eq!(plain.text().unwrap(), traced.text().unwrap());
+        let history = play(&world, &rules, MONTHS);
+        for (p, q) in base.reports().iter().zip(history.reports()) {
+            assert_eq!(without(p, limits), without(q, limits));
+            assert_eq!(q.state.spending, 0);
+        }
+        assert!(history.reports()[MONTHS as usize - 1].state.allowance > 0);
+    }
+}
+
+/// Eğitim harcaması: ilk yıl yok; sonra her ay tavanın içinde, kasa korunur;
+/// para kalite olarak toplumun eğitim yatırımına, maaş olarak bölgenin
+/// hanelerine gider (ertesi ay ortalama genel maaş yükselir); her bölge-ay bir
+/// `state.spend` olayı.
+#[test]
+fn education_spending_reaches_schools_and_households() {
+    const MONTHS: u32 = 120;
+    let world = scenario("together");
+    let rules = country(Some(spending(Some(education(10_000)))));
+    let control = play(&world, &country(Some(spending(None))), MONTHS);
+    let history = play(&world, &rules, MONTHS);
+    let reports = history.reports();
+    let mut total = 0;
+    for (m, r) in reports.iter().enumerate() {
+        let s = &r.state;
+        assert!(s.spending <= s.allowance, "ay {}", m + 1);
+        assert!(s.spending == 0 || s.opening - s.spending >= s.reserve);
+        if m < 12 {
+            assert_eq!((s.allowance, s.spending), (0, 0));
+        }
+        for (i, school) in s.schools.iter().enumerate() {
+            assert_eq!(r.regions[i].state_pay, school.spent);
+            assert_eq!(school.spent > 0, school.quality_bps > 0);
+        }
+        total += s.spending;
+    }
+    assert!(total > 0);
+    // Para aynı ay ortalama maaşın devlet payıyla hanelere gider; ödenmeyen
+    // yalnız yuvarlama ve işçi sayısının değişimidir, maaş hesabına girmez.
+    let last = &reports[reports.len() - 1].state.schools;
+    let paid: u64 = (reports.iter().flat_map(|r| &r.state.schools))
+        .map(|s| s.paid)
+        .sum();
+    let owed: i64 = last.iter().map(|s| s.owed).sum();
+    assert_eq!(i128::from(paid) + i128::from(owed), i128::from(total));
+    let wage =
+        |r: &moneywar_companies::MonthReport| r.regions.iter().map(|g| g.wage_bonus).sum::<u64>();
+    assert!(
+        reports
+            .iter()
+            .skip(12)
+            .all(|r| (wage(r) > 0) == (r.state.spending > 0))
+    );
+    let first = &reports[12].state.schools;
+    let raised = |r: usize| {
+        let at = |h: &moneywar_companies::History| h.reports()[12].regions[r].average_wage;
+        at(&history) > at(&control)
+    };
+    assert!((0..7).filter(|r| first[*r].spent > 0).all(raised));
+    let level = |h: &moneywar_companies::History, region| {
+        h.worlds()[MONTHS as usize]
+            .society()
+            .education_level(region)
+    };
+    assert!(
+        Region::ALL
+            .iter()
+            .any(|r| level(&history, *r) > level(&control, *r))
+    );
+    let spent: Vec<_> = (reports.iter())
+        .flat_map(|r| events(None, r).unwrap())
+        .filter(|e| e.kind == EventKind::StateSpend)
+        .collect();
+    let counted = (reports.iter().flat_map(|r| &r.state.schools))
+        .filter(|s| s.spent > 0)
+        .count();
+    assert_eq!(spent.len(), counted);
+    let sum: i64 = spent.iter().filter_map(|e| e.amount).sum();
+    assert_eq!(u64::try_from(sum).unwrap(), total);
+}

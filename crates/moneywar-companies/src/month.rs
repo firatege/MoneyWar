@@ -66,6 +66,10 @@ pub(crate) struct Opening {
     pub shared: Shared,
     pub average_wage: u64,
     pay_balance: i64,
+    /// Devletin bu ay bölgenin hanelerine verdiği (eğitim bedeli) ve genel işçi
+    /// başına ortalama maaşa eklenen devlet payı.
+    state_pay: u64,
+    wage_bonus: u64,
 }
 
 impl Opening {
@@ -87,28 +91,37 @@ pub(crate) struct Office<'a> {
 
 impl Office<'_> {
     /// `inputs`, bu ayın girdisi ve aynı ayın olaysız hâlidir; `general`,
-    /// geçen ayın bütün genel işçileridir.
+    /// geçen ayın bütün genel işçileridir. `state_pay`, devletin bu ay bölgenin
+    /// hanelerine verdiği; `owed`, onunla birlikte hanelere henüz ödenmemiş
+    /// devlet parası. Bu para aynı ay geçen ayın genel işçi başına ortalama
+    /// maaşa eklenir (aşağı yuvarlanmış); kalan devletin hesabında taşınır
+    /// (`state::Schools`), işverenlerin maaş hesabına girmez.
     pub(crate) fn open(
         &self,
         local: &Local,
         inputs: (&RegionInput, &RegionInput),
-        general: u64,
+        (general, (state_pay, owed)): (u64, (u64, i64)),
     ) -> Result<Opening, CompanyError> {
         let conditions = (self.setup).conditions(inputs, local, self.rules, self.types);
         let (shared, now) = conditions?;
         let desks = (local.facilities().zip(now))
             .map(|(plant, now)| self.open_plant(plant, now, local))
             .collect::<Result<_, CompanyError>>()?;
+        let owed = u64::try_from(owed).unwrap_or(0);
+        let wage_bonus = owed.checked_div(general).unwrap_or(0);
         let opening = Opening {
             desks,
             shared,
             average_wage: 0,
             pay_balance: local.pay_balance,
+            state_pay,
+            wage_bonus,
         };
         let staff = local.staff();
         let sides = sides(&opening, &staff, other_workers(general, &staff)?);
+        let average = pay::average_wage(&sides, local.pay_balance)?;
         Ok(Opening {
-            average_wage: pay::average_wage(&sides, local.pay_balance)?,
+            average_wage: add(average, wage_bonus)?,
             ..opening
         })
     }
@@ -174,7 +187,8 @@ impl Office<'_> {
 
     /// İşçileri paylaştırır; hanelere satan tesisler (zincirin 0. katmanı) satar,
     /// maaş öder, üretir ve girdilerini sipariş eder. Diğer tesisler malının
-    /// ticaretini bekler (`chain::trade`).
+    /// ticaretini bekler (`chain::trade`). Maaş hesabı işverenlerin payıyla
+    /// (ortalama maaş − devlet payı) kapanır.
     pub(crate) fn serve_households(
         &self,
         opening: &Opening,
@@ -202,11 +216,14 @@ impl Office<'_> {
             let kitchen = cook(plant, staffing, sold, self.rules.of(plant.kind)?)?;
             stages.push(Stage::Buyer(kitchen));
         }
+        let employers = (opening.average_wage.checked_sub(opening.wage_bonus)).ok_or(
+            CompanyError::Inconsistent("devlet payı ortalama maaştan büyük"),
+        )?;
         Ok(Midmonth {
             stages,
             others,
             markets,
-            pay_balance: pay::close_balance(opening.pay_balance, opening.average_wage, &sides)?,
+            pay_balance: pay::close_balance(opening.pay_balance, employers, &sides)?,
         })
     }
 
@@ -628,6 +645,8 @@ fn describe_region(
         other_wage: opening.shared.other_wage,
         average_wage: opening.average_wage,
         pay_balance,
+        state_pay: opening.state_pay,
+        wage_bonus: opening.wage_bonus,
         basket: opening.shared.basket,
         essentials: opening.shared.essentials,
         exported,

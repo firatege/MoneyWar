@@ -548,7 +548,9 @@ fn are_households_paid(
         && economy.wages[GENERAL] == r.average_wage
 }
 
-/// Hanelere ödenen ortalama maaş = işverenlerin borcu + hesaptaki değişim.
+/// Hanelere ödenen ortalama maaşın işverenlerin payı (devlet payı düşülmüş) =
+/// işverenlerin borcu + hesaptaki değişim. Devlet payının hesabı
+/// `check_state`'tedir.
 fn is_pay_balanced((old, new): (&Local, &Local), closing: &Closing) -> bool {
     let r = &closing.region;
     let signed = |value: u128| i128::try_from(value).ok();
@@ -556,7 +558,8 @@ fn is_pay_balanced((old, new): (&Local, &Local), closing: &Closing) -> bool {
     let companies = entries(pair, closing).map(|(_, new, r)| (new.staff, r.wage));
     let sides: Vec<_> = companies.chain([(r.other_staff, r.other_wage)]).collect();
     let due = sides.iter().map(|(staff, wage)| product(*staff, *wage));
-    let paid = (sides.iter()).map(|(staff, _)| product(*staff, r.average_wage));
+    let employers = r.average_wage.saturating_sub(r.wage_bonus);
+    let paid = (sides.iter()).map(|(staff, _)| product(*staff, employers));
     let change = i128::from(new.pay_balance) - i128::from(old.pay_balance);
     let balances = signed(paid.sum()).zip(signed(due.sum()));
     let highest = sides.iter().map(|(_, wage)| *wage).max();
@@ -564,7 +567,8 @@ fn is_pay_balanced((old, new): (&Local, &Local), closing: &Closing) -> bool {
     balances.is_some_and(|(paid, due)| paid - due == change)
         && r.pay_balance == new.pay_balance
         && entries(pair, closing).all(|(_, new, r)| r.premium_bps == new.premium_bps)
-        && (r.other_wage..=highest).contains(&r.average_wage)
+        && r.average_wage >= r.wage_bonus
+        && (r.other_wage..=highest).contains(&employers)
 }
 
 /// `(önce, sonra, birim değeri)` olarak stok değişiminin değeri.

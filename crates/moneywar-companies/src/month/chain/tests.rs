@@ -148,6 +148,8 @@ fn opening(specs: &[Spec; 4], types: &Types) -> Opening {
         },
         average_wage: 100,
         pay_balance: 0,
+        state_pay: 0,
+        wage_bonus: 0,
     }
 }
 

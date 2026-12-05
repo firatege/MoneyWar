@@ -1,5 +1,6 @@
-//! Devletin kuralları (JSON şeması, `docs/state-plan.md` §2–§3): kâr payı vergisi
-//! ve otomatik gümrük. Anahtar yoksa yetki yoktur; oyun bayt bayt aynıdır.
+//! Devletin kuralları (JSON şeması, `docs/state-plan.md` §2–§3, §6): kâr payı
+//! vergisi, otomatik gümrük, bütçe ve eğitim kalitesi. Anahtar yoksa yetki
+//! yoktur; oyun bayt bayt aynıdır.
 
 use std::collections::BTreeMap;
 
@@ -15,6 +16,37 @@ pub struct StateRules {
     pub taxes: Option<TaxRules>,
     #[serde(default)]
     pub tariff_policy: Option<TariffPolicy>,
+    #[serde(default)]
+    pub budget: Option<BudgetRules>,
+    #[serde(default)]
+    pub education: Option<EducationRules>,
+}
+
+/// Bütçe kuralı (§2.3): her yılın başında (13., 25., … ay) yıllık bütçe
+/// `min(geçen yılın geliri × spend_bps, hazine − geçen yılın geliri ×
+/// reserve_bps)`; ayda en çok bütçenin 12'de biri harcanır. Borç yok; ilk yıl
+/// harcama yok.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BudgetRules {
+    pub spend_bps: u32,
+    pub reserve_bps: u32,
+}
+
+/// Eğitim kalitesi: devlet bölgenin eğitim yatırımını (toplumun
+/// `education_investment_bps`'i) `step_bps` adımlarla en çok `max_bps` artırır.
+/// Bir öğrencinin aylık bedeli, bölgenin genel maaşının `cost_wage_bps`'i ×
+/// eklenen kalite ÷ %100'dür. Para bölgenin hanelerine maaş olarak gider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "JSON anahtarları birimini taşır (bps)"
+)]
+pub struct EducationRules {
+    pub step_bps: u32,
+    pub max_bps: u32,
+    pub cost_wage_bps: u32,
 }
 
 /// Vergiler. Yalnız oyundan zaten çıkan paradan alınır: bağımsız sahiplerin kâr
@@ -91,11 +123,36 @@ pub(crate) fn validate(rules: &CompanyRules) -> Result<(), CompanyError> {
     if state.taxes.is_some_and(|t| t.dividend_bps > BPS) {
         return bad("kâr payı vergisi en çok %100 olmalı");
     }
+    validate_spending(state)?;
     match &state.tariff_policy {
         Some(policy) => validate_policy(rules, policy),
         None => Ok(()),
     }
 }
+
+fn validate_spending(state: &StateRules) -> Result<(), CompanyError> {
+    if state
+        .budget
+        .is_some_and(|b| b.spend_bps > BPS || b.reserve_bps > 10 * BPS)
+    {
+        return bad("bütçe: harcama en çok gelirin %100'ü, kasa en çok 10 yıllık gelir");
+    }
+    match state.education {
+        Some(_) if state.budget.is_none() => bad("eğitim harcaması bütçe kuralı ister"),
+        Some(e)
+            if !(1..=MAX_QUALITY_BPS).contains(&e.step_bps)
+                || e.max_bps > MAX_QUALITY_BPS
+                || e.cost_wage_bps > BPS =>
+        {
+            bad("eğitim: adım 1–10.000, en çok 10.000, bedel en çok maaşın %100'ü")
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Devletin ekleyebileceği en büyük kalite: toplumun yatırımı en çok iki kat
+/// (20.000) olabilir; normali 10.000'dir.
+pub(crate) const MAX_QUALITY_BPS: u32 = BPS;
 
 fn validate_policy(rules: &CompanyRules, p: &TariffPolicy) -> Result<(), CompanyError> {
     let Some(foreign) = &rules.foreign else {

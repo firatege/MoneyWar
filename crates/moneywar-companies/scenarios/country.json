@@ -144,7 +144,9 @@
     "taxes": { "dividend_bps": 1000 },
     "tariff_policy": { "review_months": 6, "step_bps": 500, "min_bps": 0, "max_bps": 5000,
                        "scarce_bps": 500, "import_share_bps": 1000, "wait_months": 12,
-                       "max_run": 4, "hold_months": 60 }
+                       "max_run": 4, "hold_months": 60 },
+    "budget": { "spend_bps": 5000, "reserve_bps": 10000 },
+    "education": { "step_bps": 1000, "max_bps": 10000, "cost_wage_bps": 500 }
   },
   "foreign": {
     "gateways": ["marmara", "ege", "akdeniz", "karadeniz", "dogu_anadolu", "guneydogu_anadolu"],

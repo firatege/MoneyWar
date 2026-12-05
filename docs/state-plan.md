@@ -690,3 +690,99 @@ ilk fark 12. ay, kereste-hamın kıtlık indirimi (sabit gümrükle değişmeyen
 - Çelik ve alette salınım sürüyor: yön değişimi en çok 10 (planın önerdiği sınırda),
   ortalama ~5. Tutmanın bitişinde bir adım iner, varış yeniden ucuzlar, sinyal yine
   yanar; 60 ay + 12 ay bekleme ≈ 72 aylık dönem.
+
+### 6.7 Aşama 3: bütçe kuralı ve eğitim kalitesi (İş B)
+
+`crates/moneywar-society` değişmedi. Toplumun `EconomyInput.education_investment_bps`'i
+companies'in her ay kurduğu girdide bölge başına zaten yazılabilir (`setup::connect`
+sonrası); hanelerin geliri toplumda `genel işçi × economy.wages[GENERAL]`'dır ve o
+maaşı companies verir. İkisi de toplum koduna dokunmadan kullanıldı.
+
+**Ne yazıldı** (`src/state/budget.rs`, `src/state.rs`, `src/world.rs`, `src/month.rs`,
+`src/books/state.rs`):
+- *Bütçe* (`state.budget`: `spend_bps`, `reserve_bps`): her yılın başında (13., 25., …
+  ay) yıllık bütçe = `min(geçen yılın geliri × spend_bps, hazine − geçen yılın geliri ×
+  reserve_bps)`; ayda en çok bütçenin 12'de biri. Hiçbir ay hazine kasanın altına
+  harcanmaz; borç yok; ilk yıl harcama yok.
+- *Eğitim* (`state.education`: `step_bps`, `max_bps`, `cost_wage_bps`; bütçe ister):
+  kalite bölge başına her ay baştan dağıtılır. Her `step_bps` adımı, adımın bedeline
+  parası yeten bölgeler arasında eğitimi (toplumun eğitim seviyesi + bu ay verilen
+  kalite) en geride olana gider; eşitlikte `(tohum, ay, bölge)` kurası (`choose::mix`,
+  ayrı tuz), kimlik ya da liste sırası değil. Kalite toplumun yatırımına eklenir (en çok
+  20.000). Bedel: öğrenci × bölgenin genel maaşı × `cost_wage_bps` × kalite.
+- *Para hanelere:* bedel o bölgenin hanelerine aynı ay genel maaş olarak gider. Ortalama
+  maaşa "devlet payı" eklenir (`RegionReport.wage_bonus` = ödenmemiş devlet parası ÷
+  geçen ayın genel işçisi, aşağı yuvarlanmış); maaş hesabı (`pay_balance`) yalnız
+  işverenlerin payıyla kapanır. Yuvarlama kuruşları ve işçi sayısı farkı devletin
+  hesabında taşınır (`SchoolReport.carried/paid/owed`), sonraki ay ödenir.
+- *Hesap:* `check_state` her ay: okulların toplamı = harcama; bölgenin kaydındaki
+  `state_pay` = okulun bedeli; ödenen = devlet payı × maaş alan genel işçi;
+  `owed = carried + spent − paid`; harcama ≤ tavan; harcama varsa açılış ≥ harcama +
+  kasa. Hazine `opening + gelir − harcama`; eksi olursa hata.
+- *Rapor ve olay:* `StateReport` tavan (`allowance`), kasa (`reserve`) ve bölge başına
+  `schools` (öğrenci, kalite, bedel, ödenen, taşınan); `RegionReport.state_pay` ve
+  `wage_bonus` (sıfırsa yazılmaz). Yeni olay `state.spend` (bölge, sebep `education`,
+  tutar, öğrenci, tavan, kalite); olay türleri listesi makrodan geldiği için kayıt
+  (`moneywar-companies-log`) onu taşır.
+- Anahtar yoksa ya da `max_bps` 0'sa oyun satır satır aynıdır (test:
+  `a_budget_with_nothing_to_buy_changes_nothing`). `food.json` değişmedi; iz 100/100.
+
+**Sahip adına verilen kararlar:**
+1. **Hanelere yol: maaşa devlet payı.** Toplum değişmeden bir bölgenin hanelerine para
+   ancak genel maaştan girer. İlk deneme parayı maaş hesabından düşüp sonraki ayların
+   ortalama maaşıyla ödüyordu; ölçümde hesap −650.000 TL'ye kadar indi (ortalama maaş
+   en yüksek tesis maaşıyla sınırlı, açık kapanamıyor). Devlet payı aynı ay ödüyor; ölçümde
+   ödenen / harcanan 1,0000, taşınan en çok 174 TL.
+2. **Bedel: öğrenci başına %100 kalite için genel maaşın %5'i** (`cost_wage_bps` 500):
+   §3.1'deki "20 öğrenciye bir öğretmen" (öğretmen = bir genel maaş).
+3. **Adım %10, en çok %100** (`step_bps` 1000, `max_bps` 10000): toplumun normal
+   yatırımı en çok iki katına çıkar.
+4. **Kalite her ay baştan dağıtılır**, aylık tavan = yıllık bütçe ÷ 12 (yıl başında
+   kurulur). Öğrenci = 7–14 yaş + bu yıl 15'ine girenler (toplumun sayımı).
+5. **Bütçe değerleri §2.3'ten:** `spend_bps` 5000 (gelirin yarısı), `reserve_bps`
+   10000 (bir yıllık gelir kasada).
+
+**Ölçüm: ülke senaryosu, 50 oyun × 500 ay** (harcama kapalı → açık; bölgeler Marmara /
+Ege / Akdeniz / İç Anadolu / Karadeniz / Doğu / Güneydoğu):
+
+| | kapalı | açık |
+|---|---|---|
+| harcama / tavan, TL/yıl/oyun | 0 / 0 | 84.286 / 86.702 |
+| hazine 100. / 250. / 500. ay, ort TL | 1.849.353 / 4.263.582 / 7.672.389 | 1.134.135 / 2.341.394 / 4.069.266 |
+| hazine 500. ay en düşük | 6.816.674 | 3.626.911 |
+| gelir TL/yıl (gümrük + vergi) | 184.137 | 181.949 |
+| kapanan / yeniden kurulan | 0 / 0 | 0 / 0 |
+| gıda min / ısınma min (bps) | 13.157 / 11.899 | 13.040 / 12.180 |
+| sepet satış/talep min; <%95 bölge-ay | 9.210; 4 | 9.345; 4 |
+| en büyük firma payı maks / ort | 27,0 / 20,7 | 25,9 / 20,7 |
+| bağımsız payı min / medyan (bps) | 859 / 1.260 | 838 / 1.193 |
+| maaş hesabı en düşük (kuruş, bölgelerin en kötüsü) | −10.932 | −16.234 |
+
+Bölge başına:
+
+| | kapalı | açık |
+|---|---|---|
+| kalite ort (13+ ay, bps) | 0 | 1.878 / 1.907 / 1.906 / 1.881 / 1.918 / 1.980 / 1.924 |
+| harcama TL/yıl | 0 | 15.801 / 12.584 / 11.856 / 12.774 / 10.733 / 9.784 / 10.753 |
+| eğitim seviyesi 500. ay (bps) | 10.000 her yerde | 11.630 / 11.631 / 11.634 / 11.647 / 11.628 / 11.636 / 11.638 |
+| lise+ yetişkin payı 500. ay (bps) | 5.013 / 5.027 / 5.025 / 5.025 / 5.041 / 5.057 / 5.036 | 5.535 / 5.546 / 5.555 / 5.551 / 5.564 / 5.588 / 5.560 |
+| nüfus 500. ay ort | 12.767 / 10.560 / 10.137 / 10.951 / 9.322 / 8.412 / 9.543 | 12.792 / 10.553 / 10.136 / 10.951 / 9.315 / 8.407 / 9.536 |
+| nüfus 500. ay en düşük (Doğu) | 5.219 | 5.159 |
+| işsizlik son 60 ay (bps) | 802 / 960 / 820 / 731 / 926 / 1.082 / 850 | 877 / 1.082 / 930 / 828 / 1.039 / 1.188 / 937 |
+| ortalama genel maaş 24+ (kuruş) | 10.089 / 9.703 / 9.556 / 9.635 / 9.360 / 9.130 / 9.082 | 10.164 / 9.789 / 9.635 / 9.702 / 9.440 / 9.205 / 9.149 |
+
+**Karar:** güvenceler tutuyor (hazine hiç eksiye inmedi, harcama ≤ tavan, kapanış 0,
+gıda/ısınma ≥ %100, sepet min kötüleşmedi, `tests/country.rs` ve bütün testler geçiyor)
+→ `country.json`'da `budget` + `education` açık. Ülke izi yeniden kaydedildi: 20 oyunun
+20'si değişti (ilk harcama 13. ay; `baseline` firmalı dökümde ilk toplum farkı 25. ay).
+
+**Açık kalanlar:**
+- **İşsizlik her bölgede +75…+120 bps arttı** (`check_society`'nin +300 sınırının içinde,
+  ama yön kötü). Sebep ölçülmedi; aday: nitelikli işçi artışı (lise+ payı +%5) genel
+  işler için iş arayan sayısını büyütüyor.
+- Doğu nüfusu en kötü oyunda 5.219 → 5.159; ortalama değişmedi.
+- Kalite neredeyse eşit dağılıyor (Doğu biraz önde): bütün bölgelerin eğitim seviyesi
+  aynı başladığı için "en geride olan" kuralı fark yaratmıyor; bütçe maksimumun ~%19'unu
+  alıyor.
+- Bağımsız sahiplerin payı medyanda 1.260 → 1.193 düştü.
+- Firmasız ülke ölçülmedi.

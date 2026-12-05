@@ -150,8 +150,15 @@ pub struct RegionReport {
     pub other_wage: u64,
     /// Toplumun gördüğü ortalama maaş.
     pub average_wage: u64,
-    /// Maaş hesabının ay sonu: hanelere ödenen − işverenlerin borcu.
+    /// Maaş hesabının ay sonu: hanelere ödenen (devlet payı hariç) − işverenlerin
+    /// borcu.
     pub pay_balance: i64,
+    /// Devletin bu ay bölgenin hanelerine maaş olarak verdiği (eğitim bedeli) ve
+    /// ortalama maaşın içindeki devlet payı (genel işçi başına).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub state_pay: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub wage_bonus: u64,
     /// Arz besleyen malların bu ayki fiyatıyla sepet ve temel ihtiyaçlar.
     pub basket: u64,
     pub essentials: u64,
@@ -163,6 +170,11 @@ pub struct RegionReport {
     pub abroad_wanted: Vec<u64>,
     /// Hanelere satan tesislerin pazarları, tesis sırasıyla.
     pub markets: Vec<MarketReport>,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde bu imzayı ister")]
+const fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -28,7 +28,7 @@ use crate::{
     },
     staff::Workers,
     stake::Shortfall,
-    state::{self, Government, Policy, Seen, StateReport},
+    state::{self, Government, Policy, Schools, Seen, StateReport},
     trade::{self, Freights},
 };
 
@@ -282,16 +282,19 @@ impl Simulation {
             .checked_add(1)
             .ok_or(SocietyError::MonthOverflow)?;
         let (input, calm) = (self.scenario.input(month), self.calm.input(month));
+        // Hesaplar, şirketin kaydından değil senaryonun maaşından kontrol edilir.
+        let other_wages = input.regions.each_ref().map(|r| r.economy.wages[GENERAL]);
+        let treasury = (&world.policy, world.treasury);
+        let schools = (self.government).schools(treasury, &world.society, &other_wages, month)?;
+        let dues = schools.dues()?;
         let openings = try_regions(|region| {
             let i = region.index();
             let (locals, guests) = general_workers(&world.society, region);
             let inputs = (&input.regions[i], &calm.regions[i]);
             let general = add(locals, guests)?;
             self.office(region, month)
-                .open(&world.locals[i], inputs, general)
+                .open(&world.locals[i], inputs, (general, dues[i]))
         })?;
-        // Hesaplar, şirketin kaydından değil senaryonun maaşından kontrol edilir.
-        let other_wages = input.regions.each_ref().map(|r| r.economy.wages[GENERAL]);
         let outside = try_regions(|region| {
             let i = region.index();
             let cost = |kind| self.setups[i].outside_cost(&input.regions[i], &self.rules[i], kind);
@@ -300,7 +303,7 @@ impl Simulation {
                 .collect::<Result<Vec<_>, _>>()
         })?;
         let quotes = self.quotes(month, &input)?;
-        let input = connect(&input, &openings)?;
+        let input = state::educate(connect(&input, &openings)?, &schools.reports);
         let (society, report) = step(&world.society, &input)?;
         let workers = try_regions(|region| count_workers(world, &society, &report, region))?;
         let middles = try_regions(|region| {
@@ -346,13 +349,13 @@ impl Simulation {
         let locals = firm::refresh(locals, &owners, self.firms.as_ref())?;
         firm::check_owned(&locals, &owners, self.firms.as_ref(), &self.types)?;
         let books = (&report, &reports, firm_reports.as_slice());
-        let (state, policy) = self.govern(world, books, abroad.as_ref(), (&seen, month))?;
+        let spent = (&schools, &closings.each_ref().map(homes));
+        let (state, policy) = self.govern(world, books, abroad.as_ref(), (&seen, spent, month))?;
         let facilities = firm::join_reports(reports, materials, &kinds)?;
         let foreign = abroad.map(|a| ForeignReport {
             treasury: state.closing,
             ..a
         });
-        let treasury = state.closing;
         let report = MonthReport {
             society: report,
             facilities,
@@ -371,7 +374,7 @@ impl Simulation {
             locals,
             firms,
             owners,
-            treasury,
+            treasury: report.state.closing,
             policy,
         };
         Ok((next, report))
@@ -655,36 +658,50 @@ impl Simulation {
             .collect()
     }
 
-    /// Devletin ayı: dışarı giden kâr payı ve vergisi, hazine, gümrük incelemesi,
-    /// hesabı (`books::check_state`).
+    /// Devletin ayı: dışarı giden kâr payı ve vergisi, eğitim harcaması, hazine,
+    /// gümrük incelemesi, hesabı (`books::check_state`). `paid`, bölgelerin
+    /// kayıtlarından devletin bu ay verdiği, ortalama maaştaki devlet payı ve
+    /// maaş alan genel işçiler (`homes`).
     fn govern(
         &self,
         world: &World,
         (society, plants, firms): (&StepReport, &Reports, &[FirmReport]),
         abroad: Option<&ForeignReport>,
-        (seen, month): (&[Seen], u32),
+        (seen, (schools, paid), month): (&[Seen], (&Schools, &[Home; Region::COUNT]), u32),
     ) -> Result<(StateReport, Policy), CompanyError> {
         let out = state::outgoing(plants, firms)?;
         let dividend_tax = state::tax(out, self.government.tax_bps())?;
         let (import_tariffs, export_tariffs) =
             abroad.map_or((0, 0), |a| (a.import_tariffs, a.export_tariffs));
         let income = add(add(import_tariffs, export_tariffs)?, dividend_tax)?;
+        let spending = schools.spending()?;
+        let closing = (add(world.treasury, income)?.checked_sub(spending))
+            .ok_or(CompanyError::Inconsistent("hazine eksiye düşer"))?;
         let (policy, reviews) = self.government.next(&world.policy, seen, month)?;
+        let (allowance, reserve) = schools.limits();
+        let given = (paid.iter().map(|h| h.1.checked_mul(h.2)))
+            .collect::<Option<Vec<u64>>>()
+            .and_then(|v| <[u64; Region::COUNT]>::try_from(v).ok())
+            .ok_or(CompanyError::Overflow)?;
+        let settled = schools.settle(&given)?;
         let report = StateReport {
             opening: world.treasury,
             import_tariffs,
             export_tariffs,
             dividend_tax,
-            spending: 0,
-            closing: add(world.treasury, income)?,
+            spending,
+            closing,
+            allowance,
+            reserve,
             independents_out: out.0,
             owners_out: out.1,
             school_gaps: state::school_gaps(society),
+            schools: settled,
             reviews,
         };
         let tax_bps = self.government.tax_bps();
-        books::check_state(&report, (plants, firms), tax_bps, month)?;
-        Ok((report, policy))
+        books::check_state(&report, (plants, firms), (tax_bps, paid), month)?;
+        Ok((report, schools.close(policy, income, &settled)?))
     }
 
     /// Bölgeler arası ticaretin (`books::check_trade`) ve dış ticaretin hesabı
@@ -769,6 +786,17 @@ fn general_workers(society: &State, region: Region) -> (u64, u64) {
         .map(|home| society.labor(*home).away_to(region)[GENERAL])
         .sum();
     (society.labor(region).employed_in(Job::General), guests)
+}
+
+/// Bölgenin devlet payı kaydı: devletin bu ay verdiği, ortalama maaştaki
+/// devlet payı ve maaş alan genel işçiler (şirketlerin kadrosu + diğerleri).
+type Home = (u64, u64, u64);
+
+fn homes(closing: &Closing) -> Home {
+    let r = &closing.region;
+    let staff =
+        (closing.facilities.iter()).fold(r.other_staff, |sum, c| sum.saturating_add(c.staff));
+    (r.state_pay, r.wage_bonus, staff)
 }
 
 /// Tür numarasıyla fiyatlar (olmayanı `None`).

@@ -171,7 +171,7 @@ pub(crate) fn is_near(
 }
 
 /// `SplitMix64` karıştırıcısı.
-const fn mix(value: u64) -> u64 {
+pub(crate) const fn mix(value: u64) -> u64 {
     let z = value.wrapping_add(0x9E37_79B9_7F4A_7C15);
     let z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     let z = (z ^ (z >> 27)).wrapping_mul(0x94D1_049B_B133_111B);

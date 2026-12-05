@@ -104,6 +104,7 @@ kinds! {
     Treasury => "state.treasury",
     DividendTax => "state.tax",
     TariffChange => "state.tariff",
+    StateSpend => "state.spend",
     FirmDividend => "firm.dividend",
     FirmToOwner => "firm.to_owner",
 }
@@ -578,7 +579,9 @@ fn foreign(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError>
 
 /// Devlet: kâr payı vergisi (`amount` vergi, `before` vergiden önce dışarı giden,
 /// `price` bağımsızların payı, `extra` firma sahiplerine giden), gümrük
-/// değişimleri (`before`/`after` bps, `reason` sebep) ve hazinenin değişimi.
+/// değişimleri (`before`/`after` bps, `reason` sebep), bölge başına eğitim
+/// harcaması (`amount` bedel, `units` öğrenci, `after` kalite bps, `extra` ayın
+/// tavanı) ve hazinenin değişimi.
 fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
     let s = &report.state;
     let mut out = Vec::new();
@@ -606,6 +609,19 @@ fn state(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
             after: some(review.after)?,
             ..Event::new(month, EventKind::TariffChange, Actor::State)
         });
+    }
+    for (region, school) in s.schools.iter().enumerate() {
+        if school.spent > 0 {
+            out.push(Event {
+                region: Some(region),
+                reason: Some("education"),
+                amount: some(school.spent)?,
+                units: some(school.students)?,
+                extra: some(s.allowance)?,
+                after: some(school.quality_bps)?,
+                ..Event::new(month, EventKind::StateSpend, Actor::State)
+            });
+        }
     }
     if s.closing != s.opening {
         out.push(Event {

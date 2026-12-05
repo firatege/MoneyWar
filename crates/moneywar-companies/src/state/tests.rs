@@ -1,4 +1,5 @@
 use super::*;
+use crate::state::budget::{Need as Pupils, allocate, students};
 use crate::state::tariff::{Lane, Seen, Step, Watch, is_beaten, is_undercut, review};
 
 const OIL: Kind = Kind::at(6);
@@ -324,6 +325,23 @@ fn state_rules_are_read_and_checked() {
     bad(serde_json::json!({ "taxes": { "dividend_bps": 10_001 } }));
     bad(serde_json::json!({ "taxes": { "dividend_bps": 1000, "extra": 1 } }));
     bad(serde_json::json!({ "budget": {} }));
+    let budget = serde_json::json!({ "spend_bps": 5000, "reserve_bps": 10000 });
+    let education = serde_json::json!({ "step_bps": 1000, "max_bps": 10000, "cost_wage_bps": 500 });
+    assert!(rules_with(serde_json::json!({ "budget": budget, "education": education })).is_ok());
+    assert!(rules_with(serde_json::json!({ "budget": budget })).is_ok());
+    bad(serde_json::json!({ "education": education }));
+    let mut b = budget.clone();
+    b["spend_bps"] = 10_001.into();
+    bad(serde_json::json!({ "budget": b }));
+    for (key, value) in [
+        ("step_bps", 0),
+        ("max_bps", 10_001),
+        ("cost_wage_bps", 10_001),
+    ] {
+        let mut e = education.clone();
+        e[key] = value.into();
+        bad(serde_json::json!({ "budget": budget, "education": e }));
+    }
     let mut p = plan_policy();
     p["review_months"] = 0.into();
     bad(serde_json::json!({ "tariff_policy": p }));
@@ -369,7 +387,7 @@ fn the_state_books_catch_every_wrong_line() {
         closing: 1_057,
         ..StateReport::default()
     };
-    assert!(crate::books::check_state(&good, (&plants, &[]), 1_000, 1).is_ok());
+    assert!(crate::books::check_state(&good, (&plants, &[]), (1_000, &[(0, 0, 0); N]), 1).is_ok());
     let wrong = [
         StateReport {
             closing: 1_058,
@@ -391,7 +409,10 @@ fn the_state_books_catch_every_wrong_line() {
         },
     ];
     for report in wrong {
-        assert!(crate::books::check_state(&report, (&plants, &[]), 1_000, 1).is_err());
+        assert!(
+            crate::books::check_state(&report, (&plants, &[]), (1_000, &[(0, 0, 0); N]), 1)
+                .is_err()
+        );
     }
 }
 
@@ -459,4 +480,190 @@ fn every_signal_restarts_the_hold() {
     let quiet = signalled(Seen::default(), None, 6);
     let (_, next, _) = review(&policy(), (lane(), true), (1_500, &quiet), 48);
     assert_eq!(next.signal, Some(6));
+}
+
+fn budget() -> BudgetRules {
+    BudgetRules {
+        spend_bps: 5_000,
+        reserve_bps: 10_000,
+    }
+}
+
+/// İlk yıl harcama yok; 13. ayda bütçe geçen yılın gelirinin yarısı, ayda
+/// 12'de biri; hazine bir yıllık gelirin altına harcanmaz.
+#[test]
+fn the_budget_is_half_of_last_years_income_and_keeps_a_years_income() {
+    let earned = (1..=12).try_fold(Purse::default(), |p, m| {
+        p.roll(Some(budget()), 0, m)?.earn(1_200)
+    });
+    let earned = earned.unwrap();
+    assert_eq!((earned.allowance, earned.this_year), (0, 14_400));
+    let year = earned.roll(Some(budget()), 100_000, 13).unwrap();
+    assert_eq!(
+        (year.allowance, year.reserve, year.last_year, year.this_year),
+        (600, 14_400, 14_400, 0)
+    );
+    // Ay ortası değişmez; tavan hazineyi kasanın altına indirmez.
+    assert_eq!(year.roll(Some(budget()), 0, 14).unwrap(), year);
+    assert_eq!(year.cap(100_000), 600);
+    assert_eq!(year.cap(14_700), 300);
+    assert_eq!(year.cap(14_000), 0);
+    // Hazine yetmezse yıllık bütçe hazine − kasa kadar.
+    let poor = earned.roll(Some(budget()), 18_000, 13).unwrap();
+    assert_eq!(poor.allowance, 300);
+    assert_eq!(earned.roll(None, 100_000, 13).unwrap().allowance, 0);
+}
+
+fn pupils(students: u64, level_bps: u32) -> Pupils {
+    Pupils {
+        students,
+        wage: 10_000,
+        level_bps,
+    }
+}
+
+fn education() -> EducationRules {
+    EducationRules {
+        step_bps: 1_000,
+        max_bps: 3_000,
+        cost_wage_bps: 500,
+    }
+}
+
+/// Bedel öğrenciyle orantılı (1.000 öğrenci × 10.000 maaş × %5 × %10 = 50.000);
+/// her adım eğitimi en geri bölgeye; toplam tavanı aşmaz, kalite sınırı aşılmaz.
+#[test]
+fn quality_goes_to_the_least_educated_region_within_the_allowance() {
+    let mut needs = [pupils(1_000, 10_000); N];
+    needs[5] = pupils(1_000, 9_000);
+    needs[6] = pupils(2_000, 9_500);
+    let one = allocate(&education(), 50_000, &needs, (7, 13)).unwrap();
+    assert_eq!(one[5].quality_bps, 1_000);
+    assert_eq!(one[5].spent, 50_000);
+    assert_eq!(one.iter().map(|s| s.spent).sum::<u64>(), 50_000);
+    // Doğu bir adım sonra Güneydoğu'yla eşit değil (9.000 + 1.000 > 9.500):
+    // ikinci adım Güneydoğu'ya, bedeli iki kat.
+    let two = allocate(&education(), 150_000, &needs, (7, 13)).unwrap();
+    assert_eq!((two[5].quality_bps, two[6].quality_bps), (1_000, 1_000));
+    assert_eq!(two[6].spent, 100_000);
+    let all = allocate(&education(), u64::MAX, &needs, (7, 13)).unwrap();
+    assert!(all.iter().all(|s| s.quality_bps == 3_000));
+    assert_eq!(all[0].students, 1_000);
+    let none = allocate(&education(), 49_999, &needs, (7, 13)).unwrap();
+    assert!(none.iter().all(|s| s.spent == 0 && s.quality_bps == 0));
+    // Öğrencisiz bölgeye para gitmez; parası yetmeyen adım atlanır.
+    needs[5] = pupils(0, 0);
+    let skip = allocate(&education(), 50_000, &needs, (7, 13)).unwrap();
+    assert_eq!((skip[5].spent, skip[6].spent), (0, 0));
+    assert_eq!(skip.iter().filter(|s| s.spent == 50_000).count(), 1);
+}
+
+/// Eşit bölgeler arasında kura: kazanan ne hep ilk ne hep son bölge; aynı
+/// tohum ve ayla hep aynı.
+#[test]
+fn equal_regions_are_drawn_by_a_seeded_lot() {
+    let needs = [pupils(1_000, 10_000); N];
+    let winner = |seed, month| {
+        let one = allocate(&education(), 50_000, &needs, (seed, month)).unwrap();
+        one.iter().position(|s| s.spent > 0).unwrap()
+    };
+    let winners: std::collections::BTreeSet<usize> =
+        (1..=60).map(|month| winner(47, month)).collect();
+    assert!(winners.len() >= 4, "{winners:?}");
+    assert_eq!(winner(47, 13), winner(47, 13));
+    assert!((1..=60).any(|m| winner(47, m) != winner(48, m)));
+}
+
+/// Öğrenci: 7–14 yaş ve bu yıl 15'ine girenler.
+#[test]
+fn students_are_the_school_age_children() {
+    let people = moneywar_society::People {
+        children: std::array::from_fn(|age| 10 + u64::try_from(age).unwrap()),
+        turning_15: 5,
+        adults: [0; moneywar_society::ADULT_AGES],
+        turning_65: 0,
+        elderly: 0,
+    };
+    let school: u64 = (7..15_u64).map(|age| 10 + age).sum();
+    assert_eq!(students(&people), school + 5);
+}
+
+/// Kalite toplumun eğitim yatırımına eklenir, en çok iki kat; kalitesiz bölge
+/// aynı kalır.
+#[test]
+fn quality_is_added_to_the_education_investment() {
+    let json = include_str!("../../../moneywar-society/scenarios/baseline.json");
+    let input = moneywar_society::Scenario::from_json(json)
+        .unwrap()
+        .input(1);
+    let mut schools = [SchoolReport::default(); N];
+    schools[0].quality_bps = 2_500;
+    schools[1].quality_bps = 20_000;
+    let out = educate(input.clone(), &schools);
+    let investment =
+        |i: &moneywar_society::MonthInput, r: usize| i.regions[r].economy.education_investment_bps;
+    assert_eq!(investment(&out, 0), investment(&input, 0) + 2_500);
+    assert_eq!(investment(&out, 1), 20_000);
+    assert_eq!(out.regions[2], input.regions[2]);
+}
+
+/// Eğitim harcaması defteri: toplam bölgelerin toplamı, her bölgenin bedeli
+/// hanelerine verilen, tavan aşılmaz, kasa korunur.
+#[test]
+fn the_spending_books_catch_every_wrong_line() {
+    let plants: [Vec<CompanyReport>; N] = std::array::from_fn(|_| Vec::new());
+    let mut schools = [SchoolReport::default(); N];
+    schools[3].spent = 40;
+    schools[3].owed = 40;
+    let good = StateReport {
+        opening: 1_000,
+        spending: 40,
+        closing: 960,
+        allowance: 50,
+        reserve: 900,
+        schools,
+        ..StateReport::default()
+    };
+    let mut paid = [(0, 0, 0); N];
+    paid[3] = (40, 0, 0);
+    let check = |r: &StateReport, paid: &[(u64, u64, u64); N]| {
+        crate::books::check_state(r, (&plants, &[]), (0, paid), 1).is_ok()
+    };
+    assert!(check(&good, &paid));
+    let mut elsewhere = [(0, 0, 0); N];
+    elsewhere[4] = (40, 0, 0);
+    assert!(!check(&good, &elsewhere));
+    // Ödenmemiş para: başı + bedel − ödenen (pay × işçi).
+    let mut settled = good.clone();
+    settled.schools[3] = SchoolReport {
+        carried: 7,
+        paid: 45,
+        owed: 2,
+        ..schools[3]
+    };
+    let mut paid_out = paid;
+    paid_out[3] = (40, 3, 15);
+    assert!(check(&settled, &paid_out));
+    paid_out[3] = (40, 3, 14);
+    assert!(!check(&settled, &paid_out));
+    let mut wrong_owed = settled.clone();
+    wrong_owed.schools[3].owed = 3;
+    paid_out[3] = (40, 3, 15);
+    assert!(!check(&wrong_owed, &paid_out));
+    let over = StateReport {
+        allowance: 39,
+        ..good.clone()
+    };
+    let below = StateReport {
+        reserve: 961,
+        ..good.clone()
+    };
+    let unbooked = StateReport {
+        spending: 30,
+        closing: 970,
+        ..good.clone()
+    };
+    for wrong in [over, below, unbooked] {
+        assert!(!check(&wrong, &paid));
+    }
 }
