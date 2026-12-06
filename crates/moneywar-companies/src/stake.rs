@@ -5,7 +5,13 @@
 //! firma verimi yalnız gerçekten ödenen dış girdiyi düşürür ve bu tasarruf tesisin
 //! kârıdır. Kazanç, işlemden sonraki kâr payı eksi işlemden önceki kâr payıdır.
 
-use crate::{CompanyError, Plant, company::PROFIT_MONTHS, holdings::Holdings, math::BPS};
+use crate::{
+    CompanyError, CompanyReport, Plant,
+    company::{Local, PROFIT_MONTHS},
+    holdings::Holdings,
+    math::BPS,
+    report::RegionReport,
+};
 
 /// Defter `held` iken tesisin aylık verim tasarrufu (kuruş):
 /// `D × (⌊o × base / 10.000⌋ − ⌊o × karışık / 10.000⌋)`; `D` beklenen aylık
@@ -65,11 +71,37 @@ pub(crate) fn gain(
 
 /// Tesisin karşılayamadığı yerel talep (birim/ay) ve bu ayki üretimi. Yerel
 /// talep: tesisten istenip yerelde alınamayan (kıtlık alımıyla dışarıdan gelen
-/// ya da hiç gelmeyen); yurt dışı istekleri ve ucuz alımlar sayılmaz.
+/// ya da hiç gelmeyen); yurt dışı istekleri ve ucuz alımlar sayılmaz. `needed`,
+/// bu ayın siparişlerinin istediği işler (kadro planının `needed`'ı): pazar
+/// fiyatında büyüme adımının ölçüsü (`finance::wanted_places`, `growth::check`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Shortfall {
     pub units: u64,
     pub output: u64,
+    pub needed: u64,
+}
+
+/// Tesis sırasıyla, bu ay karşılanamayan yerel talep, üretim ve istenen işler:
+/// talep − satış, yurt dışı pazarların karşılanmayan isteği düşülerek (yalnız
+/// yurt içi alıcıların kıtlığı; ucuz alım talep sayılmaz, `month::trade_sale`).
+pub(crate) fn shortfalls(
+    local: &Local,
+    reports: &[CompanyReport],
+    region: &RegionReport,
+) -> Vec<Shortfall> {
+    (local.facilities().zip(reports))
+        .map(|(plant, r)| {
+            let k = plant.kind.index();
+            let wanted = region.abroad_wanted.get(k).copied().unwrap_or(0);
+            let sent = region.exported_abroad.get(k).copied().unwrap_or(0);
+            let abroad = wanted.saturating_sub(sent);
+            Shortfall {
+                units: r.demand.saturating_sub(r.sold).saturating_sub(abroad),
+                output: r.produced,
+                needed: r.needed_jobs,
+            }
+        })
+        .collect()
 }
 
 /// Talebi karşılanmayan tesiste yeni seviyelerin aylık kârı (Victoria 3: yatırım

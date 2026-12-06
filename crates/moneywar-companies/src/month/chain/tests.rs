@@ -357,6 +357,7 @@ fn each_good_has_its_own_stall() {
             &Freights::default(),
             None,
             None,
+            false,
         )
         .unwrap()
         .deals[0]
@@ -527,9 +528,9 @@ fn buyer_order_does_not_change_results() {
         s.buyers.reverse();
         s
     });
-    let settled = trade::settle(SALT, &stalls, &freights, Some(&trade_rules), None).unwrap();
+    let settled = trade::settle(SALT, &stalls, &freights, Some(&trade_rules), None, false).unwrap();
     let (forward, routes) = (settled.deals, settled.routes);
-    let backward = (trade::settle(SALT, &reversed, &freights, Some(&trade_rules), None))
+    let backward = (trade::settle(SALT, &reversed, &freights, Some(&trade_rules), None, false))
         .unwrap()
         .deals;
     assert!(!routes.is_empty(), "tuz bölgeler arasında taşınır");

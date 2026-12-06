@@ -479,7 +479,7 @@ impl Office<'_> {
             reserves(plan, &desk.now, company.expected_demand, rules)?
         };
         let money = (shift.cash, reserve, payroll);
-        let dated = (values.place, self.month);
+        let dated = (values.place, self.month, plan.needed);
         let spending = spend(&updated, money, profit, dated, held, rules)?;
         let left = company.stock - shift.sale.sold;
         // Kapalı tesisin fiyatı donar, beklentisi sıfırdır: satmaz, sipariş vermez.
@@ -946,7 +946,7 @@ fn spend(
     company: &Company,
     (cash, reserve, payroll): (u64, u64, u64),
     profit: i64,
-    (place_value, month): (u64, u32),
+    (place_value, month, needed): (u64, u32, u64),
     held: &Holdings,
     rules: &CompanyRules,
 ) -> Result<Spending, CompanyError> {
@@ -1024,7 +1024,7 @@ fn spend(
         wanted: None,
         ..built
     };
-    let wanted = finance::wanted_places(&next, month, rules)?;
+    let wanted = finance::wanted_places(&next, (month, needed), rules)?;
     Ok(Spending {
         company: Company { wanted, ..next },
         construction,
@@ -1309,7 +1309,7 @@ mod tests {
             company,
             (cash, reserve, 1_000),
             0,
-            (place_value, 24),
+            (place_value, 24, 0),
             &held,
             &rules(),
         )
@@ -1366,7 +1366,7 @@ mod tests {
             company,
             (0, 0, 0),
             0,
-            (place_value, 24),
+            (place_value, 24, 0),
             &Holdings::closed(),
             &rules(),
         )
@@ -1445,8 +1445,8 @@ mod tests {
         // s13: kâr payı yalnız kârlı ayda (`finance::payout`); eskiden kâr 0 iken
         // de fazla kasadan ödeniyordu.
         let paid = |company: &Company| {
-            let held = independent();
-            spend(company, (100_000, 0, 1_000), 1, (10, 24), &held, &rules())
+            let (held, dated) = (independent(), (10, 24, 0));
+            spend(company, (100_000, 0, 1_000), 1, dated, &held, &rules())
                 .unwrap()
                 .payout
         };
@@ -1495,9 +1495,9 @@ mod tests {
             streaks: Streaks::default(),
             ..ready()
         };
-        let held = Holdings::independent(1).unwrap();
+        let (held, dated) = (Holdings::independent(1).unwrap(), (10, 24, 0));
         let close = |company: &Company| {
-            spend(company, (company.cash, 0, 0), 0, (10, 24), &held, &rules()).unwrap()
+            spend(company, (company.cash, 0, 0), 0, dated, &held, &rules()).unwrap()
         };
         let s = close(&stopped);
         assert_eq!((s.closed_places, s.payout), (1, 777));
@@ -1573,7 +1573,7 @@ mod tests {
         let tied = tied.grown(Some(1), 2).unwrap();
         let close = |company: &Company, held: &Holdings| {
             let money = (0, 0, 1_000);
-            let s = spend(company, money, 0, (10, 24), held, &rules()).unwrap();
+            let s = spend(company, money, 0, (10, 24, 0), held, &rules()).unwrap();
             s.closed_places
         };
         // 4 seviye, adım 1: iki eşit firmanın biri seçilemez.
@@ -1608,7 +1608,7 @@ mod tests {
             ..ready()
         };
         let close = |company: &Company, held: &Holdings| {
-            let s = spend(company, (0, 0, 1_000), 0, (10, 24), held, &rules()).unwrap();
+            let s = spend(company, (0, 0, 1_000), 0, (10, 24, 0), held, &rules()).unwrap();
             (s.closed_places, s.company.capacity)
         };
         let two = Holdings::independent(2)

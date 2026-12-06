@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod abroad;
+mod gaps;
 
 pub use abroad::{Direction, ForeignRoute};
 pub(crate) use abroad::{Premium, landed, untaxed};
@@ -496,12 +497,15 @@ impl Market<'_> {
 
 /// Bütün bölgelerin, `good` malının alım satımı; bölgeler arası ve dış
 /// gönderileri. `offer` yoksa (ya da teklifsizse) dış ticaret yoktur.
+/// `refill`: kıtlık isteğinin stoğu biten satıcıda kesilen kısmı, yeri kalan
+/// satıcılara gider (`gaps`; yalnız pazar fiyatı kuralında).
 pub(crate) fn settle(
     good: Kind,
     stalls: &[Stall; N],
     freights: &Freights,
     rules: Option<&TradeRules>,
     offer: Option<&Offer<'_>>,
+    refill: bool,
 ) -> Result<Settled, CompanyError> {
     let Some(rules) = rules else {
         let market = Market {
@@ -543,7 +547,7 @@ pub(crate) fn settle(
         abroad: &sellers,
         ..open
     };
-    let (routes, mut foreign, rationed) = ship(&market, good, rules)?;
+    let (routes, mut foreign, rationed) = ship(&market, good, rules, refill)?;
     // Yurt içi isteği kesilen satıcının yuvarlama artığı ihraç edilmez: yurt
     // içi alıcı önce gelir.
     let left = std::array::from_fn(|i| if rationed[i] { 0 } else { market.offers[i] });
@@ -565,7 +569,14 @@ pub(crate) fn settle(
 
 /// İstekler bir satıcının stoğunu (pazarın derinliğini) aşarsa hepsi aynı
 /// oranda azalır. Yurt içi alıcı olmayan bölge yalnız yurt dışından ister.
-fn ship(market: &Market, good: Kind, rules: &TradeRules) -> Result<Shipped, CompanyError> {
+/// `refill` açıksa kesilen kıtlık istekleri yeri kalan satıcılara gider
+/// (`gaps::refill`); kesilme bilgisi (`rationed`) ilk dağıtımındır.
+fn ship(
+    market: &Market,
+    good: Kind,
+    rules: &TradeRules,
+    refill: bool,
+) -> Result<Shipped, CompanyError> {
     let mut wishes = Vec::new();
     for to in 0..N {
         let home = market.buyers[to];
@@ -576,29 +587,12 @@ fn ship(market: &Market, good: Kind, rules: &TradeRules) -> Result<Shipped, Comp
             wishes.push((claim, market.wishes(&claim)?));
         }
     }
-    let mut routes = Vec::new();
-    let mut rationed = [false; N];
-    for from in 0..N {
-        let offer = market.offers[from];
-        let total = (wishes.iter()).try_fold(0, |sum, (_, wish)| add(sum, wish.0[from]))?;
-        rationed[from] = total > offer;
-        for (claim, (wish, _)) in &wishes {
-            let units = cut(wish[from], offer, total)?;
-            if let Some(freight) = market.freights[from][claim.to].filter(|_| units > 0) {
-                routes.push(Route {
-                    good,
-                    from: Region::ALL[from],
-                    to: Region::ALL[claim.to],
-                    plant: claim.plant,
-                    kind: claim.kind,
-                    units,
-                    price: market.stalls[from].price,
-                    freight,
-                });
-            }
-        }
-    }
+    let (routes, rationed) = gaps::home_routes(market, good, &wishes)?;
     let foreign = abroad::ship(market.abroad, good, &wishes)?;
+    if !refill {
+        return Ok((routes, foreign, rationed));
+    }
+    let (routes, foreign) = gaps::refill(market, good, &wishes, (routes, foreign))?;
     Ok((routes, foreign, rationed))
 }
 

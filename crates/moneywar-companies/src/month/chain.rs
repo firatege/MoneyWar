@@ -55,6 +55,8 @@ pub(crate) fn trade(
     (offers, orders): (&[Option<Offer<'_>>], Option<&Orders>),
 ) -> Result<([Midmonth; N], Traded), CompanyError> {
     let order = offices[0].types.work_order()?;
+    // Kesilen kıtlık isteği yeri kalan satıcıya gider: yalnız pazar fiyatında.
+    let refill = offices[0].rules.common.market_price.is_some();
     let mut middles = middles;
     let mut deals: [Vec<(Kind, RegionDeal)>; N] = std::array::from_fn(|_| Vec::new());
     let (mut routes, mut foreign, mut premium_needs) = (Vec::new(), Vec::new(), Vec::new());
@@ -64,7 +66,7 @@ pub(crate) fn trade(
             let none = Freights::default();
             let paths = freights.get(good.index()).unwrap_or(&none);
             let offer = offers.get(good.index()).and_then(Option::as_ref);
-            let settled = trade::settle(*good, &stalls, paths, rules, offer)?;
+            let settled = trade::settle(*good, &stalls, paths, rules, offer, refill)?;
             for (list, deal) in deals.iter_mut().zip(settled.deals) {
                 list.push((*good, deal));
             }

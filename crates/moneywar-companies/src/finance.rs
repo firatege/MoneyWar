@@ -20,10 +20,14 @@ pub(crate) fn profit(
 }
 
 /// Doluluk sürüyor, yıllık kâr pozitif ve süren yapım yoksa eklenecek iş yerleri:
-/// bir adımlık tam seviye.
+/// bir adımlık tam seviye. Pazar fiyatı kuralında adım, bu ayın siparişlerinin
+/// istediği işlerin (`needed`) iş yerlerini aşan kısmını tam seviye olarak
+/// karşılayacak kadar büyüyebilir (en az bir adım): talebi karşılanmayan kârlı
+/// tesis açığını bir seferde kurdurmak ister (Victoria 3: kâr eden bina, eksik
+/// arzı karşılayacak seviyeleri kuyruğa alır). Kural yokken adım değişmez.
 pub(crate) fn wanted_places(
     company: &Company,
-    month: u32,
+    (month, needed): (u32, u64),
     rules: &CompanyRules,
 ) -> Result<Option<u64>, CompanyError> {
     let year: i128 = company.profits.iter().map(|p| i128::from(*p)).sum();
@@ -35,7 +39,16 @@ pub(crate) fn wanted_places(
         return Ok(None);
     }
     let step = level_step(company.levels()?, rules.capacity_step_bps)?;
+    let step = match rules.market_price {
+        Some(_) => step.max(short_levels(company, needed)),
+        None => step,
+    };
     Ok(Some(mul(step, company.level_places)?))
+}
+
+/// İşlerin iş yerlerini aşan kısmı, yukarı yuvarlanmış tam seviye olarak.
+pub(crate) fn short_levels(company: &Company, needed: u64) -> u64 {
+    (needed.saturating_sub(company.capacity)).div_ceil(company.level_places.max(1))
 }
 
 /// Gerekliyse ve yedeği bozmuyorsa yeni iş yerlerini ve bedelini verir.
@@ -47,8 +60,13 @@ pub(crate) fn expansion(
     month: u32,
     rules: &CompanyRules,
 ) -> Result<Option<(Project, u64)>, CompanyError> {
-    let Some(places) = wanted_places(company, month, rules)? else {
+    let Some(step) = wanted_places(company, (month, 0), rules)? else {
         return Ok(None);
+    };
+    // Pazar fiyatında geçen ay istenen (siparişe göre büyümüş) adım kurulur.
+    let places = match rules.market_price {
+        Some(_) => company.wanted.map_or(step, |wanted| wanted.max(step)),
+        None => step,
     };
     let cost = mul(places, place_value)?;
     if cash.saturating_sub(reserve) < cost {
@@ -230,7 +248,7 @@ pub(crate) mod tests {
     /// Büyüme bir adımlık tam seviyedir: 40 seviyede 2 seviye = 22 iş yeri.
     #[test]
     fn growth_adds_whole_levels() {
-        let places = |company: &Company| wanted_places(company, 12, &rules()).unwrap();
+        let places = |company: &Company| wanted_places(company, (12, 0), &rules()).unwrap();
         assert_eq!(places(&levelled()), Some(22));
         let small = Company {
             capacity: 39 * 11,
@@ -241,7 +259,7 @@ pub(crate) mod tests {
             capacity: 441,
             ..levelled()
         };
-        assert!(wanted_places(&broken, 12, &rules()).is_err());
+        assert!(wanted_places(&broken, (12, 0), &rules()).is_err());
         let plan = expansion(&levelled(), 1_000, 0, 10, 12, &rules()).unwrap();
         assert_eq!(plan.map(|(p, cost)| (p.places, cost)), Some((22, 220)));
     }
@@ -311,6 +329,36 @@ pub(crate) mod tests {
             capacity: 0,
             ..levelled()
         };
-        assert_eq!(wanted_places(&closed, 24, &rules()).unwrap(), None);
+        assert_eq!(wanted_places(&closed, (24, 0), &rules()).unwrap(), None);
+    }
+
+    /// Pazar fiyatı kuralında adım, siparişlerin istediği işlerin iş yerlerini
+    /// aşan kısmını tam seviye olarak karşılar (en az olağan adım); kural yokken
+    /// siparişe bakılmaz. Kendi kasasıyla büyüyen tesis geçen ay istenen adımı
+    /// kurar.
+    #[test]
+    fn under_market_price_the_step_covers_unmet_jobs() {
+        let market = CompanyRules {
+            market_price: Some(crate::MarketPriceRules {
+                price_follow_bps: 2_500,
+                market_low_bps: 2_500,
+                market_high_bps: 17_500,
+            }),
+            ..rules()
+        };
+        let places =
+            |needed, rules: &CompanyRules| wanted_places(&levelled(), (12, needed), rules).unwrap();
+        assert_eq!(places(500, &rules()), Some(22), "kural yok: olağan adım");
+        assert_eq!(places(450, &market), Some(22), "açık adımdan küçük");
+        assert_eq!(places(500, &market), Some(66), "60 iş açığı = 6 seviye");
+        assert_eq!(places(0, &market), Some(22));
+        let asked = Company {
+            wanted: Some(66),
+            ..levelled()
+        };
+        let plan = expansion(&asked, 10_000, 0, 10, 12, &market).unwrap();
+        assert_eq!(plan.map(|(p, cost)| (p.places, cost)), Some((66, 660)));
+        let plan = expansion(&asked, 10_000, 0, 10, 12, &rules()).unwrap();
+        assert_eq!(plan.map(|(p, cost)| (p.places, cost)), Some((22, 220)));
     }
 }

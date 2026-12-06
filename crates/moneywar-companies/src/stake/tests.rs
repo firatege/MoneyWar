@@ -100,6 +100,7 @@ fn without_unmet_demand_a_build_gains_as_before() {
     let idle = Shortfall {
         units: 0,
         output: 1_000,
+        ..Shortfall::default()
     };
     let built = build_gain(&plant(), (&mixed(), &then), 1, (&EFFICIENCY, OUTSIDE), idle);
     assert_eq!(built.unwrap(), gain_of(&then, 1));
@@ -117,6 +118,7 @@ fn a_build_with_unmet_demand_counts_the_new_levels_sales() {
         let short = Shortfall {
             units,
             output: 1_000,
+            ..Shortfall::default()
         };
         build_gain(
             &plant(),
@@ -141,6 +143,7 @@ fn a_build_with_unmet_demand_counts_the_new_levels_sales() {
     let short = Shortfall {
         units: 500,
         output: 1_000,
+        ..Shortfall::default()
     };
     let lost = build_gain(&losing, (&mixed(), &then), 1, (&EFFICIENCY, OUTSIDE), short);
     assert_eq!(lost.unwrap(), None);

@@ -21,7 +21,7 @@ use crate::{
     month::{self, Closing, Midmonth, Office, Opening},
     pricing,
     purchase::{self, Book, Books, Selling},
-    report::{RegionReport, Ties},
+    report::Ties,
     rules::REGION_KEYS,
     setup::{
         Rulebook, Setup, connect, country_prices, export_demands, in_kurus, start_demands,
@@ -29,7 +29,7 @@ use crate::{
     },
     skills::SkillMarket,
     staff::Workers,
-    stake::Shortfall,
+    stake,
     state::{self, Candidate, Government, Orders, Policy, Schools, Seen, Seller},
     trade::{self, Freights, Premium},
 };
@@ -671,7 +671,7 @@ impl Simulation {
             owners,
             (sites, &placed),
             (firms, &built),
-            (building, step),
+            (building, (step, food.market_price.is_some())),
             month,
         )?;
         Ok((
@@ -1247,26 +1247,8 @@ fn site<'a>(
         local,
         outside_costs: outside.to_vec(),
         place_value: (reports.iter().map(|c| c.place_value)).max().unwrap_or(0),
-        shortfalls: shortfalls(local, reports, &closing.region),
+        shortfalls: stake::shortfalls(local, reports, &closing.region),
     }
-}
-
-/// Tesis sırasıyla, bu ay karşılanamayan yerel talep ve üretim: talep − satış,
-/// yurt dışı pazarların karşılanmayan isteği düşülerek (yalnız yurt içi
-/// alıcıların kıtlığı; ucuz alım talep sayılmaz, `month::trade_sale`).
-fn shortfalls(local: &Local, reports: &[CompanyReport], region: &RegionReport) -> Vec<Shortfall> {
-    (local.facilities().zip(reports))
-        .map(|(plant, r)| {
-            let k = plant.kind.index();
-            let wanted = region.abroad_wanted.get(k).copied().unwrap_or(0);
-            let sent = region.exported_abroad.get(k).copied().unwrap_or(0);
-            let abroad = wanted.saturating_sub(sent);
-            Shortfall {
-                units: r.demand.saturating_sub(r.sold).saturating_sub(abroad),
-                output: r.produced,
-            }
-        })
-        .collect()
 }
 
 #[cfg(test)]

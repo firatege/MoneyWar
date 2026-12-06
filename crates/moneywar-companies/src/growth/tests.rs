@@ -122,6 +122,7 @@ fn unmet_demand_makes_a_small_plant_worth_growing() {
     let short = Shortfall {
         units: 1_000,
         output: 10,
+        ..Shortfall::default()
     };
     let deal = with(short).unwrap();
     assert_eq!((deal.gain, deal.payback), (4, 56));
@@ -205,7 +206,7 @@ fn checked_in(
     let (rules, deals) = (firm_rules(), deal_rules());
     let firms: Vec<Firm> = funds.iter().map(|fund| Firm { fund: *fund }).collect();
     let sites: [Site; Region::COUNT] = std::array::from_fn(|r| site(&locals[r]));
-    let all = ((&rules, &deals, 6), 500);
+    let all = ((&rules, &deals, 6), (500, false));
     check(&owners, (&sites, given), (&firms, builds), all, 30).is_ok()
 }
 
@@ -216,6 +217,7 @@ fn the_check_counts_unmet_demand_too() {
     let short = Shortfall {
         units: 1_000_000,
         output: 1_000,
+        ..Shortfall::default()
     };
     let (locals, owners) = market();
     let (rules, deals) = (firm_rules(), deal_rules());
@@ -236,7 +238,7 @@ fn the_check_counts_unmet_demand_too() {
     assert_eq!(build.gain, 6_000);
     let given = grants(&owners, std::slice::from_ref(&build));
     let firms = [Firm { fund: 0 }, Firm { fund: 1_000 }];
-    let all = ((&rules, &deals, 6), 500);
+    let all = ((&rules, &deals, 6), (500, false));
     let with: [Site; Region::COUNT] = std::array::from_fn(shorted);
     let builds = std::slice::from_ref(&build);
     assert!(check(&owners, (&with, &given), (&firms, builds), all, 30).is_ok());

@@ -38,7 +38,7 @@ fn settle(
             highest: s.highest,
         }],
     });
-    let settled = super::settle(Kind::RAW, &stalls, freights, rules, None)?;
+    let settled = super::settle(Kind::RAW, &stalls, freights, rules, None, false)?;
     let routes = settled.routes;
     let deals = settled.deals.map(|region| {
         let deal = region.deals[0];
@@ -410,7 +410,7 @@ fn local_units(stock: u64, orders: &[(u64, u64)]) -> Vec<u64> {
         stock,
         buyers,
     };
-    let regions = (super::settle(Kind::RAW, &stalls, &Freights::default(), None, None))
+    let regions = (super::settle(Kind::RAW, &stalls, &Freights::default(), None, None, false))
         .unwrap()
         .deals;
     regions[0].deals.iter().map(|d| d.local.units).collect()
@@ -447,7 +447,7 @@ proptest! {
     fn plant_order_does_not_matter(stalls in prop::array::uniform7(any_market())) {
         let (rules, freights) = (rules(), freights(&rules(), FREIGHT).unwrap());
         let play = |stalls: &[super::Stall; N]| {
-            let settled = super::settle(Kind::RAW, stalls, &freights, Some(&rules), None).unwrap();
+            let settled = super::settle(Kind::RAW, stalls, &freights, Some(&rules), None, false).unwrap();
             (settled.deals, settled.routes)
         };
         let (regions, routes) = play(&stalls);
@@ -472,4 +472,47 @@ proptest! {
         for region in &mut other { region.deals.reverse(); }
         prop_assert_eq!(regions, other);
     }
+}
+
+/// Kesilen kıtlık isteği yeri kalan satıcıya gider (`gaps`, pazar fiyatında):
+/// 0 ve 2'nin stoğu yok, ikisi de 1.000 ister. 1 yakın ve ucuz ama satılabilir
+/// stoğu 300; iki isteğin ondan payı 300'ü aşar, istekler kesilir. 4 pahalı ama
+/// 5.000 satabilir. Yeniden dağıtımsız kesilen kısım kaybolur; dağıtımla 4'ten
+/// gelir. Hiçbir satıcı satılabilir stoğundan fazla göndermez.
+#[test]
+fn a_cut_shortage_wish_goes_to_a_seller_with_room() {
+    let mut stalls = [CALM; N];
+    stalls[0] = seller(400, 0);
+    stalls[1] = seller(400, 1_600);
+    stalls[2] = seller(400, 0);
+    stalls[4] = seller(700, 6_300);
+    let stalls = stalls.map(|s| super::Stall {
+        price: s.price,
+        stock: s.stock,
+        buyers: vec![Buyer {
+            plant: 0,
+            order: s.order,
+            highest: s.highest,
+        }],
+    });
+    let paths = freights(&rules(), FREIGHT).unwrap();
+    let play = |refill| super::settle(Kind::RAW, &stalls, &paths, Some(&rules()), None, refill);
+    let units = |routes: &[Route], pick: &dyn Fn(&Route) -> bool| -> u64 {
+        routes.iter().filter(|r| pick(r)).map(|r| r.units).sum()
+    };
+    let to_buyers = |r: &Route| r.to == Region::ALL[0] || r.to == Region::ALL[2];
+    let before = play(false).unwrap().routes;
+    let after = play(true).unwrap().routes;
+    let first = units(&before, &|r| r.from == Region::ALL[1]);
+    assert!(
+        (299..=300).contains(&first),
+        "1 tükendi (yuvarlama artığı kalır)"
+    );
+    let (lost, got) = (units(&before, &to_buyers), units(&after, &to_buyers));
+    assert!(
+        lost < 1_950 && (1_990..=2_000).contains(&got),
+        "{lost} → {got}"
+    );
+    assert!(units(&after, &|r| r.from == Region::ALL[1]) <= 300);
+    assert!(units(&after, &|r| r.from == Region::ALL[4]) <= 5_000);
 }

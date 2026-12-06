@@ -157,14 +157,16 @@ pub(crate) fn grants(owners: &Owners, builds: &[Build]) -> Grants {
 }
 
 /// Kurdurmaları karar kodunu kullanmadan yeniden kurar: tesis büyümek istiyordu
-/// (bir büyüme adımı, tam seviye) ve yapımı yoktu; bedel o ayın iş yeri değeri ×
+/// (bir büyüme adımı, tam seviye; `by_need` ise, yani pazar fiyatında, adım
+/// istenen işlerin iş yerlerini aşan kısmını karşılayacak kadar büyür) ve yapımı
+/// yoktu; bedel o ayın iş yeri değeri ×
 /// iş yeri, kazanç ve yapım dahil geri ödeme sınırlar içinde, kasa yetiyordu;
 /// tesise geçen yapım parası tam bu bedel ve bu firmanındır.
 pub(crate) fn check(
     owners: &Owners,
     (sites, given): (&[Site; Region::COUNT], &Grants),
     (firms, builds): (&[Firm], &[Build]),
-    ((firm_rules, deals, build_months), step_bps): (Rules, u32),
+    ((firm_rules, deals, build_months), (step_bps, by_need)): (Rules, (u32, bool)),
     month: u32,
 ) -> Result<(), CompanyError> {
     let fair = builds.iter().all(|deal| {
@@ -186,6 +188,9 @@ pub(crate) fn check(
         let lp = c.level_places;
         let total = u64::from(held.total());
         let step = (total * u64::from(step_bps) / u64::from(BPS)).max(1);
+        let needed = site.shortfall(deal.plant).needed;
+        let short = needed.saturating_sub(c.capacity).div_ceil(lp.max(1));
+        let step = if by_need { step.max(short) } else { step };
         let places = step * lp;
         let cost = u128::from(places) * u128::from(site.place_value);
         let firms_before: Vec<(usize, u32)> = held.holders().collect();

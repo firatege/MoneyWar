@@ -96,6 +96,20 @@ pub(super) struct Seller {
     pub landing: [Option<Landing>; N],
 }
 
+impl Seller {
+    pub(super) const fn partner(&self) -> usize {
+        self.partner
+    }
+
+    /// Aynı satıcı, başka bir derinlikle (yeniden dağıtımda kalan derinlik).
+    pub(super) fn with_depth(&self, depth: u64) -> Self {
+        Self {
+            depth,
+            ..self.clone()
+        }
+    }
+}
+
 /// Eşit seçenekler arasında tohumlu kura (liste sırası kullanılmaz).
 fn draw(offer: &Offer<'_>, keys: &[u64], count: usize) -> usize {
     let (seed, month) = offer.draw;

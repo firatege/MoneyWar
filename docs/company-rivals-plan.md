@@ -3768,6 +3768,150 @@ yalnız sepet kalıntısı için bir düzeltmeye izin veriyordu).
 **Açmak için sahibe:** geçişte (ilk ~120 ay) tomruk açığını kabul etmek ya da kapatacak bir kural
 (ör. yenilen ormanın küçülmesi rakip ormanların büyümesine bağlanır) istemek.
 
+## Tomruk açığı: kesilen kıtlık isteği yeniden dağıtılır, büyüme siparişe göre (pazar fiyatında; açılmadı), 2026-12-06
+
+Sonuç önce: **pazar fiyatı kapalı kaldı.** İki kural düzeltmesi yazıldı, yalnız `market_price`
+anahtarı açıkken çalışıyor; anahtarsız oyun bayt bayt aynı (`company-trace check` 100/100 ve
+20/20, 50 oyunluk kontrol koşusu `cmp` ile aynı). Düzeltmeler girdi eksiğini oyun başına
+13.629 → 3.654 birime indirdi, ama sıfırlamadı; işsizlik farkı da düzeltmeden bağımsız olarak
+2 standart hatanın üstünde. Ölçümler `target/backup/s30/` altında (`out/table-s30.md`,
+`out/tagg-*.txt`, `out/tdec-*.txt`, `short30.py`).
+
+### Mekanizma (ölçüldü; `mp`, 50 oyun, 1–130. ay)
+
+- **Marmara ormanı 13–19. ayda her oyunda üretimi sıfırlıyor.** Başlangıç stoğu talebin iki katı
+  (13,5 bin / 7 bin); fiyat hedefi 2. aydan alt banda iniyor. Orman 2–5. ayda 1,83 M kasasının
+  ~0,9 M'ini kaybediyor, fiyat 77–92 iken birim maliyet 103 (BelowCost), sonunda kasa sınırında
+  kadro 0, iş 0 (CashLimit) ve her ay bir seviye kaybediyor (kapasite 99 → 47, 40. ay). Durmuş
+  ay sayısı: 13–24. ay 475/600, 25–36. ay 377, 37–48 334, 49–60 356 oyun-ay. Ege aynı yoldan
+  biraz geç geliyor.
+- **Bu ormanlar gerçekten yenilmiş.** Bölgenin taban fiyatını ithalat 82'ye çekiyor (ithal mal
+  gönderenin taban fiyatıyla sayılıyor); varış fiyatı 86–92, yine de 103'ün altında. Sermaye
+  çağrısı fiyat maliyete gelene kadar bekliyor (örnek oyunda 27. ay).
+- **Zengin ormanlar (Akdeniz, Karadeniz) açığı kapatacak hızda büyümüyor.** Ayların ~%70'inde
+  "yer yok" (NoPlaces), fiyat 55–62, maliyet 39–40, kasa milyonlarca. Her ~7 ayda bir adım
+  (seviyelerin %5'i, ~2 yer) büyüyorlar: 130. ayda 44 → 67 ve 40 → 58 (kontrolde 44 → 64,
+  40 → 46). Firmalar istenen her adımı aynı ay karşılıyor (geri ödeme 13–14 ay, sınır 96); yani
+  para ve geri ödeme bağlamıyor, bağlayan adımın boyu.
+- **Kesilen istek kayboluyor.** Alıcının kıtlık isteği satıcıların teklifine göre bölünüyor;
+  bir satıcının teklifini aşan kısım kesiliyor ve kimseye yeniden sorulmuyordu. Satıcının
+  talebi yalnız gönderdiği malı sayıyor, kesileni görmüyor. Rusya'dan tomruk ithalatı ayda
+  12 → 4.096'ya çıkıyor (zirve 28. ay), derinlik 5.927; yani ortalamada kullanılmayan yurt dışı
+  derinliği açıktan büyüktü.
+- Açık 20–32. ayda zirvede, ayda ~1.000 birim (~53 bin siparişin ~%2'si).
+
+### İşsizlik aynı olay değil (ölçüldü)
+
+İşsizlik artışını yapan oyunlar tomruk açığı olan oyunlar değil; açık 50 oyunun hepsinde var,
+işsizlik 22'sinde artıyor. Son 60 ayda orman kadrosu oyun başına −67 kişi: yoksul ormanlar
+birim başına daha çok insan çalıştırıyordu, onların yerini alan zengin ormanlar daha az
+çalıştırıyor. En çok artan oyunlar (+75…+88) göç, uzak bölge ve büyüme varyantları; orman
+kadrosu 185 → 104, toplam kadro −80…−143. Bölge ortalaması: Marmara +17,4, Güneydoğu +17,6.
+Çıkarım: bu yapısal, açık düzeltmesiyle kapanmaz; ölçümle de öyle (aşağıdaki her varyantta
+2.041–2.044 / kontrol 2.024).
+
+### Kural değişikliği
+
+Vic3'te pazar bir havuzdur: bir satıcının yetmediği isteği başka satıcı karşılar; sipariş
+birikmesi (karşılanmayan talep) yatırımı çeker. İki kural buna göre:
+
+1. **F: kesilen kıtlık isteği yeri kalan satıcıya gider** (`trade/gaps.rs`). İlk paylaştırmadan
+   sonra yalnız kıtlık (Shortage) istekleri için, satıcıların kalan teklifi ve yurt dışının
+   kalan derinliğiyle yeni bir pazar kurulur; karşılanmamış kısım aynı ağırlık kuralıyla yeniden
+   bölünür. Yeri kalan satıcı yoksa istek atlanır; hiçbir şey yerleşmeyince ya da en çok
+   (bölge + dış pazar + 1) turda biter. Yeni sayı yok; sıra ID'ye ya da listeye bağlı değil.
+2. **G: büyüme adımı karşılanmayan işi kapsar** (`finance::wanted_places`, `growth::check`).
+   Pazar fiyatı açıkken adım = en büyük(seviyelerin %5'i, karşılanmayan işi kapatan seviye
+   sayısı); karşılanmayan iş = istenen iş − kapasite, seviye yerine bölünüp yukarı yuvarlanır.
+   Firma teklifi (`growth::offers`) ve bağımsız denetim (`growth::check`) aynı kuralı uygular.
+   Yeni sayı yok; busy/kâr/proje şartları aynı.
+
+Denenip bırakılanlar (130 ay, 50 oyun toplamı, 24. aydan sonra girdi eksiği; `mp` 676.850):
+
+| deneme | 24+ eksik |
+|---|---|
+| R1: ithal mal gönderenin fiyatıyla sayılır | 674.900 |
+| D: satıcı kesilen isteği talebinde görür | 894.750 |
+| G | 357.600 |
+| G, busy beklemesiz | 361.650 |
+| F | 388.400 |
+| D+G | 390.150 |
+| D+R1 | 489.050 |
+| F+D+G | 193.200 |
+| F+D+R1+G | 108.100 |
+| **F+G** | **128.500** |
+| D+R1+G | 55.800 |
+
+D+R1+G daha az eksik bıraktı ama 500 ayda zarar ayını 134 → 499'a çıkardı (R1 fiyatı her
+bölgede yükseltiyor); D tek başına eksiği büyüttü. F+G seçildi.
+
+### 50 oyun × 500 ay (eşli, kontrol `c` = anahtarsız `owncap`; `mpfix` = pazar fiyatı + F + G)
+
+| ölçü | c | mp | mpfix |
+|---|---|---|---|
+| kapanan tesis /oyun (hepsi yenilmiş) | 0 | 1,94 | 1,98 |
+| sepet <%95 bölge-ay | 0 | 0 | 0 |
+| gıda / ısınma / sepet min bps | 13.513 / 13.307 / 10.000 | 13.621 / 13.427 / 10.000 | 13.701 / 13.435 / 10.000 |
+| girdi eksiği 24+ /oyun | 0 | 13.629 | **3.654** |
+| işsiz son 60 kişi | 2.024 | 2.042 | 2.042 |
+| zarar ayı (24+) /oyun | 134 | 138 | 139 |
+| kasa sınırı tesis-ay /oyun | 0 | 87,9 | 87,2 |
+| sermaye çağrısı /oyun ; dış TL/yıl | 0 ; 0 | 1,20 ; 467 | 0,62 ; 251 |
+| BelowCost tesis-ay /oyun | 0 | 65,8 | 62,2 |
+| tesis satışı M TL/yıl 261–500 | 35,81 | 36,01 | 35,99 |
+| tesis satışı M birim/yıl 261–500 | 9,897 | 9,881 | 9,882 |
+| tesis kadrosu 261–500 | 5.902 | 5.841 | 5.840 |
+| ücret kararı artış / indirim / geri alma /oyun | 139 / 340 / 284 | 220 / 604 / 490 | 217 / 594 / 480 |
+| kurdurma /oyun | 259,3 | 236,8 | 236,4 |
+| hazine 500. ay M TL ; firma nakdi M TL | 10,29 ; 2,13 | 10,91 ; 2,31 | 10,84 ; 2,52 |
+
+Eşli (mpfix − c): işsiz +18,1 (std. hata 6,0; medyan −0,3; 22 arttı / 28 azaldı); kadro
+261–500 −62 (48 oyunda düştü); satış TL +178 bin/yıl (36/14); kapanış her oyunda 2 (yalnız bir
+oyunda 1). (mp − c: +18,6, std. hata 5,9.)
+
+**Kapananlar:** Ege tomruk 50, Marmara tomruk 49 (ortanca ay 86 ve 53); 1.977 + 1.975
+durma-ayının ve 99 kapanışın hepsinde birim maliyet gelen malın en ucuz varış fiyatının üstünde
+(ör. maliyet 103–114, gelen 73–87). Başka tesis durmuyor, kapanan yeniden kurulmuyor.
+
+**Kalan eksik (mpfix):** tamamı tomruk → kereste (İç Anadolu 1.036, Güneydoğu 907, Marmara 900,
+Ege 577, Doğu 235 /oyun); dönem: 1–60. ay 3.470, 61–120. ay 185, 120'den sonra 0. Altı aylık
+dilim (oyun başına): 13–18 2.062, 19–24 5.996, 25–30 1.908, 31–36 50, 37–48 1.436, 49–54 65,
+61–72 182; 73. aydan sonra 0. Mobilya eksiği (mp'de 61) kalmadı. Ön denemedeki F+G (3.654
+değil 2.582) ile fark, çıkarım (ölçülmedi): ön denemede bağımsız denetim (`growth::check`)
+atlanıyordu; yazılan kural yalnız denetimden geçen adımı kurduruyor.
+
+### Açılış koşulları
+
+| koşul | durum |
+|---|---|
+| yalnız yenilen tesis kapanır | tuttu |
+| sepet <%95 ≤ kontrol | tuttu (0 / 0) |
+| gıda min ≥ 9.500 | tuttu (13.701) |
+| 24. aydan sonra girdi eksiği ≤ kontrol (0) | **tutmadı** (3.654 /oyun, 50 oyunun hepsinde) |
+| işsizlik eşli farkı ≤ 2 std. hata | **tutmadı** (+18,1; sınır 12,0) |
+
+Anahtar `country.json`'a konmadı; güvence ikizleri yazılmadı, ülke izi yeniden kaydedilmedi.
+
+### Testler
+
+Yeni: `trade::tests::a_cut_shortage_wish_goes_to_a_seller_with_room` (kesilen istek yeri kalan
+satıcıya gider, ilk satıcı teklifini aşmaz), `finance::tests::under_market_price_the_step_covers_unmet_jobs`.
+Değişen çağrılar (güvence aynı): `trade::settle` çağrılarına `false` (yeniden dağıtım kapalı),
+`growth::check` çağrılarına `(500, false)`, `wanted_places`/`spend` çağrılarına karşılanmayan iş
+0, `Shortfall` örneklerine `..Shortfall::default()`. Hiçbir güvence testi değişmedi. Anahtarsız
+540 test geçti.
+
+**Sahip adına verilen kararlar:** (a) F ve G yalnız `market_price` açıkken çalışır, anahtarsız
+oyun aynı kalsın diye. (b) Yeniden dağıtım yalnız kıtlık isteğine uygulanır; ucuzluk (Cheap)
+isteği kesilirse kaybolur (zorunlu değil, fırsat). (c) R1 ve D bırakıldı: R1 zararı katladı, D
+eksiği büyüttü. (d) İşsizlikte ölçü eşli farkın 2 standart hatası. (e) İşsizlik farkı yapısal
+sayıldı (yoksul ormanın emek yoğunluğu); açık düzeltmesiyle kapatılmaya çalışılmadı.
+
+**Açmak için sahibe:** kalan geçiş açığı (oyun başına ~3,7 bin birim, ilk ~70 ay) ve orman
+kadrosunun yapısal düşüşü (~−62 kişi) kabul edilirse koşullar gevşetilebilir; ya da yenilen
+ormanın küçülmesini başlangıç stok fazlasından ayıracak bir kural (ör. açılış stoğu satılırken
+fiyat hedefinin alt banda inmemesi) istenebilir.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.

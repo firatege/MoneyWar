@@ -78,7 +78,15 @@ fn play(stalls: &[Market; N], quotes: &[Quote], office: OfficeRules) -> Settled 
         premium: None,
     };
     let paths = freights(&rules(), FREIGHT).unwrap();
-    settle(Kind::RAW, stalls, &paths, Some(&rules()), Some(&offer)).unwrap()
+    settle(
+        Kind::RAW,
+        stalls,
+        &paths,
+        Some(&rules()),
+        Some(&offer),
+        false,
+    )
+    .unwrap()
 }
 
 fn calm_all() -> [Market; N] {
@@ -247,7 +255,15 @@ fn backed(stalls: &[Market; N], quotes: &[Quote], premium: Option<Premium>) -> S
         premium,
     };
     let paths = freights(&rules(), FREIGHT).unwrap();
-    settle(Kind::RAW, stalls, &paths, Some(&rules()), Some(&offer)).unwrap()
+    settle(
+        Kind::RAW,
+        stalls,
+        &paths,
+        Some(&rules()),
+        Some(&offer),
+        false,
+    )
+    .unwrap()
 }
 
 /// İhracat primi: 0'da net 430 − 20 = 410, × 0,95 = 389 < 400, primsiz satış
