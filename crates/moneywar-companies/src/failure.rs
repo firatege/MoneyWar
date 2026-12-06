@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CompanyError, FirmReport, Kind, firm::Reports, math::add};
 
+pub(crate) mod auction;
 pub(crate) mod loss;
+pub(crate) mod wind;
 
 /// Zarar paylaşımı; `bankruptcy` varsa iflas, açık artırma ve yeni firma da.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -130,6 +132,15 @@ impl FirmFailure {
     }
 }
 
+/// Oyun başındaki yuvalar: iflas kuralı varsa her firma için yaşayan bir yuva,
+/// yoksa boş.
+pub(crate) fn slots(rules: Option<&crate::FirmRules>) -> Vec<Option<u32>> {
+    match rules {
+        Some(r) if r.failure.and_then(|f| f.bankruptcy).is_some() => vec![None; r.input_bps.len()],
+        _ => Vec::new(),
+    }
+}
+
 /// Bu ay hazineden firmalar için çıkan: kamu seviyelerinin zarar payı, devletin
 /// açık artırmada aldığı partiler ve yeni firmaların başlangıç parası.
 pub(crate) fn state_outlay(plants: &Reports, firms: &[FirmReport]) -> Result<u64, CompanyError> {
@@ -153,5 +164,7 @@ pub(crate) const fn free_treasury(treasury: u64, (allowance, reserve): (u64, u64
     treasury - cap
 }
 
+#[cfg(test)]
+mod game_tests;
 #[cfg(test)]
 mod tests;

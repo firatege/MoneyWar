@@ -3,12 +3,14 @@
 
 use moneywar_society::Region;
 
-use super::{Simulation, World};
+use super::{Dealt, Simulation, World};
 use crate::{
     CompanyError, Firm, FirmReport, capital,
+    choose::Site,
     company::Local,
-    failure::{self, loss},
+    failure::{self, auction, loss, wind},
     firm::{Owners, Reports},
+    math::add,
 };
 
 /// Sahiplerin ödemelerinden sonra: bölgeler, firmalar, firma kayıtları ve tesis kayıtları.
@@ -22,6 +24,12 @@ pub(super) type Paid = (
 pub(super) type Payers<'a> = (&'a Owners, (&'a World, (u64, u64)), u32);
 
 impl Simulation {
+    /// Firma kuralları (testler için).
+    #[cfg(test)]
+    pub(crate) fn firm_rules(&self) -> Option<&crate::FirmRules> {
+        self.firms.as_ref()
+    }
+
     /// Sermaye çağrısı, sonra (kural varsa) zarar paylaşımı; ikisi de kendi
     /// bağımsız denetiminden geçer.
     pub(super) fn pay_owners(
@@ -35,7 +43,7 @@ impl Simulation {
         let Some(rules) = self.firms.as_ref().and_then(|f| f.failure) else {
             return Ok(((locals, firms, books), reports));
         };
-        let dead = vec![false; firms.len()];
+        let dead = wind::dead(&world.fallen, &books);
         let free = failure::free_treasury(world.treasury, limits);
         let terms = (dead.as_slice(), free, rules.bankruptcy.is_some());
         let before = (locals, reports, firms, books);
@@ -43,6 +51,54 @@ impl Simulation {
         loss::check((&before, &after), paying, terms, month)?;
         let (locals, reports, firms, books) = after;
         Ok(((locals, firms, books), reports))
+    }
+
+    /// Ayın işlerinden sonra (iflas kuralı varsa): ölü firmaların açık artırması,
+    /// gelirin borca ve sahiplere dağılması, bekleyen yuvalara yeni firma; bağımsız
+    /// denetimiyle (`failure::wind::check`). `reports`, tesislerin kayıtlarıdır.
+    pub(super) fn wind_up(
+        &self,
+        dealt: Dealt,
+        (world, sites, reports): (&World, &[Site<'_>; Region::COUNT], Reports),
+        (limits, month): ((u64, u64), u32),
+    ) -> Result<(Dealt, Reports), CompanyError> {
+        let firm_rules = self.firms.as_ref();
+        let bankruptcy = firm_rules
+            .and_then(|f| f.failure)
+            .and_then(|f| f.bankruptcy);
+        let deals = firm_rules.and_then(|f| f.deals.as_ref());
+        let (Some(firm_rules), Some(bankruptcy), Some(deals)) = (firm_rules, bankruptcy, deals)
+        else {
+            return Ok((dealt, reports));
+        };
+        let ((locals, firms, books, owners), purchases, builds, ties) = dealt;
+        let rules = auction::Rules {
+            firms: firm_rules,
+            deals,
+            bankruptcy,
+            step_bps: self.rules[0].common.capacity_step_bps,
+            seed: (firm_rules.tie_seed).ok_or(CompanyError::Inconsistent("iflas: kura tohumu"))?,
+            month,
+        };
+        let used = (reports.iter().flatten()).try_fold(0, |sum, c| add(sum, c.losses.public))?;
+        let free = (failure::free_treasury(world.treasury, limits).checked_sub(used))
+            .ok_or(CompanyError::Inconsistent("iflas: hazine"))?;
+        let state_buys = self.government.public().is_some();
+        let slots = (
+            world.fallen.as_slice(),
+            free,
+            state_buys,
+            firm_rules.start_fund,
+        );
+        let worth = self.books(&locals)?;
+        let end = (locals, reports, owners, firms, books);
+        let after = wind::wind_up(end.clone(), (sites, &worth), slots, &rules)?;
+        wind::check((&end, &after), slots, &rules)?;
+        let (locals, reports, owners, firms, books) = after;
+        Ok((
+            ((locals, firms, books, owners), purchases, builds, ties),
+            reports,
+        ))
     }
 
     /// Sermaye çağrısı (`capital`): kasası bitmiş ama fiyatı maliyetini
@@ -71,5 +127,15 @@ impl Simulation {
         );
         capital::check((before, after), paying, common, month)?;
         Ok(((new_locals, new_firms, new_books), new_reports))
+    }
+}
+
+/// Testler için: firmanın kasası.
+#[cfg(test)]
+impl World {
+    pub(crate) fn set_fund(&mut self, firm: usize, fund: u64) {
+        if let Some(f) = self.firms.get_mut(firm) {
+            f.fund = fund;
+        }
     }
 }

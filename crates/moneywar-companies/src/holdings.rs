@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::{
-    CompanyError, Kind,
+    Buyer, CompanyError, Kind,
     math::{BPS, add, mul, step_size},
 };
 
@@ -285,6 +285,40 @@ impl Holdings {
             public: self.public - k,
             firms,
             ..self.clone()
+        })
+    }
+
+    /// Batan firma `from`'un `k` seviyesi açık artırmada alana geçer: başka bir
+    /// firmaya, devlete (kamu seviyesi) ya da bağımsızlara. Toplam değişmez.
+    ///
+    /// # Errors
+    ///
+    /// `k` sıfırsa, `from`'un seviyesinden çoksa ya da alan `from`'un kendisiyse.
+    pub(crate) fn handed(&self, from: usize, to: Buyer, k: u32) -> Result<Self, CompanyError> {
+        let held = self.levels_of(from);
+        if k == 0 || k > held || to == Buyer::Firm(from) {
+            return Err(CompanyError::Inconsistent("satılan seviye yok"));
+        }
+        let mut firms = self.firms.clone();
+        match held - k {
+            0 => firms.remove(&from),
+            left => firms.insert(from, left),
+        };
+        let (mut independent, mut public) = (self.independent, self.public);
+        let grow = |n: u32| n.checked_add(k).ok_or(CompanyError::Overflow);
+        match to {
+            Buyer::Firm(firm) => {
+                let levels = grow(self.levels_of(firm))?;
+                firms.insert(firm, levels);
+            }
+            Buyer::State => public = grow(public)?,
+            Buyer::Independent => independent = grow(independent)?,
+        }
+        Ok(Self {
+            total: self.total,
+            independent,
+            firms,
+            public,
         })
     }
 

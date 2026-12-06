@@ -103,3 +103,29 @@ fn without_the_key_nothing_is_recorded() {
         assert_eq!(report.state.firm_outlay, 0);
     }
 }
+
+/// İflas kuralı açıkken 500 aylık ülke oyunu, her ayın bağımsız denetimlerinden
+/// geçer; hesaplar tutar; yeni firma yalnız batmış yuvaya kurulur; aynı oyun aynı
+/// oynanır.
+#[test]
+fn a_long_game_with_bankruptcy_keeps_its_books() {
+    let rules = with_failure(Some(BankruptcyRules {
+        floor_bps: 10_000,
+        found_wait_months: 12,
+    }));
+    let h = play(&scenario("baseline"), &rules, 500);
+    check_firm_books(&h);
+    let mut fell = vec![false; h.reports()[0].firms.len()];
+    for report in h.reports() {
+        check_month(report);
+        for (id, f) in report.firms.iter().enumerate() {
+            assert!(f.failure.founded == 0 || fell[id], "batmadan kuruldu");
+            if f.failure.founded > 0 {
+                fell[id] = false;
+            }
+            fell[id] |= f.failure.bankrupt;
+        }
+    }
+    let again = play(&scenario("baseline"), &rules, 120);
+    assert_eq!(&h.reports()[..120], again.reports());
+}

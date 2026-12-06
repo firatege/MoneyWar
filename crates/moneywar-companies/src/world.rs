@@ -12,6 +12,7 @@ use crate::{
     Purchase, QuoteReport, ResourceRules, Route, TradeRules, books,
     choose::{self, Decided, Site},
     company::Local,
+    failure,
     firm::{self, Owners, Reports},
     foreign::{Foreign, Offer, Quote, Side},
     found, growth,
@@ -54,6 +55,9 @@ pub struct World {
     /// Güncel ithalat gümrükleri ve gümrük incelemesinin süren dönemi.
     #[serde(skip)]
     pub(crate) policy: Policy,
+    /// Firma yuvaları, iflas kuralında (`failure`): `Some(ay)` o ay battı, yenisi bekliyor.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) fallen: Vec<Option<u32>>,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde bu imzayı ister")]
@@ -260,6 +264,7 @@ impl Simulation {
                 owners,
                 treasury: 0,
                 policy,
+                fallen: failure::slots(source.firms.as_ref()),
             },
         })
     }
@@ -310,13 +315,7 @@ impl Simulation {
             self.office(region, month)
                 .open(&world.locals[i], inputs, (general, dues[i]))
         })?;
-        let outside = try_regions(|region| {
-            let i = region.index();
-            let cost = |kind| self.setups[i].outside_cost(&input.regions[i], &self.rules[i], kind);
-            (self.types.all())
-                .map(|t| cost(t.kind))
-                .collect::<Result<Vec<_>, _>>()
-        })?;
+        let outside = self.outside_costs(&input)?;
         let input = state::educate(connect(&input, &openings)?, &schools.reports);
         let input = state::open_schools(input, &schools.reports);
         let (society, report) = step(&world.society, &input)?;
@@ -353,8 +352,13 @@ impl Simulation {
         let seens = found::seens(&areas, &self.types, (&self.freights, &landed))?;
         let prospects = found::prospects(&areas, &seens, &self.types)?;
         let selling = self.government.selling(&world.policy, &world.owners, month);
-        let ((locals, firms, firm_reports, owners), purchases, (builds, taken), ties) =
-            self.deal(&settled, (&sites, &prospects, &selling), month)?;
+        let dealt = self.deal(&settled, (&sites, &prospects, &selling), month)?;
+        let (((locals, firms, firm_reports, owners), purchases, (builds, taken), ties), reports) =
+            self.wind_up(
+                dealt,
+                (world, &sites, reports.clone()),
+                (schools.limits(), month),
+            )?;
         let (locals, refounds) =
             self.refound(locals, (&prospects, &seens), (&taken, &settled.1), month)?;
         let locals = self.refresh(locals, &owners)?;
@@ -392,8 +396,20 @@ impl Simulation {
             owners,
             treasury: report.state.closing,
             policy,
+            fallen: failure::wind::fallen(&world.fallen, &report.firms, month),
         };
         Ok((next, report))
+    }
+
+    /// Bölge başına, tür numarasıyla, dış girdinin bu ayki normal birim bedeli.
+    fn outside_costs(&self, input: &MonthInput) -> Result<[Vec<u64>; Region::COUNT], CompanyError> {
+        try_regions(|region| {
+            let i = region.index();
+            let cost = |kind| self.setups[i].outside_cost(&input.regions[i], &self.rules[i], kind);
+            (self.types.all())
+                .map(|t| cost(t.kind))
+                .collect::<Result<Vec<_>, _>>()
+        })
     }
 
     /// Bölgelerin hanelere satışı, maaşı ve üretimi (`Office::serve_households`):

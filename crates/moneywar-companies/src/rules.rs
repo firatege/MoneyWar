@@ -340,6 +340,7 @@ impl CompanyRules {
                 })
                 && (firms.failure.and_then(|f| f.bankruptcy)).is_none_or(|b| {
                     firms.deals.is_some()
+                        && firms.tie_seed.is_some()
                         && (1..=MAX_PRICE_BPS).contains(&b.floor_bps)
                         && b.found_wait_months > self.build_months.saturating_add(1)
                         && b.found_wait_months <= MAX_MONTHS
@@ -349,7 +350,7 @@ impl CompanyRules {
             Ok(())
         } else {
             Err(CompanyError::InvalidRules(
-                "1–16 firma; kalan pay en çok %100, süreler en çok 120 ay, verim %50–200 olmalı; geri ödeme en çok 240 ay; satın alma ve iflas işlem kuralı ister, fiyat ve taban değerin en çok 3 katı, yeni firma beklemesi yapımdan uzun",
+                "1–16 firma; kalan pay en çok %100, süreler en çok 120 ay, verim %50–200 olmalı; geri ödeme en çok 240 ay; satın alma ve iflas işlem kuralı ister (iflas kura tohumu da), fiyat ve taban değerin en çok 3 katı, yeni firma beklemesi yapımdan uzun",
             ))
         }
     }

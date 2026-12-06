@@ -115,6 +115,10 @@ kinds! {
     PlantIncome => "state.plant_income",
     FirmDividend => "firm.dividend",
     FirmToOwner => "firm.to_owner",
+    FirmLossShare => "firm.loss_share",
+    FirmBankrupt => "firm.bankrupt",
+    FirmAuction => "firm.auction",
+    FirmFounded => "firm.founded",
 }
 
 /// Bir hamle. Sayıların anlamı türe göredir (`docs/live-and-logging-plan.md`).
@@ -268,7 +272,7 @@ pub fn events(
     out.extend(shipments(month, report)?);
     out.extend(foreign(month, report)?);
     out.extend(state(month, report)?);
-    out.extend(firms(month, report)?);
+    out.extend(firms::firms(month, report)?);
     Ok(out)
 }
 
@@ -794,30 +798,6 @@ fn buying(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> 
     Ok(out)
 }
 
-/// Firmaların aldığı kâr payı ve sahibine gönderdiği para.
-fn firms(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
-    let mut out = Vec::new();
-    for (id, f) in report.firms.iter().enumerate() {
-        if f.payouts > 0 {
-            out.push(Event {
-                amount: some(f.payouts)?,
-                units: some(f.levels)?,
-                before: some(f.opening)?,
-                after: some(f.kept)?,
-                ..Event::new(month, EventKind::FirmDividend, Actor::Firm(id))
-            });
-        }
-        if f.to_owner > 0 {
-            out.push(Event {
-                amount: some(f.to_owner)?,
-                extra: some(f.excess)?,
-                after: some(f.closing)?,
-                ..Event::new(month, EventKind::FirmToOwner, Actor::Firm(id))
-            });
-        }
-    }
-    Ok(out)
-}
-
+mod firms;
 #[cfg(test)]
 mod tests;
