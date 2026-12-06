@@ -310,6 +310,8 @@
   "build_months": 6,
   "found_wait_months": 6,
   "place_cost_wages": 6,
+  "market_price": { "price_follow_bps": 2500, "market_low_bps": 2500, "market_high_bps": 17500 },
+  "wage_response": { "raise_fill_bps": 9000, "step_bps": 200 },
   "household_demand": {
     "spend_extra_bps": 1000,
     "max_extra_bps": 10000,

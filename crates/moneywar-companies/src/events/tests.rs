@@ -12,15 +12,29 @@ const MONTHS: u32 = 120;
 /// Ülke senaryosunun kısa bir oyunu (`together`), testler arasında paylaşılır.
 fn reports() -> &'static [MonthReport] {
     static REPORTS: OnceLock<Vec<MonthReport>> = OnceLock::new();
+    REPORTS.get_or_init(|| play(&CompanyRules::from_json(COUNTRY).unwrap()))
+}
+
+/// Aynı oyun maliyet-artı fiyatla (pazar fiyatı ve ücret tepkisi yok): tesisin
+/// kendi fiyat olayı (`facility.price`) yalnız bu kuralda çıkar.
+fn cost_plus_reports() -> &'static [MonthReport] {
+    static REPORTS: OnceLock<Vec<MonthReport>> = OnceLock::new();
     REPORTS.get_or_init(|| {
-        let rules = CompanyRules::from_json(COUNTRY).unwrap();
-        let scenario = Scenario::from_json(TOGETHER).unwrap();
-        let history = Simulation::new(&scenario, &rules)
-            .unwrap()
-            .run(MONTHS)
-            .unwrap();
-        history.reports().to_vec()
+        play(&CompanyRules {
+            market_price: None,
+            wage_response: None,
+            ..CompanyRules::from_json(COUNTRY).unwrap()
+        })
     })
+}
+
+fn play(rules: &CompanyRules) -> Vec<MonthReport> {
+    let scenario = Scenario::from_json(TOGETHER).unwrap();
+    let history = Simulation::new(&scenario, rules)
+        .unwrap()
+        .run(MONTHS)
+        .unwrap();
+    history.reports().to_vec()
 }
 
 fn all_events() -> Vec<Vec<Event>> {
@@ -123,11 +137,9 @@ fn event_totals_match_the_books() {
     );
 }
 
-/// Bir tesisin kadro, maaş, fiyat, büyüme ve kâr payı olayları elle değiştirilmiş
-/// bir kayıttan.
-#[test]
-fn facility_changes_become_events() {
-    let reports = reports();
+/// Elle değiştirilmiş bir tesis kaydı (41. → 42. ay, bölge 1, girdili ilk
+/// tesis) ve o tesisin olayları (gönderi, dış alım ve pazar fiyatı hariç).
+fn edited_plant(reports: &[MonthReport]) -> (Vec<Event>, Kind) {
     let (prev, mut now) = (reports[40].clone(), reports[41].clone());
     let plant = (now.facilities[1].iter())
         .position(|f| !f.materials.is_empty())
@@ -168,30 +180,38 @@ fn facility_changes_become_events() {
     f.materials[0].missing = 6;
     f.materials[0].scrapped = 3;
     let good = f.materials[0].good;
-    let list = events(Some(&before), &now).unwrap();
-    let here: Vec<&Event> = (list.iter())
+    let skipped = [
+        EventKind::Shipment,
+        EventKind::Import,
+        EventKind::MarketPrice,
+    ];
+    let here = (events(Some(&before), &now).unwrap().into_iter())
         .filter(|e| e.region == Some(1) && e.facility == Some(kind))
-        .filter(|e| e.kind != EventKind::Shipment && e.kind != EventKind::Import)
+        .filter(|e| !skipped.contains(&e.kind))
         .collect();
-    let kinds: Vec<EventKind> = here.iter().map(|e| e.kind).collect();
-    assert_eq!(
-        kinds,
-        [
-            EventKind::Founded,
-            EventKind::Grow,
-            EventKind::GrantReturn,
-            EventKind::InputLimited,
-            EventKind::Fire,
-            EventKind::Stop,
-            EventKind::PayRaise,
-            EventKind::Price,
-            EventKind::Shortage,
-            EventKind::Shrink,
-            EventKind::Scrap,
-            EventKind::Scrap,
-            EventKind::DividendWithheld,
-        ]
-    );
+    (here, good)
+}
+
+/// Fiyat olayından önceki ve sonraki olaylar, iki fiyat kuralında aynı.
+const BEFORE_PRICE: [EventKind; 7] = [
+    EventKind::Founded,
+    EventKind::Grow,
+    EventKind::GrantReturn,
+    EventKind::InputLimited,
+    EventKind::Fire,
+    EventKind::Stop,
+    EventKind::PayRaise,
+];
+const AFTER_PRICE: [EventKind; 5] = [
+    EventKind::Shortage,
+    EventKind::Shrink,
+    EventKind::Scrap,
+    EventKind::Scrap,
+    EventKind::DividendWithheld,
+];
+
+/// Fiyattan önceki olayların alanları (iki kuralda aynı).
+fn check_before_price(here: &[Event]) {
     assert_eq!(here[0].actor, Actor::Independent);
     assert_eq!(here[1].actor, Actor::Firm(2));
     assert_eq!((here[1].units, here[1].amount), (Some(12), Some(9_000)));
@@ -201,16 +221,74 @@ fn facility_changes_become_events() {
         (Some(40), Some(0), Some(40))
     );
     assert_eq!(here[4].reason, Some("input_limited"));
-    let raise = here[6];
+    let raise = &here[6];
     assert_eq!((raise.price, raise.amount), (Some(1_000), Some(1_100)));
     assert_eq!((raise.before, raise.after), (Some(500), Some(900)));
+}
+
+/// Fiyattan sonraki olayların alanları; `after` fiyat olayından sonraki ilk
+/// olayın sırası.
+fn check_after_price(here: &[Event], after: usize, good: Kind) {
+    assert_eq!((here[after].good, here[after].units), (Some(good), Some(6)));
+    let scrap = &here[after + 3];
+    assert_eq!((scrap.good, scrap.units), (Some(good), Some(3)));
+    assert_eq!(here[after + 4].before, Some(-5));
+}
+
+/// Bir tesisin kadro, maaş, fiyat, büyüme ve kâr payı olayları elle değiştirilmiş
+/// bir kayıttan; maliyet-artı fiyatta tesisin fiyatı `facility.price` olur.
+#[test]
+fn facility_changes_become_events() {
+    let (here, good) = edited_plant(cost_plus_reports());
+    let kinds: Vec<EventKind> = here.iter().map(|e| e.kind).collect();
+    let expected = [&BEFORE_PRICE[..], &[EventKind::Price], &AFTER_PRICE[..]].concat();
+    assert_eq!(kinds, expected);
+    check_before_price(&here);
     assert_eq!(
         (here[7].before, here[7].after, here[7].extra),
         (Some(500), Some(540), Some(480))
     );
-    assert_eq!((here[8].good, here[8].units), (Some(good), Some(6)));
-    assert_eq!((here[11].good, here[11].units), (Some(good), Some(3)));
-    assert_eq!(here[12].before, Some(-5));
+    check_after_price(&here, 8, good);
+}
+
+/// Aynı değişiklik pazar fiyatında: fiyatı pazar koyar, tesisin fiyatı olay
+/// olmaz; pazarın fiyatı değişince `market.price` olayı önceki ve yeni fiyatı,
+/// hedefi, bazı, arzı ve talebi taşır.
+#[test]
+fn facility_changes_become_events_under_market_price() {
+    let reports = reports();
+    assert!(!reports[41].prices.is_empty(), "pazar fiyatı kapalı");
+    let (here, good) = edited_plant(reports);
+    let kinds: Vec<EventKind> = here.iter().map(|e| e.kind).collect();
+    assert_eq!(kinds, [&BEFORE_PRICE[..], &AFTER_PRICE[..]].concat());
+    check_before_price(&here);
+    check_after_price(&here, 7, good);
+
+    let mut now = reports[41].clone();
+    let p = &mut now.prices[0];
+    p.next_price = p.price + 40;
+    let p = now.prices[0];
+    let list = events(Some(&reports[40]), &now).unwrap();
+    let market = (of(&list, EventKind::MarketPrice).into_iter())
+        .find(|e| e.region == Some(p.region) && e.good == Some(p.good))
+        .unwrap();
+    assert_eq!(
+        (market.actor, market.facility),
+        (Actor::Facility, Some(p.good))
+    );
+    let price = |v: u64| Some(i64::try_from(v).unwrap());
+    assert_eq!(
+        (market.before, market.after),
+        (price(p.price), price(p.next_price))
+    );
+    assert_eq!(
+        (market.price, market.extra),
+        (price(p.target), price(p.base))
+    );
+    assert_eq!(
+        (market.units, market.amount),
+        (price(p.supply), price(p.demand))
+    );
 }
 
 #[test]
@@ -317,24 +395,44 @@ fn deals_become_events() {
     assert_eq!(list[1].units, Some(10));
 }
 
+/// Kayıtların gerçek oyunda çıkan olay kodları.
+fn seen_codes(reports: &[MonthReport]) -> BTreeSet<&'static str> {
+    (0..reports.len())
+        .flat_map(|i| events(i.checked_sub(1).map(|p| &reports[p]), &reports[i]).unwrap())
+        .map(|e| e.kind.code())
+        .collect()
+}
+
+/// Her iki fiyat kuralında çıkması beklenen kodlar.
+const COMMON_CODES: [&str; 6] = [
+    "facility.hire",
+    "facility.fire",
+    "trade.shipment",
+    "foreign.import",
+    "state.treasury",
+    "facility.dividend",
+];
+
 /// Kısa gerçek oyunda kadro, fiyat, gönderi, dış ticaret ve hazine olayları
-/// gerçekten çıkar.
+/// gerçekten çıkar; maliyet-artı fiyatta fiyat olayı tesisten gelir.
 #[test]
 fn a_real_game_produces_the_common_kinds() {
-    let seen: BTreeSet<&str> = (all_events().iter().flatten())
-        .map(|e| e.kind.code())
-        .collect();
-    for code in [
-        "facility.hire",
-        "facility.fire",
-        "facility.price",
-        "trade.shipment",
-        "foreign.import",
-        "state.treasury",
-        "facility.dividend",
-    ] {
+    let seen = seen_codes(cost_plus_reports());
+    for code in COMMON_CODES.iter().chain(&["facility.price"]) {
         assert!(seen.contains(code), "{code} yok: {seen:?}");
     }
+    assert!(!seen.contains("market.price"), "{seen:?}");
+}
+
+/// Aynı oyun pazar fiyatında: fiyat olayı pazardan gelir (`market.price`),
+/// tesisin kendi fiyat olayı çıkmaz.
+#[test]
+fn a_real_game_produces_the_common_kinds_under_market_price() {
+    let seen = seen_codes(reports());
+    for code in COMMON_CODES.iter().chain(&["market.price"]) {
+        assert!(seen.contains(code), "{code} yok: {seen:?}");
+    }
+    assert!(!seen.contains("facility.price"), "{seen:?}");
 }
 
 /// İlk ayda karar değişimi yazılmaz: kapalı başlayan tesis kapanmış sayılmaz.

@@ -15,14 +15,19 @@
 //!   nüfus 5.135 (Doğu'nun %30 verimli petrol kuyusu her oyunda kapanıyordu).
 //!
 //! `check_never_stopped` s13'te Doğu'dan petrol kaldırılınca geçti
-//! (`no_facility_stops`).
+//! (`no_facility_stops`). Gönderilen kurallarda pazar fiyatı açık (2026-12-06);
+//! maliyet-artı fiyatın güvenceleri `cost_plus()` kopyasıyla, pazar fiyatınınkiler
+//! `with_market()` ile koşar.
 
 mod common;
 
+use std::collections::BTreeMap;
+
 use common::guarantees::{check_calm, check_prices};
-use common::{SETTLED, STEPS, check_never_stopped, coverage, play, scenario};
+use common::{SETTLED, STEPS, check_never_stopped, coverage, is_stopped, play, scenario};
 use moneywar_companies::{
-    CompanyRules, History, Kind, MarketPriceRules, PriceReport, Simulation, WageResponseRules,
+    CompanyRules, Direction, History, Kind, MarketPriceRules, MonthReport, PriceReport, Simulation,
+    WageResponseRules,
 };
 use moneywar_society::Region;
 
@@ -180,11 +185,136 @@ fn staffing_is_calm_and_waves_do_not_grow() {
     }
 }
 
-/// Durmuş tesis yok (s13: Doğu'da petrol yok; eskiden %30 verimli kuyu her oyunda
-/// duruyordu).
+/// Maliyet-artı fiyatın güvencesi: durmuş tesis yok (s13: Doğu'da petrol yok;
+/// eskiden %30 verimli kuyu her oyunda duruyordu). Pazar fiyatında yenilen tesis
+/// durabilir; onun güvencesi `market_price_stops_only_beaten_plants`.
 #[test]
 fn no_facility_stops() {
     for name in SCENARIOS {
-        check_never_stopped(name, &play(&scenario(name), &country(), STEPS));
+        check_never_stopped(name, &play(&scenario(name), &cost_plus(), STEPS));
+    }
+}
+
+/// Pazar fiyatının güvencesi (sahibin kararı 2026-12-06: batma normal, geçiş
+/// kabul): (a) yerleşmeden sonra hiçbir bölge-ayda gıda ve ısınma stoğu ihtiyacın
+/// %95'inin, sepet malının satışı talebin %95'inin altına düşmez; (b) duran (iş
+/// yeri kaybeden) ya da kapanan her tesisin birim maliyeti (son 12 ayın son
+/// sıfır olmayanı) aynı malın son 12 ayda bölgeye gelen en ucuz varış fiyatının
+/// (başka bölgeden fiyat + taşıma; yurt dışından fiyat + deniz + iç taşıma +
+/// gümrük) üstündedir, yani tesis yenilmiştir; (c) girdi eksiği yalnız
+/// `SHORTFALL_MONTHS`. aya kadar olur.
+#[test]
+fn market_price_stops_only_beaten_plants() {
+    let rules = with_market();
+    let mut closures = 0;
+    for name in SCENARIOS {
+        let h = play(&scenario(name), &rules, STEPS);
+        check_basket(name, &h);
+        closures += check_only_beaten_stop(name, &h);
+        check_shortfall_ends(name, &h);
+    }
+    assert!(closures > 0, "hiç kapanış yok; test bir şey denetlemiyor");
+}
+
+/// Pazar fiyatında girdi eksiğinin görüldüğü son ay (ölçüm: 50 oyun × 500 ay,
+/// eksik yalnız tomruk → kereste, 72. aydan sonra yok).
+const SHORTFALL_MONTHS: usize = 72;
+
+fn check_basket(name: &str, h: &History) {
+    for (m, report) in h.reports().iter().enumerate().skip(SETTLED) {
+        for (i, region) in report.regions.iter().enumerate() {
+            for market in &region.markets {
+                let at = format!("{name}, ay {} {}", m + 1, Region::ALL[i].name());
+                if market.needed > 0 {
+                    assert!(coverage(market) >= 9_500, "{at}: {market:?}");
+                } else if market.demand > 0 {
+                    assert!(
+                        market.sold * 10_000 >= market.demand * 9_500,
+                        "{at}: {market:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// (bölge, mal) → bu ay gelen malın en ucuz varış fiyatı (gelmediyse yok).
+fn landed(report: &MonthReport) -> BTreeMap<(usize, usize), u64> {
+    let mut best = BTreeMap::new();
+    let mut put = |region: Region, good: Kind, price: u64| {
+        let at = best.entry((region.index(), good.index())).or_insert(price);
+        *at = (*at).min(price);
+    };
+    for r in report.routes.iter().filter(|r| r.units > 0) {
+        put(r.to, r.good, r.price + r.freight);
+    }
+    let imports = (report.foreign.iter().flat_map(|f| &f.routes))
+        .filter(|r| r.direction == Direction::Import && r.units > 0);
+    for r in imports {
+        put(
+            r.region,
+            r.good,
+            r.price + r.sea_freight + r.inland_freight + r.tariff,
+        );
+    }
+    best
+}
+
+/// Denetlenen kapanışların sayısı döner.
+fn check_only_beaten_stop(name: &str, h: &History) -> usize {
+    let arrivals: Vec<_> = h.reports().iter().map(landed).collect();
+    let mut closures = 0;
+    for month in 1..=h.reports().len() {
+        let window = month.saturating_sub(12)..month;
+        for region in Region::ALL {
+            for f in &h.reports()[month - 1].facilities[region.index()] {
+                let capacity = |w: usize| {
+                    h.worlds()[w]
+                        .facility(region, f.kind)
+                        .map(|p| p.company.capacity)
+                };
+                let closes = capacity(month - 1) > Some(0) && capacity(month) == Some(0);
+                let stops = is_stopped(&f.company) && f.company.closed_places > 0;
+                if !closes && !stops {
+                    continue;
+                }
+                let at = format!("{name}, ay {month} {} {:?}", region.name(), f.kind);
+                let cost = (h.reports()[window.clone()].iter().rev())
+                    .map(|r| {
+                        r.facilities[region.index()]
+                            .iter()
+                            .find(|x| x.kind == f.kind)
+                    })
+                    .find_map(|x| x.map(|x| x.company.unit_cost).filter(|c| *c > 0))
+                    .expect(&at);
+                let cheapest = (arrivals[window.clone()].iter())
+                    .filter_map(|a| a.get(&(region.index(), f.kind.index())).copied())
+                    .min()
+                    .unwrap_or_else(|| panic!("{at}: mal gelmedi, maliyet {cost}"));
+                assert!(
+                    cost > cheapest,
+                    "{at}: maliyet {cost}, en ucuz gelen {cheapest}"
+                );
+                closures += usize::from(closes);
+            }
+        }
+    }
+    closures
+}
+
+fn check_shortfall_ends(name: &str, h: &History) {
+    for (m, report) in h.reports().iter().enumerate().skip(SHORTFALL_MONTHS) {
+        for (i, plants) in report.facilities.iter().enumerate() {
+            for f in plants {
+                let missing: u64 = f.materials.iter().map(|x| x.missing).sum();
+                let at = format!(
+                    "{name}, ay {} {} {:?}",
+                    m + 1,
+                    Region::ALL[i].name(),
+                    f.kind
+                );
+                assert_eq!(missing, 0, "{at}: girdi eksiği");
+            }
+        }
     }
 }

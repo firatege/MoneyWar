@@ -55,14 +55,41 @@ fn an_unused_rule_changes_nothing_but_the_state_record() {
     assert!(built.clone().count() == 120 && built.clone().all(|p| p.build.is_none()));
 }
 
+/// Aynı kurallar maliyet-artı fiyatla (pazar fiyatı ve ücret tepkisi yok).
+fn cost_plus(rules: CompanyRules) -> CompanyRules {
+    CompanyRules {
+        market_price: None,
+        wage_response: None,
+        ..rules
+    }
+}
+
+/// Maliyet-artı fiyatta devlet 150 ayda en az iki kez kurar: aralık kuralı da
+/// sınanır.
 #[test]
 fn the_state_builds_from_the_pool_and_owns_the_new_levels() {
-    let history = play(&scenario("baseline"), &country(Some(rule(3))), 150);
+    let rules = cost_plus(country(Some(rule(3))));
+    check_public_builds(&play(&scenario("baseline"), &rules, 150), 2);
+}
+
+/// Pazar fiyatında aynı güvenceler; ölçülen oyunda devlet 150 ayda bir kez
+/// kuruyor (12. ay, Güneydoğu petrolü), aralık kuralı burada sınanmaz.
+#[test]
+fn the_state_builds_under_market_price_and_owns_the_new_levels() {
+    let rules = country(Some(rule(3)));
+    assert!(rules.market_price.is_some(), "pazar fiyatı kapalı");
+    check_public_builds(&play(&scenario("baseline"), &rules, 150), 1);
+}
+
+/// Her kamu yatırımı havuzdan, kasada kalacak paranın altına inmeden yapılır,
+/// en az 60 ay arayla; yapım bitince seviyeler kamunundur; aynı anda en çok 3
+/// kamu tesisi; kamu kâr payı hazineye girer, olaylar kaydedilir.
+fn check_public_builds(history: &History, min_builds: usize) {
     let (reports, worlds) = (history.reports(), history.worlds());
     let builds: Vec<_> = (reports.iter().enumerate())
         .filter_map(|(m, r)| r.state.public.as_ref()?.build.map(|b| (m, b)))
         .collect();
-    assert!(builds.len() >= 2, "{builds:?}");
+    assert!(builds.len() >= min_builds, "{builds:?}");
     for pair in builds.windows(2) {
         assert!(pair[1].0 - pair[0].0 >= 60, "{builds:?}");
     }
