@@ -88,6 +88,8 @@ pub(crate) struct Foreign {
     /// Malın bir adım taşıma ücreti, tür numarasıyla (yerel malda yok).
     freights: Vec<Option<u64>>,
     pub seed: u64,
+    /// Tohumlu fiyat şokları (`luck.foreign`); yoksa yok.
+    luck: Option<crate::ShockRules>,
 }
 
 #[derive(Debug, Clone)]
@@ -278,6 +280,7 @@ impl Foreign {
             usage,
             freights,
             seed: rules.firms.as_ref().and_then(|f| f.tie_seed).unwrap_or(0),
+            luck: rules.luck.as_ref().and_then(|l| l.foreign),
         }))
     }
 
@@ -368,7 +371,13 @@ impl Foreign {
             );
             u32::try_from(hash % u64::from(period)).unwrap_or(0)
         };
-        movement(&market.moves, month, phase)
+        let moved = movement(&market.moves, month, phase);
+        let at = (market.id.as_str(), good);
+        let spell =
+            (self.luck.as_ref()).and_then(|l| crate::luck::foreign_spell(l, self.seed, at, month));
+        spell.map_or(moved, |s| {
+            (moved * i64::from(s.bps) / i64::from(BPS)).clamp(LOWEST_MOVE, HIGHEST_MOVE)
+        })
     }
 
     fn seed_hash(&self) -> u64 {

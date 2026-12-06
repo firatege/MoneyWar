@@ -107,8 +107,7 @@ impl Office<'_> {
         inputs: (&RegionInput, &RegionInput),
         (general, (state_pay, owed)): (u64, (u64, i64)),
     ) -> Result<Opening, CompanyError> {
-        let conditions = (self.setup).conditions(inputs, local, self.rules, self.types);
-        let (shared, now) = conditions?;
+        let (shared, now) = crate::luck::conditions(self, inputs, local)?;
         let desks = (local.facilities().zip(now))
             .map(|(plant, now)| self.open_plant(plant, now, local))
             .collect::<Result<_, CompanyError>>()?;

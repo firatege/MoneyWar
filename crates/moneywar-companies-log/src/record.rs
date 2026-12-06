@@ -44,6 +44,18 @@ impl RuleSet {
         })
     }
 
+    /// Takımın `at`. oyununun kuralları: tohum kuralların tohumu + `at` (her oyun
+    /// ayrı şans; ilk oyun bugünkü tohumla). Tohumsuz kurallar aynı kalır.
+    pub fn seeded(&self, at: usize) -> CompanyRules {
+        let base = self.rules.firms.as_ref().and_then(|f| f.tie_seed);
+        match base {
+            Some(seed) => {
+                (self.rules.clone()).with_seed(seed.wrapping_add(u64::try_from(at).unwrap_or(0)))
+            }
+            None => self.rules.clone(),
+        }
+    }
+
     /// Kural JSON'unun FNV-1a 64 karması (onaltılık).
     pub fn hash(&self) -> String {
         format!("{:016x}", fnv1a(FNV_OFFSET, self.json.as_bytes()))
@@ -78,6 +90,11 @@ impl GameInfo {
         (simulation, months): (&Simulation, u32),
         started_at: &str,
     ) -> Self {
+        let at = set
+            .games
+            .iter()
+            .position(|g| g.name == game.name)
+            .unwrap_or(0);
         let names = set.rules.names();
         let start = simulation.start();
         let mut kinds: Vec<Kind> = (Region::ALL.iter())
@@ -92,7 +109,7 @@ impl GameInfo {
             rules_set: set.name.to_owned(),
             rules_hash: set.hash(),
             has_firms: set.rules.firms.is_some(),
-            tie_seed: set.rules.firms.as_ref().and_then(|f| f.tie_seed),
+            tie_seed: set.seeded(at).firms.as_ref().and_then(|f| f.tie_seed),
             world: game.name.clone(),
             months,
             kinds: (kinds.into_iter())

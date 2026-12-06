@@ -29,6 +29,7 @@ mod holdings;
 mod html;
 mod inputs;
 mod kinds;
+mod luck;
 mod map;
 mod market;
 mod math;
@@ -66,6 +67,9 @@ pub use holdings::Holdings;
 pub use html::{Section, render_html};
 pub use kinds::Kind;
 pub use kinds::{Feed, JobKind};
+pub use luck::{
+    ForeignSpell, HarvestLuck, HarvestSpell, LuckReport, LuckRules, ShockRules, Spell, StartLuck,
+};
 pub use map::{
     FacilitySummary, Flow, KindName, MapData, OwnerSummary, RegionInfo, RegionSummary,
     SNAPSHOT_MONTHS, map_data, render_map_page, snapshot_months, summaries,

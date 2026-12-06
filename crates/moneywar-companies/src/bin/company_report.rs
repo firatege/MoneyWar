@@ -29,7 +29,13 @@ const SEASON: u32 = 500;
 const CENTURY: u32 = 1_200;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = match take_seed(std::env::args().skip(1).collect()) {
+        Ok(args) => args,
+        Err(error) => {
+            eprintln!("Hata: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let dir = Path::new(OUTPUT_DIR);
     let result = match command(&args) {
         Some(Command::Country) => generate_country(dir),
@@ -47,7 +53,7 @@ fn main() -> ExitCode {
 }
 
 const USAGE: &str =
-    "kullanım: company-report [country | food | site <dizin>] (varsayılan: country)";
+    "kullanım: company-report [country | food | site <dizin>] [--seed N] (varsayılan: country)";
 
 /// İkilinin işi; argümansız çalıştırma ülke senaryosudur.
 #[derive(Debug, PartialEq, Eq)]
@@ -142,8 +148,28 @@ fn site_page(html: &str, title: &str) -> Result<String, Box<dyn Error>> {
         .replacen("<body>\n", &format!("<body>\n{SITE_NAV}\n"), 1))
 }
 
+/// Ülke oyununun tohumu (`--seed N`); verilmezse kurallardaki tohum.
+static SEED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
 fn country_rules() -> Result<CompanyRules, Box<dyn Error>> {
-    Ok(CompanyRules::from_json(COUNTRY)?)
+    let rules = CompanyRules::from_json(COUNTRY)?;
+    Ok(match SEED.get() {
+        Some(seed) => rules.with_seed(*seed),
+        None => rules,
+    })
+}
+
+/// `--seed N` argümanını ayırır ve tohumu yazar; kalan argümanlar döner.
+fn take_seed(args: Vec<String>) -> Result<Vec<String>, Box<dyn Error>> {
+    let Some(at) = args.iter().position(|a| a == "--seed") else {
+        return Ok(args);
+    };
+    let seed: u64 = (args.get(at + 1).ok_or("--seed sayı ister")?).parse()?;
+    SEED.set(seed).map_err(|_| "--seed iki kez")?;
+    Ok((args.iter().enumerate())
+        .filter(|(i, _)| *i != at && *i != at + 1)
+        .map(|(_, a)| a.clone())
+        .collect())
 }
 
 fn country() -> Result<Section, Box<dyn Error>> {

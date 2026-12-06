@@ -319,7 +319,7 @@ impl TypeRules {
 
 /// Tür tablosu; türler numara sırasıyla.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Types(Vec<FacilityType>);
+pub(crate) struct Types(pub(crate) Vec<FacilityType>);
 
 impl Types {
     /// Kuralların mal, tesis ve bölge tablolarından kurulan, doğrulanmış tablo.

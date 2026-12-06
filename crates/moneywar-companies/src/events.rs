@@ -28,6 +28,8 @@ pub enum Actor {
     State,
     /// Tesisin yönetimi: kadro, maaş, fiyat, kapanma.
     Facility,
+    /// Kimsenin kararı olmayan şans: hasat ve dış fiyat şokları (`luck`).
+    World,
 }
 
 impl Actor {
@@ -37,6 +39,7 @@ impl Actor {
             Self::Independent => "independent",
             Self::State => "state",
             Self::Facility => "facility",
+            Self::World => "world",
         }
     }
 
@@ -44,7 +47,7 @@ impl Actor {
     pub const fn id(self) -> Option<usize> {
         match self {
             Self::Firm(id) => Some(id),
-            Self::Independent | Self::State | Self::Facility => None,
+            Self::Independent | Self::State | Self::Facility | Self::World => None,
         }
     }
 }
@@ -119,6 +122,9 @@ kinds! {
     FirmBankrupt => "firm.bankrupt",
     FirmAuction => "firm.auction",
     FirmFounded => "firm.founded",
+    Drought => "world.drought",
+    Bumper => "world.bumper",
+    ForeignShock => "world.foreign_shock",
 }
 
 /// Bir hamle. Sayıların anlamı türe göredir (`docs/live-and-logging-plan.md`).
@@ -268,11 +274,12 @@ pub fn events(
             out.extend(at.facility(facility, (before.map(|f| &f.company), priced))?);
         }
     }
-    out.extend(markets(month, report)?);
+    out.extend(world::markets(month, report)?);
     out.extend(shipments(month, report)?);
     out.extend(foreign(month, report)?);
     out.extend(state(month, report)?);
     out.extend(firms::firms(month, report)?);
+    out.extend(world::luck(month, report)?);
     Ok(out)
 }
 
@@ -321,28 +328,6 @@ fn deals(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
         });
     }
     Ok(out)
-}
-
-/// Pazar fiyatı değişen bölge × mallar: önceki ve yeni fiyat, baz (`extra`),
-/// arz (`units`) ve talep (`amount`).
-fn markets(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> {
-    let moved = report.prices.iter().filter(|p| p.next_price != p.price);
-    moved
-        .map(|p| {
-            Ok(Event {
-                region: Some(p.region),
-                facility: Some(p.good),
-                good: Some(p.good),
-                amount: some(p.demand)?,
-                units: some(p.supply)?,
-                price: some(p.target)?,
-                extra: some(p.base)?,
-                before: some(p.price)?,
-                after: some(p.next_price)?,
-                ..Event::new(month, EventKind::MarketPrice, Actor::Facility)
-            })
-        })
-        .collect()
 }
 
 /// Bir tesisin bir ayı.
@@ -801,3 +786,4 @@ fn buying(month: u32, report: &MonthReport) -> Result<Vec<Event>, CompanyError> 
 mod firms;
 #[cfg(test)]
 mod tests;
+mod world;

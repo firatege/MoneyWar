@@ -160,7 +160,7 @@ pub struct Simulation {
 impl Simulation {
     /// Kuralları ve senaryoyu doğrular, ilk şirketleri kurar.
     pub fn new(scenario: &Scenario, rules: &CompanyRules) -> Result<Self, CompanyError> {
-        rules.validate()?;
+        let rules = &crate::luck::dealt(rules)?;
         let source = rules;
         let trade = rules.trade.clone();
         let firm_rules = rules.firms.clone();
@@ -228,7 +228,7 @@ impl Simulation {
             start(&exports)?.0
         };
         let started = try_regions(|region| {
-            let i = region.index();
+            let (i, types) = (region.index(), crate::luck::sized(&types, source, region)?);
             start_local(
                 &scenario,
                 &society,
@@ -374,7 +374,6 @@ impl Simulation {
         let (state, policy) = self.govern(world, books, exports, (&seen, spent, month), public)?;
         let locals = state::public::give(locals, state.public.as_ref().and_then(|p| p.build))?;
         let facilities = firm::join_reports(reports, materials, &kinds)?;
-        let foreign = abroad.map(|a| a.with_treasury(state.closing));
         let report = MonthReport {
             society: report,
             facilities,
@@ -386,7 +385,8 @@ impl Simulation {
             regions: closings.map(|c| c.region),
             routes,
             prices,
-            foreign,
+            foreign: abroad.map(|a| a.with_treasury(state.closing)),
+            luck: crate::luck::report(&self.rules[0].common, &self.types, month)?,
             state,
         };
         let next = World {

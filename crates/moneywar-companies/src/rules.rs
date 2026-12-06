@@ -178,6 +178,10 @@ pub struct CompanyRules {
     /// alır.
     #[serde(default)]
     pub household_demand: Option<crate::extra::HouseholdDemandRules>,
+    /// Tohumlu şans (`luck`): başlangıçta bölge verimi ve boyu, hasat ve dış
+    /// fiyat şokları; yoksa oyun şanssızdır.
+    #[serde(default)]
+    pub luck: Option<crate::luck::LuckRules>,
 }
 
 impl CompanyRules {
@@ -291,6 +295,7 @@ impl CompanyRules {
         }
         crate::extra::resolve(self, &Types::new(self)?)?;
         crate::foreign::validate(self)?;
+        crate::luck::validate(self)?;
         crate::state::rules::validate(self)
     }
 

@@ -34,7 +34,7 @@ const DEFAULT_DB: &str = concat!(
 const DEFAULT_LIMIT: u32 = 200;
 
 const USAGE: &str = "kullanım:
-  company-log record <food|country> [--games N] [--months M] [--db P]
+  company-log record <food|country> [--games N] [--months M] [--seed S] [--db P]
   company-log events [--db P] [--game G] [--month A..B] [--kind K] [--region R]
                      [--actor firm:F|independent|state|facility] [--type T] [--limit N]
                      [--offset N]
@@ -101,7 +101,10 @@ fn open(db: &Path) -> Result<Log> {
 }
 
 fn record(set: &str, options: &Options, db: &Path) -> Result<()> {
-    let set = RuleSet::named(set)?;
+    let mut set = RuleSet::named(set)?;
+    if let Some(seed) = number::<u64>(options, "seed")? {
+        set.rules = set.rules.clone().with_seed(seed);
+    }
     let count = number::<usize>(options, "games")?.unwrap_or(1);
     let months = number::<u32>(options, "months")?.unwrap_or(500);
     if count == 0 || count > set.games.len() {
@@ -112,9 +115,9 @@ fn record(set: &str, options: &Options, db: &Path) -> Result<()> {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs().to_string())
         .unwrap_or_default();
-    for game in set.games.iter().take(count) {
+    for (at, game) in set.games.iter().enumerate().take(count) {
         let clock = Instant::now();
-        let simulation = Simulation::new(&game.scenario, &set.rules)?;
+        let simulation = Simulation::new(&game.scenario, &set.seeded(at))?;
         let info = GameInfo::new(&set, game, (&simulation, months), &started);
         let done = record_game(&mut log, &simulation, &info)?;
         println!(

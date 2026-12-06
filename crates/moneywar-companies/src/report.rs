@@ -253,6 +253,9 @@ pub struct MonthReport {
     pub prices: Vec<crate::PriceReport>,
     /// Dış ticaret; kurallarda dış pazar yoksa `None`.
     pub foreign: Option<ForeignReport>,
+    /// Sürmekte olan şans şokları (`luck`); yoksa yazılmaz.
+    #[serde(skip_serializing_if = "crate::LuckReport::is_empty")]
+    pub luck: crate::LuckReport,
     /// Devlet: hazinenin satırları, dışarı giden kâr payı, okul açığı, gümrük
     /// incelemeleri.
     pub state: StateReport,

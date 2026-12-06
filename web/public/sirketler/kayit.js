@@ -51,12 +51,16 @@
     "state.build": "kamu tesisi kuruldu",
     "state.sell": "özelleştirme",
     "state.plant_income": "kamu tesisi kâr payı",
+    "world.drought": "kuraklık",
+    "world.bumper": "bereketli yıl",
+    "world.foreign_shock": "dış fiyat şoku",
   };
   const ACTOR_LABELS = {
     firm: "firma",
     independent: "bağımsız",
     state: "devlet",
     facility: "tesis",
+    world: "dünya",
   };
   const RECORDER = {
     disabled: "Bu sunucuda oyun kaydı kapalı.",
@@ -164,7 +168,7 @@
     resetSelect($("region"), "Hepsi");
     summary.regions.forEach((name, i) => option($("region"), i, name));
     resetSelect($("actor"), "Hepsi");
-    for (const a of ["firm", "independent", "state", "facility"]) option($("actor"), a, ACTOR_LABELS[a]);
+    for (const a of ["firm", "independent", "state", "facility", "world"]) option($("actor"), a, ACTOR_LABELS[a]);
     for (const id of summary.firms) option($("actor"), `firm:${id}`, `firma ${id}`);
     resetSelect($("type"), "Hepsi");
     for (const k of summary.kinds) option($("type"), k.number, `${k.facility} (${k.good})`);

@@ -123,9 +123,10 @@ pub fn record_missing(
     }
     let done = done_worlds(&read::games(&log.conn)?, &wanted);
     outcome.kept = done.len();
-    let missing = (set.games.iter().take(plan.games)).filter(|g| !done.contains(&g.name));
-    for game in missing {
-        let simulation = Simulation::new(&game.scenario, &set.rules)?;
+    let missing =
+        (set.games.iter().enumerate().take(plan.games)).filter(|(_, g)| !done.contains(&g.name));
+    for (at, game) in missing {
+        let simulation = Simulation::new(&game.scenario, &set.seeded(at))?;
         let info = GameInfo::new(&set, game, (&simulation, plan.months), started_at);
         outcome
             .recorded
