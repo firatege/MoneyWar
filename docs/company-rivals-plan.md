@@ -4545,6 +4545,100 @@ değişmedi). Beklendiği gibi yalnız ülke izinin `crisis` oyunları değişti
 takımında 3 iz); `worlds/trace-country.json` yeniden kaydedildi, `company-trace check`
 100/100 ve 20/20. Güvence testleri dokunulmadan geçti: 568 / 568.
 
+## Devlet kredisi (`firms.credit`): tasarım, 2026-12-06
+
+Sahibin sözü: "oyunda batma normal olmalı", "şirketler hiç zarar etmiyor"; onay: "başla
+bakalım". Bugün (ölçüldü, önceki bölümler) iflas yolu yazılı ve açık ama hiç iflas yok:
+firmaların borcu yok, en kötü 12 aylık zarar payı kasanın ~%1'i. Karakterlerle atılgan firma
+her oyunu kazanıyor, kasası 47/50 oyunda 1.000 TL'nin altına iniyor ama batmıyor: cesaret
+bedava. Kredi cesarete bedel koyar: borçla büyüyen firma, geliri düşünce taksidini
+ödeyemez ve batar.
+
+**Anahtar.** `firms.credit: { rate_bps, term_months, coverage_bps, income_months,
+missed_months, pause_months }`; karakterde isteğe bağlı `coverage_bps`. Yokken oyun bit bit
+aynı. İflas kuralı (`failure.bankruptcy`) ve işlem kuralı (`deals`) ister.
+
+### Kural
+
+1. **Borç veren: hazinenin serbest parası.** Zarar paylaşımı ve iflasın kullandığı para:
+   `free_treasury(hazine, (aylık tavan, kasada kalacak))` (bütçenin bu ay harcayamayacağı),
+   eksi bu ay kamu seviyelerinin zarar payına ödenen. Bütün firmaların ödenmemiş anaparası,
+   yeni kredilerle birlikte, bu paranın üstüne çıkmaz. Ayın kredi sınırları işlerden önce
+   bu paradan ayrılır; açık artırmada devletin alımı ve yeni firmanın parası kalanından
+   ödenir; kullanılmayan sınır ay sonunda hazinede kalır. Hazine hiçbir yolda eksiye inmez.
+2. **Ne için.** Firmanın ayın işini (seviye satın alma, kurdurma, yeniden kuruluş, açık
+   artırma teklifi) kendi harcanabilir parası (kasa − yedek) karşılamıyorsa farkı. Önce
+   kendi parası harcanır, kalanı borçtur; ay sonunda firmanın kasası yalnız kendi harcadığı
+   kadar azalır. İşler kredi sınırı eklenmiş kasayla seçilir; kural dışında seçim aynıdır.
+3. **Kredi.** Anapara `P`, faiz sabit ve baştan: `I = ⌈P × rate_bps × term_months /
+   (12 × 10.000)⌉`. Her ay taksit: `⌈kalan anapara / kalan ay⌉ + ⌈kalan faiz / kalan ay⌉`;
+   son ay kalan hepsi. Böylece kredi tam olarak (kuruşu kuruşuna) `P + I` öder ve taksit hiç
+   artmaz (ilk taksit en büyüğüdür). Aynı ay alınan borç tek kredidir.
+4. **Faiz: `rate_bps = 875` (yıllık).** Normal kâr marjı (`normal_margin_bps`): devlet,
+   işin normalde kazandığını ister. Ortak geri ödeme sınırının (96 ay) gerektirdiği yıllık
+   %12,5'in altında: sınırı geçen bir iş faizinden çok kazanır. Sonra politika kolu olur.
+5. **Vade: `term_months = 96`.** Ortak geri ödeme sınırı: kredi, kabul edilebilir bir işin
+   kendini ödemesine izin verilen süre kadar sürer.
+6. **Sınır (karşılama).** Firmanın geliri = son `income_months = 12` ayın kasada kalan kâr
+   payının (`kept`) ortalaması (toplam ÷ 12, aşağı; kuruluştan önceki aylar 0). Yeni krediden
+   sonra `gelir × 10.000 ≥ coverage_bps × (bütün kredilerin gelecek ay taksidi)` olmalı;
+   firmanın alabileceği en büyük `P` budur (ikili arama, tamsayı). Karşılama: atılgan
+   10.000 (1×), temkinli 20.000 (2×), öbürleri ve karakter yokken `coverage_bps = 15.000`
+   (1,5×). Birden çok firmanın sınırı hazineyi aşarsa sınırlar orantılı (aşağı) küçülür;
+   sıraya bakılmaz.
+7. **Kredi alamaz:** ölü ya da bu ay batan firma, taksidi geciken firma, son iflastan beri
+   `pause_months` dolmamışsa herkes.
+8. **Ayın sırası:** kâr payları → sermaye çağrısı → zarar paylaşımı → **taksitler** →
+   **batma denetimi** → **kredi sınırları** → işler → açık artırma → yeni firma → **borçların
+   yazılması**.
+9. **Taksit.** Kasadan (yedek dahil; yükümlülüktür) ödenir. Kasa yetmezse hepsi ödenir: önce
+   en eski kredi, kredide önce faiz. Ödenmeyen kısım kredide kalır, kalan ay yine bir azalır,
+   böylece gecikme sonraki taksitlere eklenir. Taksitin tamamını ödeyemediği her ay
+   "gecikme" sayılır; tam ödenen ay sayacı sıfırlar.
+10. **Batma (temerrüt).** Taksit üst üste `missed_months = 3` ay tam ödenmezse ya da kalan
+    anapara firmanın varlığını aşarsa firma batar. Varlık: tuttuğu seviyelerin defter
+    değerindeki payı (tesis kasası, mal, ham madde, var olan iş yerleri; aşağı) + yolda
+    yapımlarının iş yerleri değeri + ödenmiş ama başlamamış yapım ve kuruluş parası. Batış
+    bugünkü yoldan gider: aynı ay açık artırma, `found_wait_months` sonra yerine yeni firma.
+    Devletin alacağı kalan anaparadır; faiz batışta durur.
+11. **Alacağın sırası.** Firmanın kasası önce devlete gider (alacak kadar), kalanı sahiplerine
+    (bugünkü tasfiye). Açık artırma geliri önce tesislerin zarar payı borcuna (bugünkü kural:
+    çalışan tesisin zararı, işçi ve tedarikçi gibi önce), sonra devletin alacağına, kalanı
+    sahiplerine. Karşılanmayan alacak o ay silinir (`written_off`); para zaten hazineden
+    çıkmıştı, silme yalnız defterdir.
+12. **Sıkılaşma.** Herhangi bir firma batınca `pause_months = 12` ay kimse yeni kredi
+    alamaz (bir bütçe yılı; kâr geçmişinin penceresi). Süren krediler ödenmeye devam eder.
+    Zincirleme batışın tek freni budur.
+13. **Hazine.** Verilen kredi hazineden çıkan firma parasına (`firm_outlay`) eklenir;
+    taksitler, el konan kasa ve açık artırmadan gelen yeni satıra (`firm_income`) girer.
+    Faiz devlet geliridir: bütçenin "geçen yılın geliri"ne sayılır; anapara sayılmaz.
+14. **Hesap (her ay, bağımsız denetim `credit::check`):** verilen = hazineden çıkan kredi;
+    anapara + faiz + el konan + açık artırmadan gelen = hazineye giren; firma başına ve
+    toplam `kalan = önceki + verilen − ödenen anapara − batışta alacak` ve
+    `alacak = el konan + açık artırmadan + silinen`; birikimli `verilen − ödenen − silinen
+    = kalan`; her firmanın borcu sınırını, toplam kalan hazinenin serbest parasını aşmaz;
+    borç yalnız kendi harcanabilir parasını aşan harcama kadar; kasa eşitliği
+    `açılış + kalan pay + dönen + kuruluş + borç = çağrı + zarar + açık artırma alımı +
+    kurdurma + satın alma + fazla + tasfiye + taksit + el konan + kapanış`.
+15. **Kayıt.** Olaylar `firm.loan` (borç, kalan), `firm.missed_payment` (taksit, ödenen,
+    gecikme ayı), `firm.default` (alacak, silinen, sebep `missed`/`insolvent`). Firma
+    kaydında `credit` (boşken yazılmaz): borç, taksit, ödenen, kalan anapara, sonraki
+    taksit, sınır.
+
+**Sahip adına verilen kararlar.** Victoria 3'te firmaların kredisi yok (devlet borçlanır,
+yatırım havuzu var; şirket borçlanmaz); bu yüzden kararların çoğu en basit para koruyan
+seçenek: (a) borç veren yalnız hazinenin serbest parası, üst sınır toplam kalan anapara;
+(b) kredi yalnız işin kendi parasını aşan kısmı için; (c) sabit faiz, baştan hesaplanır,
+taksit tavanla, kuruşu kuruşuna kapanır; (d) faiz %8,75 = normal marj; (e) vade 96 ay =
+geri ödeme sınırı; (f) gelir = son 12 ayın kasada kalan kâr payı ortalaması (sahibe giden
+kısım taksit ödeyemez); (g) karşılama 1× / 2× / 1,5×; (h) taksit yedekten de ödenir;
+(i) eksik ödeme kredide kalır, en eski kredi ve önce faiz; (j) gecikmeli ve batmış firma
+kredi alamaz; (k) batma: 3 ay gecikme ya da borç > varlık, varlığa yoldaki yapımlar dahil
+(yoksa her kurdurma kredisi ertesi ay batırırdı); (l) alacak = kalan anapara, faiz batışta
+durur; (m) sıra: kasa devlete, açık artırma önce tesis borçlarına sonra devlete; (n)
+sıkılaşma: iflastan sonra 12 ay yeni kredi yok; (o) faiz bütçe gelirine sayılır; (p) aynı
+ay alınan borç tek kredi.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
