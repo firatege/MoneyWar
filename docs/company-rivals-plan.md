@@ -4642,6 +4642,43 @@ durur; (m) sıra: kasa devlete, açık artırma önce tesis borçlarına sonra d
 sıkılaşma: iflastan sonra 12 ay yeni kredi yok; (o) faiz bütçe gelirine sayılır; (p) aynı
 ay alınan borç tek kredi.
 
+## Devlet kredisi: ölçüm ve açma kararı, 2026-12-06
+
+§6.10 eşli tablo (50 × 500 ay) ve 20 tohum × (baseline, together). A = ülke
+(`harvest_hold` açık), B = A + beş karakter, C = B + `luck.start` + `luck.foreign`,
+D = C + kredi (faiz 875, vade 96, karşılama atılgan 1×, temkinli 2×, diğerleri 1,5×).
+
+| ölçü (50 oyun) | A | B | C | D |
+|---|---|---|---|---|
+| iflas /oyun | 0 | 0 | 0 | 0 |
+| verilen kredi / faiz, M TL/oyun | – | – | – | 1,95 / 0,69 |
+| kalan borç ÷ serbest hazine, en çok | – | – | – | %45 (en çok %91) |
+| hazine 500. ay, M TL | 10,84 | 11,03 | 11,97 | 12,65 |
+| birinci olan atılgan (oyun %) | 36 | 100 | 100 | 100 |
+| seviye en çok ÷ en az | 1,08 | 1,47 | 1,42 | 1,41 |
+| sepet <%95 bölge-ay | 0 | 0 | 0 | 0 |
+| gıda en düşük bps | 13.701 | 13.676 | 13.074 | 13.074 |
+| işsiz son 60 ay (fark, SH) | 2.042 | −2,8 (1,2) | −38,5 (5,2) | −39,4 (5,3) |
+| girdi eksiği birim/oyun (fark, SH) | 3.655 | −31 (56) | −1.095 (533) | −1.084 (536) |
+
+20 tohumda: atılgan B, C ve D'de 40/40 birinci; C/D'de girdi eksiği kontrolün
+üstünde (+3.480, SH 891), gıda en düşük 9.742 bps.
+
+- **Kredi kimseyi batırmıyor.** D'de hiçbir oyunda eksik taksit yok; en düşük
+  karşılama atılganda 1,00× (kuralın sınırı), diğerlerinde 1,5×'in üstü. Kalan
+  borç serbest hazineyi hiç doldurmadı. Faiz düz (P × faiz × vade / 12) iken
+  önceki denemede 0,44 iflas/oyun vardı, hepsi atılgan, hepsi taksitten,
+  alacak açık artırmadan tamamen döndü; faiz kalan borca bağlanınca (8,75 %
+  yıllığın doğru karşılığı) sıfıra indi. Umulan 0,3–3 iflas/oyun aralığı
+  tutmadı; sayılar ayarlanmadı.
+- **Karakterler yozlaşık:** atılgan her oyunda birinci (umulan en çok %50).
+  Bu yüzden B açma koşulunu geçmedi; C ve D denenmedi (C ayrıca 20 tohumda
+  girdi eksiğinde kontrolün üstünde). `country.json` değişmedi; karakter, şans
+  ve kredi anahtarları kapalı kalıyor.
+- Karakterler açıkken bilinen öncül testler (karakter yokken ortak kural,
+  açık artırma eşitliği, iki karakter testi) ve ülke izi kırıldı; açma
+  yapılmadığı için fikstür kopyasına taşınmadılar.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
