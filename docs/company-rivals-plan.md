@@ -3912,6 +3912,81 @@ kadrosunun yapısal düşüşü (~−62 kişi) kabul edilirse koşullar gevşeti
 ormanın küçülmesini başlangıç stok fazlasından ayıracak bir kural (ör. açılış stoğu satılırken
 fiyat hedefinin alt banda inmemesi) istenebilir.
 
+## Pazar fiyatı ülkede açıldı: batma normal, geçiş kabul, 2026-12-06
+
+Sonuç önce: **pazar fiyatı ve ücret tepkisi `country.json`'da açık.** Sahibin sözü: "oyunda
+çökme batma gibi olaylar normal, zarar edebilir firma fabrikalar ... geçişi kabul edeceğiz,
+oyunda batma normal olmalı". Önceki bölümde tutmayan iki açılış koşulu (24. aydan sonra girdi
+eksiği, işsizlik farkı) bu kararla kabul edildi; sayılar değiştirilmedi.
+
+Açılan anahtarlar (ölçülen `mp` ile aynı): `market_price { price_follow_bps 2500,
+market_low_bps 2500, market_high_bps 17500 }`, `wage_response { raise_fill_bps 9000,
+step_bps 200 }`. Onlarla birlikte zaten yazılı olan kurallar çalışır: BelowCost kararı,
+sermaye çağrısı (`capital_outside`), yeniden başlama (`Streaks::restarting`), F
+(`trade/gaps.rs`) ve G (`finance::wanted_places`, `growth::check`). Orman verimi ve açılış
+stoğu değişmedi.
+
+### Güvence yeniden yazıldı (testler)
+
+- **Maliyet-artı fiyatta** eski güvence aynen kalır: hiçbir tesis durmaz
+  (`country::no_facility_stops`, artık `cost_plus()` kopyasıyla).
+- **Pazar fiyatında** (`country::market_price_stops_only_beaten_plants`, `baseline` ve
+  `together`, 500 ay): (a) 24. aydan sonra hiçbir bölge-ayda gıda ve ısınma stoğu ihtiyacın
+  %95'inin, sepet malının satışı talebin %95'inin altına düşmez; (b) duran (iş yeri
+  kaybeden) ya da kapanan her tesis yenilmiştir: birim maliyeti (son 12 ayın son sıfır
+  olmayanı) aynı malın son 12 ayda bölgeye gelen en ucuz varış fiyatının (başka bölgeden
+  fiyat + taşıma; yurt dışından fiyat + deniz + iç taşıma + gümrük) üstündedir; (c) girdi
+  eksiği yalnız 72. aya kadar olur. İki oyunda 4 kapanış ve 159 duran tesis-ay denetlendi;
+  hepsi Marmara ve Ege ormanı.
+- `events`: `facility_changes_become_events` ve `a_real_game_produces_the_common_kinds`
+  maliyet-artı kayıtla koşar (ikinci 120 aylık oyun); ikizleri pazar fiyatında
+  `market.price` olayını ve `facility.price` olmamasını bekler.
+- `public::the_state_builds_from_the_pool_and_owns_the_new_levels` maliyet-artı kopyada
+  koşar (150 ayda en az 2 kamu yatırımı, aralık kuralı sınanır). İkizi pazar fiyatında aynı
+  denetimleri yapar ama en az 1 yatırım ister: ölçülen oyunda devlet 150 ayda bir kez kuruyor
+  (12. ay, Güneydoğu petrolü); aralık kuralı orada sınanmıyor. Sebebi izlenmedi.
+- `worlds/trace-country.json` yeniden kaydedildi; `company-trace check` 100/100 ve 20/20.
+  Testler: 544 geçti.
+
+### 50 oyun × 500 ay (eşli; önce = anahtarsız HEAD, sonra = açık)
+
+Çıktılar `target/backup/s31/out/` (`before.jsonl`, `after.jsonl`, `table-s31.md`). İki
+dosya s30'daki `c.jsonl` ve `mpfix.jsonl` ile bayt bayt aynı.
+
+| ölçü | önce | sonra |
+|---|---|---|
+| kapanan tesis /oyun (hepsi yenilmiş) | 0 | 1,98 |
+| sepet <%95 bölge-ay | 0 | 0 |
+| gıda / ısınma / sepet min bps | 13.513 / 13.307 / 10.000 | 13.701 / 13.435 / 10.000 |
+| girdi eksiği 24+ /oyun | 0 | 3.654 |
+| işsiz son 60 kişi | 2.024 | 2.042 |
+| zarar ayı (24+) /oyun | 134 | 139 |
+| kasa sınırı tesis-ay /oyun | 0 | 87,2 |
+| sermaye çağrısı /oyun ; dış TL/yıl | 0 ; 0 | 0,62 ; 251 |
+| BelowCost tesis-ay /oyun | 0 | 62,2 |
+| tesis satışı M birim/yıl 261–500 | 9,897 | 9,882 |
+| tesis satışı M TL/yıl 261–500 | 35,81 | 35,99 |
+| tesis kadrosu 261–500 | 5.902 | 5.840 |
+| tesis ücreti kadro ağırlıklı 261–500 (kuruş) | 9.769 | 9.852 |
+| hazine 500. ay M TL ; firma nakdi M TL | 10,29 ; 2,13 | 10,84 ; 2,52 |
+
+Eşli işsizlik farkı +18,1 kişi (std. hata 6,0; medyan −0,3; 22 oyunda arttı, 28'inde
+azaldı). Kapananlar: Ege tomruk 50, Marmara tomruk 49 kapanış; 3.952 duran tesis-ay ve 99
+kapanışın hepsinde maliyet gelen malın en ucuz varış fiyatının üstünde (kapanışta maliyet
+103–114, gelen 72–90). Başka tesis durmuyor. Girdi eksiğinin hepsi tomruk → kereste;
+130 aylık dökümde (50 oyun, kereste) 13–72. aylarda oyun başına 11.719 birim
+(13–24: 8.064, 25–36: 1.962, 37–48: 1.441, 49–60: 67, 61–72: 185), 72. aydan sonra 0.
+
+### Sayfalar
+
+Rapor ve harita sayfası yeni kodla üretildi, tarayıcıda açıldı: hata yok; kapanan orman
+haritada listeden düşüyor, duran orman 0 / 0 iş, fiyat ve bazla görünüyor. Raporun son
+sütununda (girdi nedenleri) girdisiz tesislerde boş hücre var; bu önceden de böyleydi.
+`kayit.js` sunucu ve kayıt olmadan açılamadı; kodu okundu: `market.price` etiketi var,
+bilinmeyen kod kendisiyle yazılır, karar kodları (`below_cost`, `cash_limit`) diğerleri gibi
+kod olarak görünür. Sermaye çağrısı ve yeniden başlama olay ya da kayıt sütunu değil;
+sayfalarda görünmüyor.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
