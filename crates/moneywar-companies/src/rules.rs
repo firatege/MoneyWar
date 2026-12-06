@@ -186,6 +186,10 @@ pub struct CompanyRules {
     /// fiyat şokları; yoksa oyun şanssızdır.
     #[serde(default)]
     pub luck: Option<crate::luck::LuckRules>,
+    /// Kötü hasatta beklenen talep düşmez (`market::learn`): toprağın tuttuğu
+    /// satış alıcının isteği sayılmaz. Yoksa (`false`) bugünkü kural.
+    #[serde(default)]
+    pub harvest_hold: bool,
 }
 
 impl CompanyRules {

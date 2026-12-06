@@ -4414,6 +4414,130 @@ var; yeni para yolu, denetim gerekir); (c) daha büyük maruziyet — zarar pay�
 yerine ciroya bağlamak (yalnız bir oran, ama sepet güvencelerine dokunur). (a) hem iflası
 hem karakter farkını anlamlı kılar: atılganın yoğun ve borçlu duruşu cezalandırılabilir.
 
+## Kuraklıktan sonra geri büyüme: kötü hasatta talep düşmez (`harvest_hold`; yazıldı, açılmadı), 2026-12-06
+
+Sonuç önce: **uzun açlık şokun kendisi değil, ölçüm hatasıydı.** Kötü hasatta tesisin
+satışı toprağın verdiği kadardır; tesis bu satışı "talep" diye öğrenince hedefi, hedef
+hasadı, hasat satışı küçültüyor ve kuraklık bitince geri dönecek bir talep kalmıyor.
+Düzeltme (`harvest_hold`) yazıldı; **anahtar kapalı** (`country.json` ve iz kayıtları
+değişmedi; `company-trace check` 100/100 ve 20/20). Anahtar şanssız ülke oyununu da
+değiştiriyor (`crisis` senaryosunun gıda krizi aynı türden bir hasat şoku), bu yüzden
+açmak ve izleri yeniden kaydetmek sahibin kararı.
+
+### Mekanizma (tohum 4, `baseline`, şans açık; ay ay döküm `target/backup/s35/`)
+
+- Akdeniz bahçesi 169–204. aylarda üç kuraklık yılı (hasat %70–75) yaşıyor. Beklenen
+  talep 20.391'den 6.197'ye, üretim 15.394'ten 5.171'e iniyor: %25'lik hasat kaybı %75'lik
+  küçülme. Sebep geri besleme: hedef = beklenen talep (`plan::target_output`), kötü hasatta
+  izin verilen ürün = hedef × hasat (`plan::input_limit`), satış = üretim, beklenen talep
+  satışa yaklaşıyor (`market::learn`). Her ay ×0,7–0,75.
+- Seviye kaybı **değil**: bahçe 438 → 348 iş yerinde kalıyor ama 70–100 işi dolduruyor.
+  Kapanış yok, kasa milyonlarca kuruş; fiyat (500–550) maliyetin (380–420) üstünde.
+- Yeniden başlama kuralı çalışıyor (205. ay "Hiring", 64 → 121 iş) ama ancak çökmüş
+  talebin istediği işe kadar.
+- Talebin geri gelmemesi ticaretten: satıcının dışarıya teklifi stok − (yerel sipariş +
+  %30) (`trade.rs:529`), kıtlık isteği satıcılara teklifiyle orantılı bölünüyor
+  (`trade.rs:423`), satıcının talebi yalnız gönderdiğini sayıyor. Küçülen bahçenin stoğu
+  yerel siparişin 1,3 katına yetmiyor, teklifi sıfır, kimse ondan istemiyor; üstelik yerel
+  gıda tesisi Ege'den ucuz alınca bölge alıcı sayılıyor (`trade.rs:294`) ve hiç satamıyor.
+  Kuraklıktan önce ayda ~14 bin meyve gönderen Akdeniz, sonra 0–500 gönderiyor. Alıcı
+  bölgeler (Marmara, İç Anadolu, Doğu, Güneydoğu) 4.000 sipariş edip ~1.500 alıyor; gıda
+  tesisleri 145 ay "girdinin yettiği kadar" çalışıyor (gıda %15–40).
+- Aynı yol pamukta (tohum 13, Akdeniz) ve tohum 12'de görüldü. Sınıflama: (i) seviye kaybı
+  değil, (ii) işler yeniden açılıyor ama talep kadar, (iii) talep çöküşü (satıcı tarafında
+  ölçülen talep), (iv) fiyat bantta değil. Kök (iii): kötü hasadın satışı talep sayılıyor.
+
+### Kural (`harvest_hold`; yokken oyun bit bit aynı)
+
+Kötü hasatta (bu ayın hasadı normalin altında) üretimi girdi sınırı tutan tesis
+(`InputLimited`) o ay satışından beklenen talebi düşürmez; talep yükselirse öğrenir
+(`market::outlook`). Hiç üretemeyen tesis zaten beklentisini donduruyordu (`Idle`); bu kural
+kısıtın hafif ucu, yeniden başlama kuralının (`Streaks::restarting`) talep tarafı. Yeni sayı
+yok. Kuraklık bitince beklenen talep eski yerinde, yeniden başlama işleri açıyor, stok
+dolunca teklif ve gönderiler dönüyor; alıcılar gerçekten başka satıcıya geçtiyse talep
+normal hızla iner.
+
+### Ölçüm (20 tohum × `baseline`+`together`, 500 ay; tablolar `target/backup/s35/out/table-s35.md`)
+
+Kontrol = şanssız (`country.json`); şans = s33'ün şansı; yastık = s34 İş A'nın meyve/pamuk
+dış satışı (commit'siz kopya). Kırılma = 24. aydan sonra gıda stoğu ya da sepet malı
+satışı %95'in altında (bölge-mal-ay).
+
+| ölçü (40 oyun) | kontrol (şanssız) | şans | şans + kural | şans + yastık | şans + yastık + kural |
+|---|---|---|---|---|---|
+| güvence kırılan oyun | 0/40 | 40/40 | 25/40 | 40/40 | 4/40 |
+| kırılan bölge-mal-ay /oyun: ort [en az–en çok]; ortanca | 0 [0–0]; 0 | 452 [52–1,207]; 416 | 20 [0–87]; 10 | 246 [1–932]; 174 | 1 [0–21]; 0 |
+| en derin bps (kırılan oyunların ortancası; en derin) | – | 4,763; 1,011 | 8,085; 6,926 | 6,144; 2,339 | 8,538; 8,341 |
+| en uzun kesintisiz ay (ortanca; en çok) | 0; 0 | 43; 135 | 4; 14 | 33; 159 | 0; 6 |
+| gıda en düşük bps (24+) | 14,308 [14,272–14,350] | 5,079 [1,011–8,073] | 9,302 [7,198–12,419] | 6,279 [2,339–9,620] | 11,561 [8,341–14,180] |
+| girdi eksiği 72+ birim/oyun | 0 [0–0] | 272,663 [37,694–580,610] | 23,988 [2,327–72,728] | 77,700 [3,250–276,612] | 1,031 [0–6,779] |
+| yenilmemiş durma/kapanma olayı (toplam; oyun) | 0; 0 | 1; 1 | 8; 2 | 8; 2 | 0; 0 |
+| işsiz 261–500 (kişi) | 1,825 [1,751–1,902] | 1,957 [1,732–2,346] | 1,860 [1,733–2,073] | 1,999 [1,742–2,305] | 1,890 [1,742–2,124] |
+| satılan M birim/yıl 261–500 | 9.824 [9.707–9.937] | 9.521 [9.071–9.856] | 9.786 [9.625–9.939] | 9.394 [8.876–9.723] | 9.663 [9.504–9.811] |
+| firma zarar payı ayı /oyun | 6 [0–20] | 1,224 [755–1,515] | 868 [513–1,175] | 1,120 [572–1,456] | 794 [481–1,134] |
+| iflas (toplam) | 0 | 0 | 0 | 0 | 0 |
+
+`baseline` ayrı (20 oyun; aynı sütunlar):
+
+| ölçü | kontrol | şans | şans + kural | şans + yastık | şans + yastık + kural |
+|---|---|---|---|---|---|
+| güvence kırılan oyun | 0/20 | 20/20 | 13/20 | 20/20 | 0/20 |
+| kırılan bölge-mal-ay /oyun: ort [en az–en çok]; ortanca | 0 [0–0]; 0 | 454 [64–1,074]; 394 | 17 [0–55]; 4 | 222 [1–679]; 166 | 0 [0–0]; 0 |
+| en uzun kesintisiz ay (ortanca; en çok) | 0; 0 | 43; 135 | 2; 10 | 33; 135 | 0; 0 |
+
+Kontrol ve kural kapalı koşular HEAD ile bayt bayt aynı; şanssız + kural da aynı (`cmp`).
+
+Kalan kırılmalar kuraklığın kendisi: en uzun 14 ay (yastıkla 6), en derin %69 (yastıkla
+%83); yerler aynı (meyve alan dört bölge). Yenilmemiş durmalar (şans+kural 2 oyunda 8
+tesis-ay) Marmara/Ege ormanı, maliyet en ucuz varışa eşit ya da 1–4 kuruş altında
+(92 / 92–94, 112 / 116); yastıklı şansta da aynı tür vardı, meyveyle ilgisi yok.
+
+**Şanssız oyunda:** `baseline`/`together` 20 tohumda kural açıkken bayt bayt aynı (hasat
+şoku yok). `crisis` senaryosunda (Karadeniz gıda arzı 61–66. ay %60) değişiyor: ülke izi
+`crisis` iki kural takımında, gıda izi `crisis` ve `dev-16..19-crisis` (10 iz) farklı.
+Örnek (ülke, `crisis`): Karadeniz bahçesi krizden önce 4.350 üretiyor; kuralsız krizden
+sonra 3.250–3.550'de kalıyor, kuralla 3.600–3.650; tarla 5.600 / 5.700. Yani aynı kusur
+daha küçük ölçekte; kural onu da azaltıyor. İzler yeniden kaydedilmedi.
+
+### Güvence testleri şans açıkken (`country.json`'a geçici kondu, geri alındı)
+
+Tam takım (`cargo test -p moneywar-companies`), üç geçici `country.json`: yalnız şans (s33),
+şans + kural, şans + yastık + kural. Kontrol (değişmemiş dosya): 536 / 536 geçti.
+
+| test | şans | şans + kural | şans + yastık + kural |
+|---|---|---|---|
+| `country::food_stays_available` | kırık (baseline 24. ay Marmara %70) | kırık (together 24. ay Doğu %94) | geçti |
+| `country::market_price_stops_only_beaten_plants` | kırık (25. ay Marmara gıda satışı %74) | kırık (162. ay Marmara kumaş girdi eksiği) | kırık (391. ay Doğu kumaş girdi eksiği) |
+| `country::market_prices_stay_in_their_band_and_move_slowly` | kırık (66. ay gıda fiyatı %8,7 oynadı) | kırık (30. ay gıda %5,2) | geçti |
+| `country::prices_stay_near_cost_and_move_slowly` (maliyet-artı kopya) | kırık | kırık | geçti |
+| `country::staffing_is_calm_and_waves_do_not_grow` | kırık (Marmara ham madde 60 dönüş, sınır 20) | kırık (56) | kırık (56) |
+| `public::the_state_builds_under_market_price_and_owns_the_new_levels` | geçti | geçti | kırık (son ayda başlayan kamu yapımı bitmedi) |
+| `luck::a_drought_does_not_starve_a_region_for_good` (yeni; kuralı kendi açar) | geçti | geçti | geçti |
+| `failure::a_tie_at_the_auction_is_broken_by_the_seeded_draw`, `luck::the_start_deal_keeps_totals`, `luck::empty_luck_changes_nothing`, `trace::the_quick_country_trace_matches_the_record` | kırık | kırık | kırık |
+
+Son satırdakiler şansın `country.json`'da olmasını varsaymıyor (şanssız ülke, eşit firmalar,
+kayıtlı iz); şansla kırılmaları beklenen. Toplam: şans 559 / 568, şans + kural 559 / 568,
+şans + yastık + kural 561 / 568. Hiçbir test değiştirilmedi.
+
+### Testler
+
+Yeni: `market::tests::a_bad_harvest_does_not_teach_lower_demand` (kötü hasatta sınırdaki
+tesisin beklentisi düşmez, yükselebilir; normal hasatta, sınırsızken ve kural yokken
+düşer), `tests/luck.rs::a_drought_does_not_starve_a_region_for_good` (tohum 4, bütün şans +
+kural, 500 ay: hiçbir bölgede gıda 24 aydan uzun %95'in altında kalmaz; kural kapalıyken
+49. ayda 25. ayına ulaşıp kırılıyor). Hiçbir güvence testi değişmedi; anahtarsız 536 test
+geçti.
+
+**Sahip adına verilen kararlar:** (a) kural anahtarlı, çünkü şanssız `crisis` oyunlarını da
+değiştiriyor; (b) yalnız hasat kısıtına uygulanır, girdi kıtlığına değil (girdi kıtlığı
+şanssız oyunda da oluyor, kereste ← tomruk; orada satış yine girdinin verdiği kadar ama
+ayrı ölçülmedi); (c) talep yalnız düşmez, yükselirse öğrenilir.
+
+**Sahibe:** `harvest_hold` + `luck` birlikte açılırsa sepet/gıda güvencesi 40 oyunun 25'inde
+kısa (en uzun 14 ay) kırılıyor; yastık da eklenirse 4'ünde (en uzun 6 ay). Açmak için:
+izleri yeniden kaydetmek ve kalan kısa kıtlığı kabul etmek ya da güvence testlerini şansla
+yeniden yazmak.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.

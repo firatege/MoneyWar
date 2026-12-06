@@ -6,7 +6,7 @@ mod common;
 
 use common::{play, scenario};
 use moneywar_companies::{
-    CompanyRules, EventKind, HarvestLuck, History, LuckRules, ShockRules, StartLuck, events,
+    CompanyRules, EventKind, HarvestLuck, History, Kind, LuckRules, ShockRules, StartLuck, events,
 };
 
 fn country() -> CompanyRules {
@@ -110,4 +110,40 @@ fn a_lucky_game_keeps_its_books_and_logs_its_shocks() {
         prev = Some(r);
     }
     assert!(seen.iter().all(|n| *n > 0), "{seen:?}");
+}
+
+/// Kuraklık geçici bir kıtlıktır (`harvest_hold`): kötü hasadın tuttuğu satış
+/// beklenen talebi düşürmez, hasat dönünce üretim de döner. Tohum 4'te bütün şansla
+/// (kural yokken gıda bir bölgede 135 ay üst üste ihtiyacın %95'inin altındaydı)
+/// hiçbir bölgede gıda stoğu, yerleşmeden sonra, bir kuraklık yılı ve bir yıl
+/// toparlanmadan (24 ay) uzun süre ihtiyacın %95'inin altında kalmaz.
+#[test]
+fn a_drought_does_not_starve_a_region_for_good() {
+    const LONGEST: u32 = 24;
+    let rules = CompanyRules {
+        harvest_hold: true,
+        ..lucky(4)
+    };
+    let h = play(&scenario("baseline"), &rules, 500);
+    let mut runs = [0_u32; 7];
+    let mut droughts = 0;
+    for r in h.reports().iter().skip(24) {
+        droughts += r
+            .luck
+            .harvests
+            .iter()
+            .filter(|s| s.spell.bps < 10_000)
+            .count();
+        for (run, region) in runs.iter_mut().zip(&r.regions) {
+            let food = region.markets.iter().find(|m| m.good == Kind::FOOD);
+            let is_short = food.is_some_and(|f| f.available * 10_000 < f.needed * 9_500);
+            *run = if is_short { *run + 1 } else { 0 };
+            let month = r.society.month;
+            assert!(
+                *run <= LONGEST,
+                "ay {month}: gıda {run} aydır %95'in altında"
+            );
+        }
+    }
+    assert!(droughts > 0, "oyunda kuraklık yok");
 }

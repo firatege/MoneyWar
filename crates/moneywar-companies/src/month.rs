@@ -501,7 +501,7 @@ impl Office<'_> {
             // kuralında bazı yine gerekir: maliyeti eski beklentilerledir.
             (spending.company, idle_cost(company, later.0, rules)?)
         } else {
-            let outlook = market::learn(&updated, later.0, shift.sale.demand, rules)?;
+            let outlook = market::outlook(&updated, later.0, (shift.sale.demand, plan), rules)?;
             // Pazar fiyatı kuralında fiyat ay sonunda pazardan gelir (`pricing`);
             // bu ayın fiyatından yaklaşır, maliyet-artı adımı atılmaz.
             let price = match rules.market_price {

@@ -6,7 +6,7 @@ use crate::{
     kinds::Input,
     kinds::TypeRules,
     math::{BPS, add, approach, mul, portions, ratio, share, step_size},
-    plan::{restock, target_output},
+    plan::{Decision, Plan, restock, target_output},
     setup::Conditions,
 };
 
@@ -174,6 +174,29 @@ pub(crate) struct Outlook {
     pub unit_cost: u64,
 }
 
+/// Beklentiler, bu ayın kadro planıyla (`plan`). `harvest_hold` kuralında: kötü
+/// hasatta (normalin altında) üretimi girdi sınırı tutan tesisin satışı
+/// toprağın verdiğidir, alıcının istediği değil; o ay beklenen talep düşmez
+/// (yükselebilir). Yoksa satış hedefi, hedef hasadı, hasat satışı küçültür ve
+/// bir yıllık kuraklık kalıcı küçülme olur. Hiç üretemeyen tesisin talebi zaten
+/// donar (`Idle`); bu, kısıtın hafif ucudur. Hasat normalken kural sorulmaz.
+pub(crate) fn outlook(
+    company: &Company,
+    now: &Conditions,
+    (demand, plan): (u64, &Plan),
+    rules: &TypeRules,
+) -> Result<Outlook, CompanyError> {
+    let is_crop_held = rules.harvest_hold
+        && plan.decision == Decision::InputLimited
+        && now.harvest_bps < u64::from(BPS);
+    let demand = if is_crop_held {
+        demand.max(company.expected_demand)
+    } else {
+        demand
+    };
+    learn(company, now, demand, rules)
+}
+
 /// `company`, bu ayın işçilerini ve işlerini içerir.
 pub(crate) fn learn(
     company: &Company,
@@ -332,6 +355,69 @@ mod tests {
             budget: 0,
         };
         assert_eq!(buy(&free, 0).unwrap().units, 5);
+    }
+
+    /// `harvest_hold`: kötü hasatta girdi sınırındaki tesisin beklenen talebi,
+    /// toprağın tuttuğu satışla düşmez (yükselebilir). Hasat normalken, tesis
+    /// sınırda değilken ya da kural yokken talep satışla düşer.
+    #[test]
+    fn a_bad_harvest_does_not_teach_lower_demand() {
+        let hold = rules().with_common(|c| CompanyRules {
+            harvest_hold: true,
+            ..c
+        });
+        let company = Company {
+            cash: 0,
+            stock: 0,
+            jobs: 100,
+            staff: 100,
+            skilled: 0,
+            capacity: 120,
+            level_places: 1,
+            project: None,
+            price: 1_163,
+            expected_demand: 2_800,
+            expected_yield_bps: 10_000,
+            expected_fill_bps: 10_000,
+            streaks: Streaks::default(),
+            profits: [0; PROFIT_MONTHS],
+            premium_bps: 0,
+            move_carry: 0,
+            staff_part: 0,
+            wanted: None,
+            grant: None,
+            founding: None,
+            public_grant: None,
+        };
+        let learned = |rules: &TypeRules, harvest_bps, decision, sold| {
+            let now = Conditions {
+                wage: 9_500,
+                other_wage: 9_500,
+                labor_wage: 9_500,
+                skilled_wages: [0, 0],
+                input_cost: 730,
+                outside_cost: 328,
+                priced_outside_cost: 328,
+                harvest_bps,
+                has_materials: true,
+                allowed: None,
+            };
+            let plan = Plan {
+                jobs: 70,
+                needed: 100,
+                decision,
+                streaks: Streaks::default(),
+            };
+            outlook(&company, &now, (sold, &plan), rules)
+                .unwrap()
+                .demand
+        };
+        let held = Decision::InputLimited;
+        assert_eq!(learned(&hold, 7_000, held, 1_960), 2_800);
+        assert!(learned(&hold, 7_000, held, 3_500) > 2_800);
+        assert!(learned(&hold, 10_000, held, 1_960) < 2_800);
+        assert!(learned(&hold, 7_000, Decision::Steady, 1_960) < 2_800);
+        assert!(learned(&rules(), 7_000, held, 1_960) < 2_800);
     }
 
     #[test]
