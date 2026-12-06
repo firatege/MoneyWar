@@ -1,8 +1,8 @@
 # Firma başının hamleleri (plan, 2026-12-07)
 
-**Durum: plan yazıldı; aşama 0 ölçüldü (davranış değişmedi). Kod yazılmadı.**
-Aşama 0 tasarımın bir parçasını çürüttü (bugünkü ülkede bahse girilecek açık yok,
-aşağıda §7). Bu yüzden 1. aşamaya (iskelet) başlanmadı; önce bu plan gözden geçirilmeli.
+**Durum: aşama 0 ölçüldü; aşama 1a (hamle iskeleti, saf yeniden düzenleme) yapıldı
+(§3.5).** Aşama 0 tasarımın bir parçasını çürüttü (bugünkü ülkede bahse girilecek açık
+yok, aşağıda §7); tahmin kısmı 1c'den önce yeniden ölçülecek.
 Önceki işlerin hepsi `company-rivals-plan.md` içinde. Burada yalnız "firmanın başındaki
 adam" fikri, hamleleri, mimarisi ve ölçüm var. Bütün sayılar oyun değeri; para kuruş
 olarak hesaplanır, tablolarda TL.
@@ -170,6 +170,44 @@ oyunculuda komut sunucuda sıraya girer ve herkeste aynı karede uygulanır.
 | `failure/auction.rs::bid/picks` | politika; `winners`, `rest` çözücü (aşama 1'in ikinci adımı) |
 | `credit::month::lines/lend` | bugün otomatik finansman; aşama 2'de `Borrow` hamlesi |
 | `growth::offers` (tesisin `wanted`'ı) | bağımsızlar için taban büyüme olarak kalır; firmalara `Venture` eklenir |
+
+### 3.5 Yapılan: aşama 1a iskeleti (2026-12-07)
+
+Saf yeniden düzenleme; davranış değişmedi (`company-trace check` kaydetmeden geçti).
+
+- **`moves.rs`**: `Move { Buy(Purchase), Build(Build), Refound(Build), Bid { firm, lot },
+  Borrow { firm, amount }, Hold { firm } }`. `choose::Move` ve `Bid` özelliği buraya
+  taşındı (`choose` yeniden dışa verir). Yeni hamle yeni kol olarak eklenir.
+- **`moves/observe.rs`**: `Observation` (ay, kasalar, defterler, türler, komşuluklar,
+  kura tohumu, ayın teklifleri hamle olarak) ve `Terms` (firmanın sınırları ve yedeği,
+  tesisin süren yapımı). Görünürlük sınırı (kasalar gizli) henüz uygulanmıyor.
+- **`moves/policy.rs`**: `Policy::choose(firm, kasa, açık teklifler, gözlem)`.
+  `CharacterPolicy` = bugünkü seçim (yedek, `rank`, `best_by`); `Orders` = emir listesi
+  (firmanın hâlâ açık olan ilk emri); `Script` = ay ay kaydedilmiş hamleler.
+- **Çözücü** `choose::select(politika, gözlem)`: bugünkü turlar (kural A, `best`:
+  geri ödeme, komşuluk, para, tohumlu kura). Kaynağa bakmaz; emirler de aynı turdan geçer.
+- **Kapı** `moves/gate.rs`: `validate(hamle, (gözlem, kurallar), bu ay kabul edilenler)
+  -> Result<Preview, Reason>` (uygulamadan; sebepler: firma/tesis yok, ayda tek iş,
+  tesis meşgul, geri ödeme sınırı, kasa yetmez, satılık değil, teklifle sayılar farklı,
+  otomatik), `admit` (sırayla), `apply` (`choose::pay`). Yerleşik politikanın her işi
+  `admit`'ten geçer; red bir hesap hatasıdır.
+- **`world/deal.rs`**: `deal` `world.rs`'ten taşındı (gözlem → politika ya da `Script`
+  → çözücü → kapı → bugünkü denetimler). `world.rs` 1307 → 1217 satır.
+- **Kayıt**: `MonthReport::moves` (`#[serde(skip)]`: JSON, iz, site ve günlük okuyucuları
+  değişmez), firma sırasıyla: kapı işi ya da `Hold`, açık artırmada kazanılan partiler
+  (`Bid`), borç (`Borrow`).
+- **Yalnız kaydedilen** (eski yolunda kalan): açık artırma (`failure/auction.rs`, firma
+  ölü firmanın partisine otomatik teklif verir) ve kredi (`credit::month::lines/lend`,
+  sınır kasaya eklenir, harcanınca borç yazılır). İkisi de kapıya girerse çözücüleri
+  (`winners`, ikinci fiyat; orantılı sınır) değişir; aşama 2'de `Borrow` gerçek hamle olur.
+- **Testler** (`moves/tests.rs`, `moves/replay_tests.rs`): kapı her sebebi verir ve
+  önizleme `apply`'ın kestiğine eşit; çakışan emirler bugünkü kuralla ayrılır, sıra
+  önemsiz; yerleşik politika HEAD'deki seçimin kopyasıyla aynı seçimleri verir
+  (özellik testi) ve seçimleri emir olarak verilince aynısı çıkar; ülke senaryosunda
+  (baseline, together) 120 ayın kayıttaki hamleleri `Script` ile oynatılınca aynı dünya
+  ve aynı kayıt.
+- **Yapılmadı**: oyuncu girdisi, ağ, `Deserialize` (Purchase/Build/Lot yalnız
+  `Serialize`), aylık karma, görünürlük sınırı.
 
 **Bit bit aynı kalması gerekenler (iskelet adımı):** anahtar yokken ve anahtar boş
 (`"moves": {}`) iken: bütün `MonthReport` alanları ve sıraları, olaylar, `company-trace
