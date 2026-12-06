@@ -13,6 +13,7 @@
 mod books;
 mod capital;
 mod catalog;
+mod character;
 mod chart;
 mod choose;
 mod company;
@@ -50,6 +51,7 @@ mod trade;
 mod world;
 
 pub use catalog::Names;
+pub use character::{CharacterRules, DealKind, Goal, Prefer};
 pub use choose::DealRules;
 pub use company::{Company, Founding, Grant, Materials, Plant, Project};
 pub use error::CompanyError;

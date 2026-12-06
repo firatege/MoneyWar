@@ -427,3 +427,99 @@ fn public_levels_are_sold_only_where_the_state_sells() {
     assert!(check_with(&selling));
     assert!(!check_with(&[]), "satılık olmayan tesisten kamu satışı");
 }
+
+/// Firma 1'in karakteri: sınırlar `limits`, yedek başlangıç kasasının tamamı.
+fn with_character(limits: (u32, u32), reserve_bps: u32) -> FirmRules {
+    let plain = crate::CharacterRules {
+        name: "bugünkü".into(),
+        payback_months: 96,
+        bad_payback_months: 120,
+        reserve_bps: 0,
+        goal: crate::Goal::Payback,
+        prefer: crate::Prefer::default(),
+    };
+    let own = crate::CharacterRules {
+        name: "karakter".into(),
+        payback_months: limits.0,
+        bad_payback_months: limits.1,
+        reserve_bps,
+        ..plain.clone()
+    };
+    FirmRules {
+        characters: Some(vec![plain, own]),
+        ..firm_rules()
+    }
+}
+
+fn offer_as(rules: &FirmRules, firm: usize, plant: &Plant) -> Option<Purchase> {
+    let deals = deal_rules();
+    let buying = rules.purchase.unwrap();
+    let local = local(vec![plant.clone()]);
+    offer(
+        (firm, 2, 0, Kind::FOOD),
+        (plant, &free(), false),
+        (&site(&local), &book()),
+        (rules, &deals, &buying),
+        500,
+    )
+    .unwrap()
+}
+
+/// Karakterin sınırları ortak sınırın yerine geçer: 71 aylık iş temkinliye (64)
+/// uzun; 94 / 141 aylık iş ortak sınırı (96 / 120) geçemez, atılgan (144 / 180)
+/// alır. Karaktersiz kurallarda aynı firma ortak sınırla kalır.
+#[test]
+fn a_character_judges_with_its_own_limits() {
+    let careful = with_character((64, 80), 0);
+    assert_eq!(offer_as(&careful, 1, &plant(80)), None);
+    assert_eq!(
+        offer_as(&firm_rules(), 1, &plant(80)).map(|d| d.payback),
+        Some(71)
+    );
+    let bold = with_character((144, 180), 0);
+    assert_eq!(offer_as(&bold, 1, &plant(60)).map(|d| d.payback), Some(94));
+    assert_eq!(offer_as(&firm_rules(), 1, &plant(60)), None);
+}
+
+/// Yedek isteğe bağlı işe harcanmaz: teklif yalnız kasanın yedek dışı kısmı
+/// fiyata yetiyorsa verilir; kontrol de aynı sınırı sınar.
+#[test]
+fn the_reserve_limits_offers_and_the_check() {
+    let rules = with_character((96, 120), 10_000);
+    let reserve = rules.reserve(1);
+    assert!(reserve > 0);
+    let (locals, owners) = market();
+    let firms = |fund: u64| vec![Firm { fund: 1_000 }, Firm { fund }];
+    let count = |fund: u64| {
+        let (deals, buying) = (deal_rules(), rules.purchase.unwrap());
+        let books = books();
+        let found = offers(
+            (&firms(fund), &owners, &[]),
+            (&sites(&locals), &books),
+            (&rules, &deals, &buying),
+            (500, 12),
+        )
+        .unwrap();
+        found.iter().filter(|d| d.firm == 1).count()
+    };
+    assert_eq!(count(reserve + 280), 0);
+    assert_eq!(count(reserve + 281), 7);
+    let good = [deal(1, 3)];
+    let after = apply(&owners, &good).unwrap();
+    let check_with = |fund: u64| {
+        let (deals, buying) = (deal_rules(), rules.purchase.unwrap());
+        let books = books();
+        let all = ((&rules, &deals, &buying), 500);
+        let place = (&sites(&locals), &books);
+        check(
+            (&owners, &after, &[]),
+            place,
+            (&firms(fund), &good),
+            all,
+            12,
+        )
+        .is_ok()
+    };
+    assert!(check_with(reserve + 281));
+    assert!(!check_with(reserve + 280), "yedeğe dokunuldu");
+}

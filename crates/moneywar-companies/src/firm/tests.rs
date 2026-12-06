@@ -42,6 +42,7 @@ fn rules() -> FirmRules {
         purchase: None,
         tie_seed: None,
         failure: None,
+        characters: None,
     }
 }
 

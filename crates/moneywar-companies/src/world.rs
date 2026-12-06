@@ -616,7 +616,7 @@ impl Simulation {
         let builds = [builds, founds].concat();
         let neighbors = self.trade.as_ref().map_or(&[][..], |t| &t.neighbors);
         let offered = (&purchases[..], &builds[..]);
-        let draw = (firm_rules.tie_seed, month);
+        let draw = (firm_rules.tie_seed, month, &crate::character::tastes(food)?);
         let decided = choose::decide((firms, reports), (owners, &kinds), offered, neighbors, draw)?;
         let Decided {
             firms: funds,

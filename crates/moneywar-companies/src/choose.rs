@@ -16,6 +16,7 @@ use serde::Deserialize;
 
 use crate::{
     Build, CompanyError, Firm, FirmReport, Kind, Purchase,
+    character::{DealKind, Goal, Taste, Tastes},
     company::Local,
     firm::{Kinds, Owners},
     holdings::holds_kind,
@@ -69,6 +70,8 @@ pub(crate) trait Bid {
     fn kind(&self) -> Kind;
     fn payback(&self) -> u32;
     fn money(&self) -> u64;
+    fn gain(&self) -> u64;
+    fn deal(&self) -> DealKind;
 }
 
 impl Bid for Purchase {
@@ -90,6 +93,12 @@ impl Bid for Purchase {
     fn money(&self) -> u64 {
         self.price
     }
+    fn gain(&self) -> u64 {
+        self.gain
+    }
+    fn deal(&self) -> DealKind {
+        DealKind::Buy
+    }
 }
 
 impl Bid for Build {
@@ -110,6 +119,12 @@ impl Bid for Build {
     }
     fn money(&self) -> u64 {
         self.cost
+    }
+    fn gain(&self) -> u64 {
+        self.gain
+    }
+    fn deal(&self) -> DealKind {
+        DealKind::Build
     }
 }
 
@@ -147,6 +162,12 @@ impl Bid for Move {
     }
     fn money(&self) -> u64 {
         self.bid().money()
+    }
+    fn gain(&self) -> u64 {
+        self.bid().gain()
+    }
+    fn deal(&self) -> DealKind {
+        self.bid().deal()
     }
 }
 
@@ -205,11 +226,40 @@ pub(crate) fn best<'a, T: Bid>(
     is_near: impl Fn(&T) -> bool,
     lot: impl Fn(&T) -> Option<u64>,
 ) -> Pick<'a, T> {
-    let Some(shortest) = offers.iter().map(|offer| offer.payback()).min() else {
+    best_by(
+        offers,
+        |offer| (0, u64::from(offer.payback())),
+        is_near,
+        lot,
+    )
+}
+
+/// Firmanın karakterine göre sıralama anahtarı (küçük önce): tercihine uyan iş
+/// önce, sonra amacı (en kısa geri ödeme ya da en büyük kazanç). Karakter
+/// yoksa bugünkü kural: yalnız geri ödeme.
+pub(crate) fn rank<T: Bid + ?Sized>(offer: &T, taste: Option<&Taste>) -> (u8, u64) {
+    let Some(taste) = taste else {
+        return (0, u64::from(offer.payback()));
+    };
+    let tier = u8::from(!taste.likes(offer.deal(), offer.region(), offer.kind()));
+    match taste.goal {
+        Goal::Payback => (tier, u64::from(offer.payback())),
+        Goal::Gain => (tier, u64::MAX - offer.gain()),
+    }
+}
+
+/// `best` gibi, ama ilk ölçüt `key`'in en küçüğü (geri ödeme yerine).
+pub(crate) fn best_by<'a, T: Bid>(
+    offers: &[&'a T],
+    key: impl Fn(&T) -> (u8, u64),
+    is_near: impl Fn(&T) -> bool,
+    lot: impl Fn(&T) -> Option<u64>,
+) -> Pick<'a, T> {
+    let Some(shortest) = offers.iter().map(|offer| key(offer)).min() else {
         return Pick::One(None);
     };
     let first: Vec<&T> = (offers.iter().copied())
-        .filter(|offer| offer.payback() == shortest)
+        .filter(|offer| key(offer) == shortest)
         .collect();
     let near: Vec<&T> = (first.iter().copied())
         .filter(|offer| is_near(offer))
@@ -249,7 +299,7 @@ pub(crate) fn decide(
     (owners, kinds): (&Owners, &Kinds),
     (purchases, builds): (&[Purchase], &[Build]),
     neighbors: &[(Region, Region)],
-    (tie_seed, month): (Option<u64>, u32),
+    (tie_seed, month, tastes): (Option<u64>, u32, &Tastes),
 ) -> Result<Decided, CompanyError> {
     let at = |offer: &Move| (offer.firm(), offer.region(), offer.kind());
     let near = |offer: &Move| is_near(at(offer), (owners, kinds), neighbors);
@@ -259,7 +309,7 @@ pub(crate) fn decide(
         .collect();
     let mut month = Month::default();
     loop {
-        let next = round(firms, &offers, &month, (&near, &lot));
+        let next = round((firms, tastes), &offers, &month, (&near, &lot));
         let last = next.named == 0;
         month = month.with(next);
         if last {
@@ -319,6 +369,7 @@ impl Month {
                 firms: self.ties.firms + round.ties.firms,
                 regions: self.ties.regions + round.ties.regions,
                 drawn: self.ties.drawn + round.ties.drawn,
+                contested: self.ties.contested + round.ties.contested,
             },
         }
     }
@@ -327,20 +378,28 @@ impl Month {
 /// Seçimin sıralaması: komşu kuralı ve kura.
 type Rank<'a> = (&'a dyn Fn(&Move) -> bool, &'a dyn Fn(&Move) -> Option<u64>);
 
-/// Bir tur: işi olmayan firmaların seçimleri ve her seçilen tesiste en iyisi.
-/// Sonuç firma numarasına ya da listelerin sırasına bakmaz.
-fn round(firms: &[Firm], offers: &[Move], month: &Month, (near, lot): Rank<'_>) -> Round {
+/// Bir tur: işi olmayan firmaların seçimleri (karakterine göre; kasasının
+/// yedeği dışında kalanı yeten teklifler) ve her seçilen tesiste en iyisi
+/// (bugünkü kural). Sonuç firma numarasına ya da listelerin sırasına bakmaz.
+fn round(
+    (firms, tastes): (&[Firm], &Tastes),
+    offers: &[Move],
+    month: &Month,
+    (near, lot): Rank<'_>,
+) -> Round {
     let mut ties = Ties::default();
     let mut choices: Vec<&Move> = Vec::new();
     for (firm, state) in firms.iter().enumerate() {
         if month.has_deal(firm) {
             continue;
         }
+        let taste = tastes.of(firm);
+        let spend = taste.map_or(state.fund, |t| t.spendable(state.fund));
         let mine: Vec<&Move> = (offers.iter())
-            .filter(|offer| offer.firm() == firm && offer.money() <= state.fund)
+            .filter(|offer| offer.firm() == firm && offer.money() <= spend)
             .filter(|offer| !month.is_taken((offer.region(), offer.plant())))
             .collect();
-        match best(&mine, near, lot) {
+        match best_by(&mine, |offer| rank(offer, taste), near, lot) {
             Pick::One(choice) => choices.extend(choice),
             Pick::Drawn(choice) => {
                 ties.drawn += 1;
@@ -358,6 +417,7 @@ fn round(firms: &[Firm], offers: &[Move], month: &Month, (near, lot): Rank<'_>) 
         let rivals: Vec<&Move> = (choices.iter().copied())
             .filter(|m| (m.region(), m.plant()) == facility)
             .collect();
+        ties.contested += u32::from(rivals.len() > 1);
         match best(&rivals, near, lot) {
             Pick::One(choice) => deals.extend(choice.cloned()),
             Pick::Drawn(choice) => {

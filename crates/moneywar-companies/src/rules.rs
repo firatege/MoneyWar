@@ -11,8 +11,8 @@ pub use crate::catalog::{
     Shipping, StartRules,
 };
 use crate::{
-    CompanyError, DealRules, FailureRules, ForeignRules, MarketPriceRules, PurchaseRules,
-    StateRules, WageResponseRules, kinds::Types, math::BPS,
+    CharacterRules, CompanyError, DealRules, FailureRules, ForeignRules, MarketPriceRules,
+    PurchaseRules, StateRules, WageResponseRules, kinds::Types, math::BPS,
 };
 
 /// Para ve verim için üst sınır; toplum simülasyonununkiyle aynıdır.
@@ -64,6 +64,10 @@ pub struct FirmRules {
     /// (`failure`). Yoksa ikisi de yoktur.
     #[serde(default)]
     pub failure: Option<FailureRules>,
+    /// Firma karakterleri, firma sırasıyla (`character`); yoksa her firma ortak
+    /// kuralla (`deals`) çalışır.
+    #[serde(default)]
+    pub characters: Option<Vec<CharacterRules>>,
 }
 
 /// Bölgeler arası ticaret; taşıma ücreti malın kuralındadır (`GoodRules.trade`).
@@ -286,6 +290,7 @@ impl CompanyRules {
         self.validate_types()?;
         self.validate_trade()?;
         self.validate_firms()?;
+        crate::character::validate(self)?;
         self.validate_months()?;
         if let Some(market) = &self.market_price {
             market.validate()?;

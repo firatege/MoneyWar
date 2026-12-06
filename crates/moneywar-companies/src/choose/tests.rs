@@ -156,7 +156,7 @@ fn decided(funds: &[u64], purchases: &[Purchase], builds: &[Build]) -> Decided {
         (&owners(), &kinds()),
         (purchases, builds),
         &[],
-        (None, 30),
+        (None, 30, &Tastes::default()),
     )
     .unwrap()
 }
@@ -176,7 +176,14 @@ fn one_move_per_firm_and_per_region_paid_from_the_fund() {
     assert_eq!(d.firms[0].fund, 700);
     assert_eq!((d.firms[1].fund, d.reports[1].invested), (900, 100));
     assert_eq!((d.reports[0].bought, d.reports[0].closing), (300, 700));
-    assert_eq!(d.ties, Ties::default());
+    // İki firma bölge 1'i istedi: bir yarış, eşitlik yok.
+    assert_eq!(
+        d.ties,
+        Ties {
+            contested: 1,
+            ..Ties::default()
+        }
+    );
     // Kasası yetmeyenin teklifi sayılmaz.
     let poor = decided(&[299, 1_000], &offers, &builds);
     assert_eq!(poor.bought, vec![offers[1].clone()]);
@@ -199,7 +206,8 @@ fn ties_between_offers_and_between_firms_are_counted_and_nobody_is_chosen() {
         Ties {
             firms: 1,
             regions: 0,
-            drawn: 0
+            drawn: 0,
+            contested: 0,
         }
     );
     let rivals = [purchase(0, 1, 40, 300), purchase(1, 1, 40, 300)];
@@ -210,7 +218,8 @@ fn ties_between_offers_and_between_firms_are_counted_and_nobody_is_chosen() {
         Ties {
             firms: 0,
             regions: 1,
-            drawn: 0
+            drawn: 0,
+            contested: 1,
         }
     );
     assert_eq!((d.firms[0].fund, d.firms[1].fund), (1_000, 1_000));
@@ -223,7 +232,7 @@ fn ties_between_offers_and_between_firms_are_counted_and_nobody_is_chosen() {
             (&owners(), &kinds()),
             (offers, &[]),
             &[],
-            (Some(5), 30),
+            (Some(5), 30, &Tastes::default()),
         )
         .unwrap()
     };
@@ -235,7 +244,8 @@ fn ties_between_offers_and_between_firms_are_counted_and_nobody_is_chosen() {
             Ties {
                 firms: 0,
                 regions: 0,
-                drawn: 1
+                drawn: 1,
+                contested: 0,
             }
         )
     );
@@ -370,7 +380,14 @@ fn a_firm_that_loses_moves_on_to_its_next_offer() {
     let mut got: Vec<(usize, usize)> = d.bought.iter().map(|p| (p.firm, p.region)).collect();
     got.sort_unstable();
     assert_eq!(got, [(0, 1), (1, 3), (2, 2)]);
-    assert_eq!(d.ties, Ties::default());
+    // Bölge 1'de firma 0 ve 1 yarıştı.
+    assert_eq!(
+        d.ties,
+        Ties {
+            contested: 1,
+            ..Ties::default()
+        }
+    );
     // Üç tur: 1. turda bölge 1 → firma 0, bölge 5 → firma 3; 2. turda firma 1
     // ve 2 bölge 2'de karşılaşır, firma 2 kazanır; 3. turda firma 1 bölge 3'ü alır.
     let chain = [
@@ -483,7 +500,7 @@ fn decide_with(
         (&owners(), &kinds()),
         (bought, built),
         &[],
-        (seed, 30),
+        (seed, 30, &Tastes::default()),
     )
     .unwrap()
 }
@@ -540,5 +557,143 @@ proptest! {
             })
             .count();
         prop_assert_eq!(left, 0, "kurayla işi olmayan firmanın teklifi kalmaz");
+    }
+}
+
+/// Karakterli karar: `tastes` firma sırasıyla.
+fn decided_as(
+    funds: &[u64],
+    (bought, built): (&[Purchase], &[Build]),
+    tastes: Vec<Taste>,
+) -> Decided {
+    let firms: Vec<Firm> = funds.iter().map(|fund| Firm { fund: *fund }).collect();
+    let reports: Vec<FirmReport> = funds.iter().map(|fund| report(*fund)).collect();
+    decide(
+        (&firms, &reports),
+        (&owners(), &kinds()),
+        (bought, built),
+        &[],
+        (Some(47), 30, &Tastes::new(tastes)),
+    )
+    .unwrap()
+}
+
+fn gained(p: &Purchase, gain: u64) -> Purchase {
+    Purchase { gain, ..p.clone() }
+}
+
+fn taste(goal: Goal) -> Taste {
+    Taste {
+        goal,
+        ..Taste::default()
+    }
+}
+
+/// Amaç: `payback` en kısa geri ödemeyi (bugünkü kural), `gain` en büyük
+/// kazancı seçer; karaktersiz firma bugünkü gibi.
+#[test]
+fn the_goal_decides_between_quick_and_big() {
+    let quick = gained(&purchase(0, 1, 40, 100), 10);
+    let big = gained(&purchase(0, 2, 80, 100), 30);
+    let offers = [quick.clone(), big.clone()];
+    let pick = |tastes| decided_as(&[1_000], (&offers, &[]), tastes).bought;
+    assert_eq!(pick(vec![taste(Goal::Payback)]), vec![quick.clone()]);
+    assert_eq!(pick(vec![taste(Goal::Gain)]), vec![big]);
+    assert_eq!(pick(Vec::new()), vec![quick]);
+}
+
+/// Tercih önce gelir: kurdurma isteyen daha kısa geri ödemeli satın almayı
+/// bırakır; tür ve bölge tercihi de öyle; tercihe uyan yoksa diğerlerine bakar.
+#[test]
+fn a_preference_comes_before_the_goal() {
+    let buy = purchase(0, 1, 40, 100);
+    let make = build(0, 2, 70, 100);
+    let builder = Taste {
+        deal: Some(DealKind::Build),
+        ..Taste::default()
+    };
+    let d = decided_as(
+        &[1_000],
+        (std::slice::from_ref(&buy), std::slice::from_ref(&make)),
+        vec![builder.clone()],
+    );
+    assert_eq!((d.bought.len(), d.builds), (0, vec![make]));
+    let d = decided_as(&[1_000], (std::slice::from_ref(&buy), &[]), vec![builder]);
+    assert_eq!(d.bought, vec![buy.clone()]);
+    let grain = raw(&purchase(0, 3, 60, 100));
+    let farmer = Taste {
+        kinds: vec![Kind::RAW.index()],
+        ..Taste::default()
+    };
+    let d = decided_as(&[1_000], (&[buy.clone(), grain.clone()], &[]), vec![farmer]);
+    assert_eq!(d.bought, vec![grain]);
+    let local = Taste {
+        regions: vec![5],
+        ..Taste::default()
+    };
+    let home = purchase(0, 5, 90, 100);
+    let d = decided_as(&[1_000], (&[buy, home.clone()], &[]), vec![local]);
+    assert_eq!(d.bought, vec![home]);
+}
+
+/// Yedek isteğe bağlı işe harcanmaz: kasa 1.000, yedek 800 → 200'ü aşan teklif
+/// sayılmaz; firma ucuz teklife geçer.
+#[test]
+fn the_reserve_is_not_spent() {
+    let dear = purchase(0, 1, 40, 300);
+    let cheap = purchase(0, 2, 60, 200);
+    let careful = Taste {
+        reserve: 800,
+        ..Taste::default()
+    };
+    let d = decided_as(
+        &[1_000],
+        (&[dear.clone(), cheap.clone()], &[]),
+        vec![careful],
+    );
+    assert_eq!(d.bought, vec![cheap]);
+    assert_eq!(d.firms[0].fund, 800);
+    let d = decided_as(
+        &[1_000],
+        (std::slice::from_ref(&dear), &[]),
+        vec![Taste::default()],
+    );
+    assert_eq!(d.bought, vec![dear]);
+}
+
+/// Bir tesiste yarışan firmalardan bugünkü kuralla (en kısa geri ödeme) biri
+/// kazanır: kazanç peşindeki firma kaybeder ve sıradakine geçer.
+#[test]
+fn rivals_at_a_facility_are_still_judged_by_payback() {
+    let wanted = gained(&purchase(0, 1, 80, 100), 30);
+    let fallback = gained(&purchase(0, 2, 90, 100), 5);
+    let rival = purchase(1, 1, 50, 100);
+    let offers = [wanted, fallback.clone(), rival.clone()];
+    let tastes = vec![taste(Goal::Gain), taste(Goal::Payback)];
+    let d = decided_as(&[1_000, 1_000], (&offers, &[]), tastes);
+    let mut got = d.bought.clone();
+    got.sort_by_key(|p| p.firm);
+    assert_eq!(got, vec![fallback, rival]);
+    assert_eq!(d.ties.contested, 1);
+}
+
+proptest! {
+    /// Bugünkü kuralın karakteri (en kısa geri ödeme, yedeksiz, tercihsiz) ile
+    /// karaktersiz karar aynıdır; karakterli karar da liste sırasına bakmaz.
+    #[test]
+    fn a_plain_character_decides_like_no_character(case in case()) {
+        let same: Vec<usize> = (0..4).collect();
+        let plain = moves(&case, &same);
+        let (bought, built, funds) = &plain;
+        let a = decided_as(funds, (bought, built), Vec::new());
+        let b = decided_as(funds, (bought, built), vec![Taste::default(); 4]);
+        prop_assert_eq!(deals(&a, &same), deals(&b, &same));
+        let mixed = vec![taste(Goal::Gain), Taste { reserve: 1, ..Taste::default() },
+            Taste { deal: Some(DealKind::Build), ..Taste::default() }, Taste::default()];
+        let c = decided_as(funds, (bought, built), mixed.clone());
+        let rev: Vec<Purchase> = bought.iter().rev().cloned().collect();
+        let rev_b: Vec<Build> = built.iter().rev().cloned().collect();
+        let d = decided_as(funds, (&rev, &rev_b), mixed);
+        prop_assert_eq!(deals(&c, &same), deals(&d, &same));
     }
 }

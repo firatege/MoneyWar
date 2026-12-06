@@ -154,9 +154,10 @@ fn offer(
         return Ok(None);
     };
     let bad = share(gain, deals.bad_demand_bps)?;
+    let (normal, worst) = firms.limits(deals, firm);
     let limits = (
-        stake::payback(price, gain, 0, deals.payback_months),
-        stake::payback(price, bad, 0, deals.bad_payback_months),
+        stake::payback(price, gain, 0, normal),
+        stake::payback(price, bad, 0, worst),
     );
     let (Some(payback), Some(_)) = limits else {
         return Ok(None);
@@ -209,7 +210,8 @@ pub(crate) fn offers(
                 }
                 let (place, sold) = ((&sites[region], book), (pair.0, pair.1, from_state));
                 let offer = offer((firm, region, at, kind), sold, place, rules, step_bps)?;
-                found.extend(offer.filter(|offer| offer.price <= state.fund));
+                let spend = rules.0.spendable(firm, state.fund);
+                found.extend(offer.filter(|offer| offer.price <= spend));
             }
         }
     }
@@ -392,6 +394,7 @@ fn is_fair(
     };
     let bad = gain * i128::from(deals.bad_demand_bps) / i128::from(BPS);
     let months = |gain: i128| wide(deal.price).div_ceil(gain.unsigned_abs().max(1));
+    let (normal, worst) = firm_rules.limits(deals, deal.firm);
     deal.kind == plant.kind
         && c.project.is_none()
         && c.grant.is_none()
@@ -404,10 +407,10 @@ fn is_fair(
         && price == wide(deal.price)
         && gain == i128::from(deal.gain)
         && months(gain) == u128::from(deal.payback)
-        && months(gain) <= u128::from(deals.payback_months)
+        && months(gain) <= u128::from(normal)
         && bad > 0
-        && months(bad) <= u128::from(deals.bad_payback_months)
-        && deal.price <= firm.fund
+        && months(bad) <= u128::from(worst)
+        && deal.price <= firm_rules.spendable(deal.firm, firm.fund)
 }
 
 /// Yalnız satın alınan seviyeler satıcıdan (bağımsızlar ya da devlet) alıcıya

@@ -248,9 +248,10 @@ fn offer(
     };
     let cost = found.money()?;
     let bad = share(gain, deals.bad_demand_bps)?;
+    let (normal, worst) = firms.limits(deals, firm);
     let limits = (
-        stake::payback(cost, gain, build_months, deals.payback_months),
-        stake::payback(cost, bad, build_months, deals.bad_payback_months),
+        stake::payback(cost, gain, build_months, normal),
+        stake::payback(cost, bad, build_months, worst),
     );
     let (Some(payback), Some(_)) = limits else {
         return Ok(None);
@@ -284,7 +285,8 @@ pub(crate) fn offers(
                 };
                 let place = (firm, region, at, plant.kind);
                 let offer = offer(place, prospect, rules)?;
-                found.extend(offer.filter(|offer| offer.cost <= state.fund));
+                let spend = rules.0.spendable(firm, state.fund);
+                found.extend(offer.filter(|offer| offer.cost <= spend));
             }
         }
     }
@@ -613,21 +615,23 @@ fn is_allowed(
     let Some(firm) = record.firm else {
         return waited && record.waited >= wait;
     };
-    let (Some(state), Some(deals)) = (
+    let (Some(state), Some(rules), Some(deals)) = (
         firms.get(firm),
+        firm_rules,
         firm_rules.and_then(|rules| rules.deals.as_ref()),
     ) else {
         return false;
     };
+    let (normal, worst) = rules.limits(deals, firm);
     let gain = u128::from(record.profit);
     let bad = gain * u128::from(deals.bad_demand_bps) / u128::from(BPS);
     let months = |gain: u128| {
         (gain > 0).then(|| u128::from(record.money).div_ceil(gain) + u128::from(build_months))
     };
     waited
-        && record.money <= state.fund
-        && months(gain).is_some_and(|m| m <= u128::from(deals.payback_months))
-        && months(bad).is_some_and(|m| m <= u128::from(deals.bad_payback_months))
+        && record.money <= rules.spendable(firm, state.fund)
+        && months(gain).is_some_and(|m| m <= u128::from(normal))
+        && months(bad).is_some_and(|m| m <= u128::from(worst))
 }
 
 /// Kaydın, `prospect` kullanılmadan yeniden hesaplanışı (bekleme kayıttan).

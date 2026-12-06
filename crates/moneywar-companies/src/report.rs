@@ -322,6 +322,10 @@ pub struct Ties {
     pub regions: u32,
     /// Kurallardaki kura tohumuyla çözülen eşitlikler (firma ve tesis seçimleri).
     pub drawn: u32,
+    /// Birden çok firmanın aynı tesisi seçtiği yarışlar (ölçüm için; kayda
+    /// yazılmaz).
+    #[serde(skip)]
+    pub contested: u32,
 }
 
 /// `worlds[0]` başlangıçtır; `reports[i]`, `worlds[i]`'den sonraki aydır.

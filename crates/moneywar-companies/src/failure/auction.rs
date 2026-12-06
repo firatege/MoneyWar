@@ -118,9 +118,10 @@ pub(crate) fn floor(
     purchase::price(purchase::worth(plant, book)?, (k, total), floor_bps)
 }
 
-/// Firmanın teklifi: kazancından iki geri ödeme sınırını geçen en yüksek fiyat,
-/// `min(kazanç × payback_months, kötü kazanç × bad_payback_months)`, kasasıyla
-/// sınırlı; tabanın altındaysa yok.
+/// Firmanın teklifi: kazancından iki geri ödeme sınırını (karakteri varsa
+/// onunkini) geçen en yüksek fiyat, `min(kazanç × payback_months, kötü kazanç ×
+/// bad_payback_months)`, kasasının yedek dışı kısmıyla sınırlı; tabanın
+/// altındaysa yok.
 pub(crate) fn bid(
     (firm, fund): (usize, u64),
     (plant, held, site): (&Plant, &Holdings, &Site<'_>),
@@ -136,9 +137,9 @@ pub(crate) fn bid(
         return Ok(None);
     };
     let bad = share(gain, rules.deals.bad_demand_bps)?;
-    let value = (gain.saturating_mul(u64::from(rules.deals.payback_months)))
-        .min(bad.saturating_mul(u64::from(rules.deals.bad_payback_months)));
-    let offer = value.min(fund);
+    let (normal, worst) = rules.firms.limits(rules.deals, firm);
+    let value = (gain.saturating_mul(u64::from(normal))).min(bad.saturating_mul(u64::from(worst)));
+    let offer = value.min(rules.firms.spendable(firm, fund));
     Ok((offer > 0 && offer >= floor).then_some(offer))
 }
 

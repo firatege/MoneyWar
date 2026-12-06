@@ -343,3 +343,56 @@ fn a_firm_can_pay_for_a_raw_build() {
         "para gıda tesisine geçti"
     );
 }
+
+/// Karakterli kurallar: firma 1'in sınırları `limits`, firma 0 ortak kuralla.
+fn bold_rules(limits: (u32, u32)) -> FirmRules {
+    let plain = crate::CharacterRules {
+        name: "bugünkü".into(),
+        payback_months: 96,
+        bad_payback_months: 120,
+        reserve_bps: 0,
+        goal: crate::Goal::Payback,
+        prefer: crate::Prefer::default(),
+    };
+    let own = crate::CharacterRules {
+        payback_months: limits.0,
+        bad_payback_months: limits.1,
+        ..plain.clone()
+    };
+    let rules = firm_rules();
+    let count = rules.input_bps.len();
+    let mut all = vec![plain; count];
+    all[1] = own;
+    FirmRules {
+        characters: Some(all),
+        ..rules
+    }
+}
+
+/// Kurdurmada da karakterin sınırları geçer: 106 ay (kötü durumda 206) ortak
+/// sınırı (96 / 120) aşar, 240 / 240 sınırlı karakter kurdurur; temkinli
+/// (64 / 80) 73 aylık işi bırakır. Karaktersiz kurallarda aynı firma ortak sınırla.
+#[test]
+fn a_character_builds_within_its_own_limits() {
+    let as_firm = |rules: &FirmRules, firm: usize, plant: Plant| {
+        let deals = deal_rules();
+        let local = local(plant);
+        let pair = (&local.facilities[0], &free());
+        offer(
+            (firm, 1, 0, Kind::FOOD),
+            pair,
+            &site(&local),
+            (rules, &deals, 6),
+        )
+        .unwrap()
+    };
+    let bold = bold_rules((240, 240));
+    assert_eq!(as_firm(&bold, 1, plant(42)).map(|d| d.payback), Some(106));
+    assert_eq!(as_firm(&firm_rules(), 1, plant(42)), None);
+    let careful = bold_rules((64, 80));
+    assert_eq!(as_firm(&careful, 1, plant(63)), None);
+    assert_eq!(
+        as_firm(&firm_rules(), 1, plant(63)).map(|d| d.payback),
+        Some(73)
+    );
+}

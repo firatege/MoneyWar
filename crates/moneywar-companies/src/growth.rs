@@ -70,9 +70,10 @@ fn offer(
         return Ok(None);
     };
     let bad = share(gain, deals.bad_demand_bps)?;
+    let (normal, worst) = firms.limits(deals, firm);
     let limits = (
-        stake::payback(cost, gain, build_months, deals.payback_months),
-        stake::payback(cost, bad, build_months, deals.bad_payback_months),
+        stake::payback(cost, gain, build_months, normal),
+        stake::payback(cost, bad, build_months, worst),
     );
     let (Some(payback), Some(_)) = limits else {
         return Ok(None);
@@ -115,8 +116,8 @@ pub(crate) fn passes(
     Ok(false)
 }
 
-/// Bütün firmaların bu ayki geçerli kurdurma teklifleri (kasası bedele yetenler),
-/// bölgelerin bütün tesislerinde.
+/// Bütün firmaların bu ayki geçerli kurdurma teklifleri (kasasının yedek dışı
+/// kısmı bedele yetenler), bölgelerin bütün tesislerinde.
 pub(crate) fn offers(
     (firms, owners): (&[Firm], &Owners),
     sites: &[Site; Region::COUNT],
@@ -132,7 +133,8 @@ pub(crate) fn offers(
             for (at, pair) in local.facilities().zip(&owners[region]).enumerate() {
                 let kind = pair.0.kind;
                 let offer = offer((firm, region, at, kind), pair, &sites[region], rules)?;
-                found.extend(offer.filter(|offer| offer.cost <= state.fund));
+                let spend = rules.0.spendable(firm, state.fund);
+                found.extend(offer.filter(|offer| offer.cost <= spend));
             }
         }
     }
@@ -216,6 +218,7 @@ pub(crate) fn check(
         let months = |gain: i128| {
             u128::from(deal.cost).div_ceil(gain.unsigned_abs().max(1)) + u128::from(build_months)
         };
+        let (normal, worst) = firm_rules.limits(deals, deal.firm);
         deal.kind == plant.kind
             && c.wanted == Some(places)
             && c.project.is_none()
@@ -226,10 +229,10 @@ pub(crate) fn check(
             && u128::from(deal.cost) == cost
             && i128::from(deal.gain) == gain
             && months(gain) == u128::from(deal.payback)
-            && months(gain) <= u128::from(deals.payback_months)
+            && months(gain) <= u128::from(normal)
             && bad > 0
-            && months(bad) <= u128::from(deals.bad_payback_months)
-            && deal.cost <= firm.fund
+            && months(bad) <= u128::from(worst)
+            && deal.cost <= firm_rules.spendable(deal.firm, firm.fund)
             && given
                 .get(deal.region)
                 .and_then(|g| g.get(deal.plant))
