@@ -4086,6 +4086,55 @@ bağımsızlara; (h) gelir önce borca, kalanı sahiplere; (i) yuva yeniden kull
 firmanın parası hazineden, 12 ay bekleme; (k) ölü firmanın sonradan eline geçen para ve
 seviye her ay tasfiye edilir.
 
+### Ölçüm ve sonuç (2026-12-06): anahtar kapalı kalıyor
+
+Ülke, 50 oyun × 500 ay (`trace::games`), eşli. Önce = `country.json` (anahtar yok, HEAD);
+sonra = `firms.failure: { bankruptcy: { floor_bps: 10000, found_wait_months: 12 } }`.
+Yalnız zarar paylaşımı (`failure: {}`) ölçüldü, iflaslı oyunla **bit bit aynı** çıktı (hiç
+iflas olmadığı için). Düzenek `target/backup/s32/` (`run.sh`, `analyze32.py`), tam tablo
+`target/backup/s32/out/table-s32.md`.
+
+| ölçü | önce | sonra |
+|---|---|---|
+| sepet <%95 bölge-ay / oyun | 0 / 0 | 0 / 0 |
+| gıda / ısınma / sepet en düşük bps | 13.701 / 13.435 / 10.000 | 13.638 / 13.482 / 10.000 |
+| işsiz son 60 ay (kişi / bps) | 2.042 / 737 | 1.991 / 719 (eşli fark −51, −8,9 SH) |
+| girdi eksiği (missing, birim/oyun) | 3.654 | 0 (eşli −8,8 SH) |
+| **kapanan tesis /oyun** | 1,98 | **0** |
+| kaldırılan iş yeri /oyun | 206 | 61 |
+| zarar ayı (tesis-ay, 24+) /oyun ; bps | 139 ; 28 | 886 ; 172 |
+| fiyat < birim maliyet tesis-ay /oyun | 38,5 | 500,5 |
+| kasa sınırı tesis-ay /oyun ; sermaye çağrısı /oyun | 87,2 ; 0,62 | 0 ; 0 |
+| firma zarar payı ayı (firma-ay) /oyun | 0 | 30,7 |
+| zarar payı TL/yıl: firmalar / bağımsızlar (dışarıdan) / devlet / ödenmeyen | 0 / 0 / 0 / 0 | 60 / 5.049 / 0 / 0 |
+| iflas /oyun ; açık artırma partisi ; yeni firma | 0 ; 0 ; 0 | 0 ; 0 ; 0 |
+| firma nakdi 500. ay, 5 firma M TL ; en zengin ÷ en fakir | 2,52 ; 1,19 | 2,64 ; 1,18 |
+| firma seviyesi 500. ay en çok / en az ; oran | 762 / 709 ; 1,08 | 762 / 705 ; 1,08 |
+| en büyük firma seviye payı bps | 1.806 | 1.783 |
+| bağımsız seviye payı bps | 1.308 | 1.443 |
+| hane geliri M TL/yıl | 50,16 | 50,20 |
+| hazine 500. ay M TL ort / en düşük | 10,84 / 6,73 | 10,78 / 6,69 |
+
+**Sonuç: anahtar açılmadı (`country.json` ve iz kayıtları değişmedi).** Açma koşullarının
+sayısal olanları tutuyor (sepet 0, gıda ≥ 9.500, işsizlik ve girdi eksiği kontrolün altında,
+hiçbir güvence testi gevşetilmedi), ama sonuç amaca ters:
+
+- **Hiç iflas yok.** Firmalar yalnız kârlı seviye alıyor; firma seviyesi olan tesisler neredeyse
+  hiç zarar etmiyor. Zararın %99'unu bağımsızlar öder (yılda 5.049 TL), firmalar 60 TL.
+- **Zarar paylaşımı batmayı ortadan kaldırıyor.** Bugün ithal tomruğa yenilen Marmara ve Ege
+  tomruk tesisleri kasası bitince durup kapanıyor (oyun başına ~2). Paylaşımla zararları her ay
+  sahiplerince (çoğu dışarıdan gelen bağımsız payı) kapatıldığı için kasa sınırına hiç
+  inmiyor, hiç kapanmıyor: zarar ayı 6×, fiyatın maliyetin altında olduğu ay 13×. "Batma
+  normal olmalı" isteğinin tersi.
+
+**Kökü (tasarım kararı b):** bağımsızların zarar payı sınırsız biçimde dışarıdan geliyor.
+Vic3'te sahipler binanın zararını kapatmaz; bina kendi kasasını tüketir, sonra küçülür.
+Sayı ayarı bunu çözmez; karar sahibin: (1) bağımsızlar zarar payı ödemez (paylaşım yalnız
+firmalar ve devlet için; bağımsızın payını tesis kendi kasasından yer), ya da (2) zarar
+paylaşımı yalnız sermaye çağrısı gibi kasa bitince ve sınırlı süre çalışır. İkisi de iflası
+tek başına doğurmaz; firmaların zarar eden tesise girmesi için düşmanca devralma ya da
+rekabetin (fiyat kırma) gelmesi gerekir.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
