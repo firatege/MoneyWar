@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use actix_files::Files;
 use actix_web::middleware::DefaultHeaders;
 use actix_web::{App, HttpRequest, HttpResponse, HttpServer, Responder, web};
 use futures_util::StreamExt;
@@ -21,6 +20,7 @@ use moneywar_web::archive::SeasonArchive;
 use moneywar_web::companies::{self, CompanyLog};
 use moneywar_web::debuglog::{LogSink, format_tick_block};
 use moneywar_web::driver::SimDriver;
+use moneywar_web::serve;
 use moneywar_web::{DEFAULT_SEED, DIFFICULTY, SEASON_TICKS, TICK_SECONDS, dto};
 
 /// WS broadcast kanal kapasitesi — yavaş izleyici taşarsa eski mesaj düşer.
@@ -166,6 +166,7 @@ async fn main() -> std::io::Result<()> {
     HttpServer::new(move || {
         let mut app = App::new()
             .wrap(security_headers())
+            .wrap(serve::compress())
             .app_data(app_state.clone())
             .app_data(company_log.clone())
             .configure(companies::configure)
@@ -184,20 +185,7 @@ async fn main() -> std::io::Result<()> {
             .route("/ws", web::get().to(ws_handler));
 
         if static_dir_exists {
-            // İçerik-hash'li asset'ler (assets/index-<hash>.js) sonsuza dek
-            // önbelleklenebilir: içerik değişirse dosya adı da değişir.
-            // Scope içteki middleware olduğu için başlığı önce o koyar;
-            // app seviyesindeki `no-cache` varsayılanı üstüne yazmaz
-            // (DefaultHeaders yalnız eksik başlığı ekler).
-            app = app.service(
-                web::scope("/assets")
-                    .wrap(
-                        DefaultHeaders::new()
-                            .add(("Cache-Control", "public, max-age=31536000, immutable")),
-                    )
-                    .service(Files::new("", format!("{static_dir}/assets"))),
-            );
-            app = app.service(Files::new("/", static_dir.clone()).index_file("index.html"));
+            app = app.configure(serve::configure_static(&static_dir));
         }
         app
     })

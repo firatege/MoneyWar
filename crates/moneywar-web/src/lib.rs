@@ -13,6 +13,7 @@ pub mod detail;
 pub mod driver;
 pub mod dto;
 pub mod ledger;
+pub mod serve;
 pub mod world;
 
 use moneywar_npc::Difficulty;
