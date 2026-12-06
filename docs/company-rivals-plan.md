@@ -4679,6 +4679,168 @@ D = C + kredi (faiz 875, vade 96, karşılama atılgan 1×, temkinli 2×, diğer
   açık artırma eşitliği, iki karakter testi) ve ülke izi kırıldı; açma
   yapılmadığı için fikstür kopyasına taşınmadılar.
 
+## Yoksul başlangıç deneyi: büyüme var, aşırı arz ve kredili iflas yok, 2026-12-06
+
+Sonuç önce: **yoksul başlangıç büyüme getiriyor ama zincirin geri kalanı kopuk.** Tesisler
+%40–80 boyla başlayınca ülke 10–20 yılda kontrolün iş yerine ulaşıp geçiyor (büyüme: evet).
+Ama **aşırı arz yok** (arzın talebin %110'unu geçtiği pazar-ay kontrolden az; kapanışların
+hiçbiri aşırı arzdan değil), **kredi neredeyse hiç kullanılmıyor** (kontrolün %1–17'si),
+**hiç eksik taksit, hiç temerrüt yok**. Tek iflaslar (40 tohum oyununda 2, P3; 50 oyunluk
+standart tabloda 0) zincirden değil: atılgan bütün kasasını ilk yapımlara yatırıp, gelir
+gelmeden küçük bir zarar payını ödeyemiyor. Üstelik üç varyant da sepet güvencesini binlerce
+bölge-ayda kırıyor. **Açılacak bir şey yok; kod yazılmadı; `country.json` değişmedi.**
+
+### Varyantlar (ilkeden, bir kez seçildi)
+
+Kontrol D = s36'nın D'si (`country.json` + beş karakter + `luck.start` + `luck.foreign` +
+kredi). Varyantlar D'nin üstüne yalnız `facilities[].start.size_bps` değiştirir (commit'siz
+kopya; düzenek `rules_json`'ta `size=P1|P2|P3`).
+
+- **Sepet sınıfı (brifteki tanım):** gıda, ısınma, giysi ve **doğrudan** girdileri: gıda
+  tesisi, tarla, bahçe, yakıt deposu, kömür ocağı, konfeksiyon, dokuma. Geri kalan 13 tür
+  (ev eşyası ve mobilya dahil, pamuk tarlası dolaylı girdi olduğu için) sepet dışı.
+- P1: sepet dışı 5.000, sepet 10.000. P2: sepet dışı 4.000, sepet 8.000. P3: hepsi 5.000.
+- `size_bps` kuralı (`setup.rs::open_plant`): bölgenin bütün talebine göre kurulan tesisin
+  iş yeri, işi, kasası, mal stoğu, girdi stoğu ve **beklenen talebi** bu oranla küçülür;
+  çekirdek kadro ve onun 3 aylık ücreti küçülmez. 0 geçersiz (1–10.000). `luck.start` bu
+  boyu ±%20 oynatır.
+- **P2'de dış pazar açığı kapatmıyor:** sepet zincirinden dışarıdan yalnız tahıl alınabiliyor
+  (Amerika). Gıda, meyve, ısınma yakıtı, kömür, kumaş, giysi, pamuk, patlayıcı, ev eşyası,
+  kereste ve mobilyayı hiçbir dış pazar satmıyor.
+
+Düzenek `target/backup/s37/` (`run.sh`, `exp/` = s36 + yıllık yollar, aşırı arz, firma ve
+ülke dökümü, `analyze37.py`); tablolar `out/table-s37-seeds.md` (20 tohum × baseline +
+together, 500 ay) ve `out/table-s37.md`, `out/table-s37-std.md` (standart 50 oyun, tohum
+47). D'nin sayıları s36 D ile aynı çıktı (kredi 1,95 / faiz 0,69 M TL, vb.).
+
+### Tablo (40 oyun: 20 tohum × baseline + together)
+
+| ölçü | D | P1 | P2 | P3 |
+|---|---|---|---|---|
+| başlangıç iş yeri (ülke) | 7.961 | 6.730 | 5.411 | 4.061 |
+| satılan M birim/yıl 1–60 / 61–120 / 121–180 / 481–500 | 9,47 / 9,69 / 9,70 / 9,88 | 6,84 / 8,63 / 9,47 / 9,91 | 5,66 / 7,51 / 8,74 / 9,87 | 5,81 / 8,18 / 9,39 / 9,76 |
+| tesis kadrosu 1–60 / 61–120 / 121–180 / 481–500 | 5.782 / 5.788 / 5.780 / 5.835 | 5.035 / 5.513 / 5.746 / 5.903 | 4.446 / 5.246 / 5.505 / 5.873 | 3.695 / 5.212 / 5.713 / 5.815 |
+| iş yeri 12. / 60. / 120. / 240. / 500. ay | 7.957 / 8.333 / 8.364 / 8.451 / 8.597 | 6.729 / 7.800 / 8.215 / 8.593 / 8.788 | 5.407 / 7.421 / 7.922 / 8.605 / 8.981 | 4.061 / 7.322 / 8.625 / 9.176 / 9.382 |
+| büyümenin bittiği ay (son iş yerinin %95'i) ort [en az–en çok] | 34 [24–60] | 157 [108–264] | 225 [168–312] | 160 [144–216] |
+| kontrolün son iş yerine ulaşılan ay (ortanca; oyun) | 396; 21/40 | 240; 39/40 | 240; 40/40 | 120; 40/40 |
+| firma kurdurması /oyun 1–60 / 61–120 / 121–180 | 79 / 43 / 22 | 90 / 116 / 85 | 109 / 116 / 111 | 96 / 148 / 115 |
+| **aşırı arz pazar-ay /oyun** (1–60 ayı) | 1.840 (449) | 1.679 (308) | 1.577 (223) | 1.400 (235) |
+| zarar eden açık tesis-ay /oyun | 1.070 | 1.501 | 2.576 | 1.265 |
+| kapanan tesis /oyun; maliyeti gelen maldan yüksek / değil (toplam) | 1,80; 72 / 0 | 0,78; 21 / 10 | 3,42; 80 / 57 | 0,82; 25 / 8 |
+| **kapanıştan önceki 12 ayda aşırı arz ayı ≥1 / ≥6** | 0 / 0 | 0 / 0 | 0 / 0 | 2 / 0 |
+| **verilen kredi M TL/oyun** | 1,72 | 0,08 | 0,13 | 0,29 |
+| kalan ÷ serbest hazine en çok (ort / en çok); ≥%95 ay | %40 / %80; 0 | %2 / %8; 0 | %6 / %20; 0 | %10 / %32; 0 |
+| **eksik taksit ayı; 12 ay gelir < taksit firma-ay** | 0; 0 | 0; 0 | 0; 0 | 0; 0 |
+| iflas; açık artırma partisi firma / bağımsız; yeni firma | 0; 0 / 0; 0 | 0; 0 / 0; 0 | 0; 0 / 0; 0 | 2 (zarar payı); 31 / 22; 2 |
+| hazine M TL 60. / 240. / 500. ay | 1,60 / 6,45 / 12,82 | 5,97 / 16,16 / 22,67 | 7,87 / 23,50 / 31,40 | 6,50 / 18,78 / 25,59 |
+| birinci: atılgan % (uzman %) | 100 (0) | 100 (0) | 100 (0) | 88 (12) |
+| seviye en çok ÷ en az; nakit en çok ÷ en az | 1,39; 2,48 | 1,71; 2,02 | 2,06; 1,95 | 2,24; 2,14 |
+| bağımsız seviye payı bps | 1.128 | 744 | 435 | 481 |
+| bölge işsizi en çok − en az; maaş en çok ÷ en az (261–500) | 186; 1,17 | 134; 1,26 | 132; 1,28 | 132; 1,27 |
+| **sepet <%95 bölge-mal-ay, 1. aydan (oyun)** | 46 (13) | 29.563 (40) | 47.149 (40) | 25.113 (40) |
+| — ilk 24 ay / 24. aydan sonra | 46 / 0 | 15.272 / 14.291 | 17.076 / 30.073 | 17.343 / 7.770 |
+| — en derin bps; en uzun kesintisiz ay; ilk ay ortanca | 8.174; 19; 5 | 163; 107; 1 | 0; 164; 1 | 3.564; 77; 1 |
+| gıda en düşük bps 1. aydan / 24+ | 8.111 / 9.742 | 8.172 / 8.533 | 5.763 / 6.514 | 2.758 / 3.084 |
+| güvence kırılan bölge-mal-ay 24+ (gıda/ısınma stoğu, sepet satışı) | 0 | 25.157 | 51.481 | 38.556 |
+| işsiz 1–60 / 121–180 / 481–500 | 2.040 / 2.046 / 1.873 | 2.064 / 1.713 / 1.725 | 1.921 / 1.703 / 1.720 | 1.820 / 1.702 / 1.704 |
+| girdi eksiği 72+ birim/oyun | 161 | 239.202 | 602.900 | 103.986 |
+| ithal M birim/yıl 1–60 / 481–500; gümrük bin TL/yıl 1–60 | 0,083 / 0,053; 25 | 0,269 / 0,050; 395 | 0,325 / 0,054; 481 | 0,230 / 0,054; 286 |
+| dışarı giden net (ithal − ihraç) bin TL/yıl 1–60 / 481–500 | 146 / 70 | 1.181 / 72 | 1.451 / 123 | 921 / 98 |
+
+Standart 50 oyunda (tohum 47) aynı yön: iflas 0 / 0 / 0 / 0; kredi 1,95 / 0,02 / 0,10 /
+0,59 M TL; atılgan birinci 100 / 100 / 100 / 90 %; sepet <%95 (24+) 0 / 18.426 / 31.288 /
+9.763; kapanış öncesi aşırı arz 0; eşli işsizlik farkı (son 60 ay) −237 / −267 / −283 (SH
+30–37); tesis ücreti +%5 / +%10 / +%15.
+
+Sepet kırılmasının yeri (24+): P1'de giysi 10.447, mobilya 2.164, ev eşyası 1.680; ısınma
+stoğu 4.103 (ilk 5 yıl). Sepet sayılan tesisler tam boyda olsa da dolaylı girdileri (pamuk,
+patlayıcı, gübre, alet) yarım ve dışarıdan alınamıyor (pamuk, patlayıcı), bu yüzden giysi
+ve ısınma zincirleri aç kalıyor. Yani "sepet tam, sanayi yarım" ayrımı bu üretim ağında
+tutmuyor: sepeti korumak için bütün zincirin dolu başlaması gerekiyor.
+
+### Güvence testleri (geçici `country.json`, her koşudan sonra `git checkout`; hiçbir test değişmedi)
+
+Kontrol D'nin kendisi 14 testi kırıyor (şans, karakter, kredinin `country.json`'da olmamasını
+varsayanlar: `the_quick_country_trace_matches_the_record`, `empty_luck_changes_nothing`,
+`a_tie_at_the_auction_is_broken_by_the_seeded_draw`, `the_plain_character_changes_nothing`,
+`without_characters_everyone_uses_the_common_rule`, `the_start_deal_keeps_totals`, kayıt ve
+hazine eşitliği testleri, `staffing_is_calm_and_waves_do_not_grow`): 567 geçti / 14 kırık.
+Boyun eklediği kırılmalar:
+
+| test | P1 | P2 | P3 |
+|---|---|---|---|
+| `market_price_stops_only_beaten_plants` | kırık (25. ay Marmara ısınma %78) | kırık (25. ay Marmara gıda %82) | kırık (25. ay Marmara gıda %54) |
+| `food_stays_available` | geçti | kırık (24. ay Marmara) | kırık (24. ay Marmara) |
+| `no_facility_stops` (maliyet-artı) | kırık (13. ay Doğu) | kırık (12. ay Marmara) | geçti |
+| `prices_stay_near_cost_and_move_slowly` | kırık | kırık | kırık |
+| `market_prices_stay_in_their_band_and_move_slowly` | geçti | kırık (30. ay Ege gıda) | kırık (42. ay) |
+| `credit::a_borrower_whose_income_stops_defaults_and_is_replaced` | kırık (borç yok) | kırık (batmadı) | kırık (batmadı) |
+| `extra::plants_start_sized_for_the_extra_demand` | kırık | kırık | kırık |
+| `a_drought_does_not_starve_a_region_for_good` | geçti | kırık | kırık |
+| `a_well_beaten_by_a_domestic_rival_is_not_protected` | geçti | kırık | geçti |
+| `the_state_builds_from_the_pool_and_owns_the_new_levels` | geçti | geçti | kırık |
+| toplam | 562 / 19 kırık | 558 / 23 | 559 / 22 |
+
+### Karar: zincir nerede kopuyor
+
+Varsayılan zincir: karşılanmayan talep → firmalar kredilerle yarışır → yapım gecikmesi yüzünden
+aşırı arz → fiyat düşer → borçlu seviyeler zarar eder → taksit ödenmez → iflas.
+
+1. **Talep için yarış: kısmen.** Büyüme var, firma kurdurması kontrolün 2–5 katı (61–180. ay),
+   atılganın seviyesi 898 → 1.173–1.570. Ama "yarış" değil, sıra: bir bölgede bir türün tek
+   tesisi var, tesis aynı anda tek yapım yürütür (`finance::wanted_places`: `project.is_none()`),
+   yapım 6 ay `busy` (doluluk ≥ %90), 12 ay kâr geçmişi ve kârlı yıl ister; boyu o anki açık
+   (`short_levels(needed − capacity)`). İlk 12 ay hiç yapım yok (P3 ülke dökümü,
+   `out/nstory-P3-b1.txt`: iş yeri 12. aya kadar 4.018'de, sonra adım adım).
+2. **Aşırı arz: hayır.** Ülke dökümünde iş yeri gerekli işe alttan, yavaş yaklaşıyor; yapımda
+   olan yer açığın küçük bir kısmı (13. ay 1.166, 37. ay 159). Arz talebin üstüne çıkmıyor,
+   çünkü (a) her adım yalnız ölçülen açık kadar ve sonraki adım öncekinin bitmesini bekliyor;
+   (b) asıl yavaşlık iş yerinde değil kadroda: P3'te 61. ayda iş yeri 7.637, iş 5.568, kadro
+   4.544 (işsiz 1.700 varken) — üretim işe alma hızıyla büyüyor, iş yeri boş bekliyor;
+   (c) talep fiyata esnek: Marmara ev eşyası (`out/story-P3-b1-marmara-durables.txt`) 6. ayda
+   fiyat 530 / baz 391, hane 8.077 isteyip 5.700 alıyor; 30. ayda fiyat 741 iken hane
+   isteği 7.207'ye inmiş ve tamamı karşılanıyor. Açığın bir kısmı arzla değil yüksek fiyatın
+   bastırdığı talepte kapanıyor; tesis bastırılmış talebi görmüyor. Arz yetişince fiyat
+   baza iniyor (36. ay 545 → 48. ay 446, baz 438) ve kâr pozitif kalıyor: düşüş tabana kadar,
+   altına değil.
+3. **Gelir taksitin altına düşmüyor: kredi yok ki.** Firmalar ucuz kurdurmayı kendi
+   kasasıyla yapıyor (atılgan: kurdurma 192–246, satın alma 243–297; D'de 101 / 388; harcama
+   D 5,7 M TL, P 4,0–4,7 M TL); en düşük kasa 55–74 bin TL (D'de 0). D'de krediyi doğuran
+   şey pahalı satın alma (defter değerinin %110'u) idi. Kredi sınırı geçmiş gelire bağlı
+   olduğu için, nakit en çok gerektiği ilk 12 ayda sınır 0.
+4. **Temerrüt: hayır.** P3'ün 2 iflası (tohum 18 baseline, tohum 1 together; ikisi de
+   atılgan, 17.–18. ay, sebep zarar payı): 12. ayda kasasının %91–97'sini 41–42 seviyelik
+   gıda yapımına veriyor, sonra zarar eden bir tesisten (İç Anadolu demir, Ege tomruk) 1
+   seviye alıyor; ayda 0,5–150 TL'lik zarar payı 27–85 TL'lik kasayı aşınca batıyor. Bir ay
+   sonra yapım bitiyor ve ölü firmaya ayda 4–27 bin TL kâr payı geliyor (tasfiye). Bu zincirin
+   istediği "borçla büyüyüp geliri düşünce batmak" değil, nakitsizlik: varlığı zengin, kasası
+   boş firma. Kredi yardım etmiyor (geliri 0, sınırı 0).
+
+### Aşırı arz ve kredili batmanın olabilmesi için (sahibin kararı; hiçbiri yazılmadı)
+
+| seçenek | ne değişir | dokunduğu yer | boy |
+|---|---|---|---|
+| A. Beklenen büyümeye kurmak (atılganın kuralı) | firma, açık yerine talep eğilimine (ör. son 12 ayın büyümesini yapım süresi kadar ileri) göre seviye ister | `finance::wanted_places`, karakter (`character`), anlaşmalar | M |
+| B. Birden çok yapım / yarışan teklifler | tesis aynı anda birden çok yapım alabilir ya da birden çok firma aynı açık için ayrı ayrı kurdurur; açık iki kez doldurulabilir | `wanted_places` (`project.is_none()`), `Project` tek alan, işlem kuralı | M–L |
+| C. Bölgeler arası yarış | her bölgenin tesisi ülke açığını (ticaretle gelen talep dahil) kendi açığı sayar; iki bölge aynı açığa kurar | `trade/gaps.rs`, `finance` | M |
+| D. Uzun yapım süresi | `build_months` 6 → ör. 18–24: talep sinyali yapım bitene kadar sürer, adım küçülmez | sayı (`build_months`), sınama: G kuralı ve güvenceler | S (ama tek başına B ya da A olmadan aşmaz: sonraki adım yine bekler) |
+| E. Krediyi beklenen gelire bağlamak | sınır, geçmiş kâr payı yerine yapımın beklenen kazancına (`stake::gain`) göre; yeni firma ilk yıl borçlanabilir | `credit` (sınır), denetim `credit::check` | M |
+| F. Bastırılmış talebi görmek | tesis talebi fiyatın bastırdığı kısım dahil öğrenir (hane isteği baz fiyatta) | `market::learn`, `extra` | M |
+| G. Nakit yedeği / likidite kuralı | yedeksiz karakter de bir aylık olası zarar payını bırakır; ya da zarar payı borç olarak birikir, hemen batırmaz | `character` yedek, `failure` | S |
+
+Yoksul başlangıcın kendisi için (bağımsız sorun): sepet güvencesi bütün zincir dolu
+başlamadan tutmuyor. Seçenekler: (i) yoksulluğu yalnız sepetle hiç bağlı olmayan türlere
+vermek (kimya, plastik, çelik, alet, ev eşyası değil — ama alet ve gübre tarlaya girdi; yani
+neredeyse yalnız petrol/plastik/çelik zinciri); (ii) eksik girdilerin (pamuk, patlayıcı)
+dışarıdan satılması; (iii) başlangıç doluluğunu (`size_bps`'ten ayrı, ör. iş yeri tam, kadro
+ve stok eksik) ayrı bir ayarla vermek — bu da büyümeyi iş alma hızına bağlar, aşırı arzı
+doğurmaz.
+
+**Doğrulanmamış / bilinmeyen:** hazinenin yoksul başlangıçta neden 2–2,5 kat büyük bittiği
+(gümrük yalnız ilk 15 yılda yılda 0,1–0,5 M TL; kalanı izlenmedi); kadronun işsizlik varken
+neden işin altında kaldığı (beceri payı mı, işe alma adımı mı — izlenmedi); `story`
+dökümleri tek oyunda (tohum 1 baseline) okundu.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
