@@ -14,15 +14,22 @@
 use moneywar_society::Region;
 use serde::Deserialize;
 
+pub(crate) use crate::moves::{Bid, Move};
 use crate::{
     Build, CompanyError, Firm, FirmReport, Kind, Purchase,
-    character::{DealKind, Goal, Taste, Tastes},
+    character::{Goal, Taste},
     company::Local,
     firm::{Kinds, Owners},
     holdings::holds_kind,
     math::add,
+    moves::{Observation, Policy},
     report::Ties,
     stake::Shortfall,
+};
+#[cfg(test)]
+use crate::{
+    character::{DealKind, Tastes},
+    moves::{self, CharacterPolicy, gate},
 };
 
 /// İşlemlerin geri ödeme sınırları.
@@ -61,117 +68,8 @@ impl Site<'_> {
     }
 }
 
-/// Seçimin baktığı: kimin, hangi tesise (bölge, sıra ve tür), kaç ayda döneceği
-/// ve ne kadar parayla.
-pub(crate) trait Bid {
-    fn firm(&self) -> usize;
-    fn region(&self) -> usize;
-    fn plant(&self) -> usize;
-    fn kind(&self) -> Kind;
-    fn payback(&self) -> u32;
-    fn money(&self) -> u64;
-    fn gain(&self) -> u64;
-    fn deal(&self) -> DealKind;
-}
-
-impl Bid for Purchase {
-    fn firm(&self) -> usize {
-        self.firm
-    }
-    fn region(&self) -> usize {
-        self.region
-    }
-    fn plant(&self) -> usize {
-        self.plant
-    }
-    fn kind(&self) -> Kind {
-        self.kind
-    }
-    fn payback(&self) -> u32 {
-        self.payback
-    }
-    fn money(&self) -> u64 {
-        self.price
-    }
-    fn gain(&self) -> u64 {
-        self.gain
-    }
-    fn deal(&self) -> DealKind {
-        DealKind::Buy
-    }
-}
-
-impl Bid for Build {
-    fn firm(&self) -> usize {
-        self.firm
-    }
-    fn region(&self) -> usize {
-        self.region
-    }
-    fn plant(&self) -> usize {
-        self.plant
-    }
-    fn kind(&self) -> Kind {
-        self.kind
-    }
-    fn payback(&self) -> u32 {
-        self.payback
-    }
-    fn money(&self) -> u64 {
-        self.cost
-    }
-    fn gain(&self) -> u64 {
-        self.gain
-    }
-    fn deal(&self) -> DealKind {
-        DealKind::Build
-    }
-}
-
-/// Firmanın bir ayda yapabileceği tek iş.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Move {
-    Buy(Purchase),
-    Build(Build),
-}
-
-impl Move {
-    fn bid(&self) -> &dyn Bid {
-        match self {
-            Self::Buy(purchase) => purchase,
-            Self::Build(build) => build,
-        }
-    }
-}
-
-impl Bid for Move {
-    fn firm(&self) -> usize {
-        self.bid().firm()
-    }
-    fn region(&self) -> usize {
-        self.bid().region()
-    }
-    fn plant(&self) -> usize {
-        self.bid().plant()
-    }
-    fn kind(&self) -> Kind {
-        self.bid().kind()
-    }
-    fn payback(&self) -> u32 {
-        self.bid().payback()
-    }
-    fn money(&self) -> u64 {
-        self.bid().money()
-    }
-    fn gain(&self) -> u64 {
-        self.bid().gain()
-    }
-    fn deal(&self) -> DealKind {
-        self.bid().deal()
-    }
-}
-
 /// Bu ayın kararları ve parası çıkmış firmalar.
+#[cfg(test)]
 pub(crate) struct Decided {
     pub firms: Vec<Firm>,
     pub reports: Vec<FirmReport>,
@@ -294,6 +192,7 @@ pub(crate) fn best_by<'a, T: Bid>(
 /// olmadan sonraki tura geçer. Eşit kalan tesis o ay kimseye verilmez ve
 /// kapanır. Hiçbir firma seçim yapamayınca turlar biter. Her tur en az bir
 /// tesisi alır ya da kapatır; turlar biter.
+#[cfg(test)]
 pub(crate) fn decide(
     (firms, reports): (&[Firm], &[FirmReport]),
     (owners, kinds): (&Owners, &Kinds),
@@ -301,36 +200,42 @@ pub(crate) fn decide(
     neighbors: &[(Region, Region)],
     (tie_seed, month, tastes): (Option<u64>, u32, &Tastes),
 ) -> Result<Decided, CompanyError> {
-    let at = |offer: &Move| (offer.firm(), offer.region(), offer.kind());
-    let near = |offer: &Move| is_near(at(offer), (owners, kinds), neighbors);
-    let lot = |offer: &Move| tie_seed.map(|seed| draw(seed, month, at(offer)));
-    let offers: Vec<Move> = (purchases.iter().cloned().map(Move::Buy))
-        .chain(builds.iter().cloned().map(Move::Build))
-        .collect();
-    let mut month = Month::default();
-    loop {
-        let next = round((firms, tastes), &offers, &month, (&near, &lot));
-        let last = next.named == 0;
-        month = month.with(next);
-        if last {
-            break;
-        }
-    }
-    let (mut bought, mut built) = (Vec::new(), Vec::new());
-    for deal in month.deals {
-        match deal {
-            Move::Buy(purchase) => bought.push(purchase),
-            Move::Build(build) => built.push(build),
-        }
-    }
+    let seen = Observation {
+        month,
+        firms,
+        owners,
+        kinds,
+        neighbors,
+        tie_seed,
+        offers: moves::offered(purchases, builds, &[]),
+    };
+    let (deals, ties) = select(&CharacterPolicy { tastes }, &seen);
+    let (bought, built) = gate::split(&deals);
     let (firms, reports) = pay(firms, reports, &bought, &built)?;
     Ok(Decided {
         firms,
         reports,
         bought,
         builds: built,
-        ties: month.ties,
+        ties,
     })
+}
+
+/// Çözücü: politikanın önerileri turlarla (kural A) ayın işlerine döner. Her
+/// turda işi olmayan her firma, bu ay alınmamış ve kapanmamış tesislerdeki
+/// teklifleri arasından politikasıyla seçer; her seçilen tesiste en iyisi
+/// (`best`) yapılır. Kaynağa (karakter ya da emir) bakmaz.
+pub(crate) fn select(policy: &dyn Policy, seen: &Observation<'_>) -> (Vec<Move>, Ties) {
+    let mut month = Month::default();
+    loop {
+        let next = round(policy, seen, &month);
+        let last = next.named == 0;
+        month = month.with(next);
+        if last {
+            break;
+        }
+    }
+    (month.deals, month.ties)
 }
 
 /// Ayın şimdiye kadarki turları: yapılan işler, kimseye verilemeyen (eşit
@@ -352,7 +257,7 @@ struct Round {
 
 impl Month {
     fn has_deal(&self, firm: usize) -> bool {
-        self.deals.iter().any(|deal| deal.firm() == firm)
+        self.deals.iter().any(|deal| Bid::firm(deal) == firm)
     }
 
     /// Bu ay alınmış ya da kapanmış tesis mi?
@@ -375,31 +280,23 @@ impl Month {
     }
 }
 
-/// Seçimin sıralaması: komşu kuralı ve kura.
-type Rank<'a> = (&'a dyn Fn(&Move) -> bool, &'a dyn Fn(&Move) -> Option<u64>);
-
-/// Bir tur: işi olmayan firmaların seçimleri (karakterine göre; kasasının
-/// yedeği dışında kalanı yeten teklifler) ve her seçilen tesiste en iyisi
-/// (bugünkü kural). Sonuç firma numarasına ya da listelerin sırasına bakmaz.
-fn round(
-    (firms, tastes): (&[Firm], &Tastes),
-    offers: &[Move],
-    month: &Month,
-    (near, lot): Rank<'_>,
-) -> Round {
+/// Bir tur: işi olmayan firmaların seçimleri (politikaya göre) ve her seçilen
+/// tesiste en iyisi (bugünkü kural). Sonuç firma numarasına ya da listelerin
+/// sırasına bakmaz.
+fn round(policy: &dyn Policy, seen: &Observation<'_>, month: &Month) -> Round {
+    let near = |offer: &Move| seen.is_near(offer);
+    let lot = |offer: &Move| seen.lot(offer);
     let mut ties = Ties::default();
     let mut choices: Vec<&Move> = Vec::new();
-    for (firm, state) in firms.iter().enumerate() {
+    for (firm, state) in seen.firms.iter().enumerate() {
         if month.has_deal(firm) {
             continue;
         }
-        let taste = tastes.of(firm);
-        let spend = taste.map_or(state.fund, |t| t.spendable(state.fund));
-        let mine: Vec<&Move> = (offers.iter())
-            .filter(|offer| offer.firm() == firm && offer.money() <= spend)
+        let open: Vec<&Move> = (seen.offers.iter())
+            .filter(|offer| Bid::firm(*offer) == firm)
             .filter(|offer| !month.is_taken((offer.region(), offer.plant())))
             .collect();
-        match best_by(&mine, |offer| rank(offer, taste), near, lot) {
+        match policy.choose(firm, state.fund, &open, seen) {
             Pick::One(choice) => choices.extend(choice),
             Pick::Drawn(choice) => {
                 ties.drawn += 1;
@@ -439,7 +336,7 @@ fn round(
 }
 
 /// Satın almanın ve kurdurmanın parası firma kasasından çıkar.
-fn pay(
+pub(crate) fn pay(
     firms: &[Firm],
     reports: &[FirmReport],
     bought: &[Purchase],

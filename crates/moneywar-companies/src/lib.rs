@@ -36,6 +36,7 @@ mod map;
 mod market;
 mod math;
 mod month;
+mod moves;
 mod pay;
 mod plan;
 mod pricing;
@@ -78,6 +79,7 @@ pub use map::{
     FacilitySummary, Flow, KindName, MapData, OwnerSummary, RegionInfo, RegionSummary,
     SNAPSHOT_MONTHS, map_data, render_map_page, snapshot_months, summaries,
 };
+pub use moves::Move;
 pub use pay::PayDecision;
 pub use plan::Decision;
 pub use pricing::{MarketPriceRules, PriceReport, WageResponseRules};

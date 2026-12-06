@@ -231,6 +231,10 @@ const fn is_zero(value: &u64) -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct MonthReport {
+    /// Ayın hamleleri, firma sırasıyla (`moves::record`): kapıdan geçen iş ya da
+    /// `Hold`, açık artırma partileri, borç. Yalnız bellekte; kayda yazılmaz.
+    #[serde(skip)]
+    pub moves: Vec<crate::Move>,
     pub society: StepReport,
     /// Bölge başına bütün tesisler, tesis sırasıyla (tür numarasıyla artan).
     pub facilities: [Vec<FacilityReport>; Region::COUNT],

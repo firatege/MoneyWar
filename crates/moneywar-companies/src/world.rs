@@ -10,18 +10,18 @@ use crate::{
     Build, CompanyError, CompanyReport, CompanyRules, Direction, Firm, FirmReport, FirmRules,
     ForeignReport, ForeignRoute, GateReport, History, Kind, MonthReport, Plant, PriceReport,
     Purchase, QuoteReport, ResourceRules, Route, TradeRules, books,
-    choose::{self, Decided, Site},
+    choose::Site,
     company::Local,
     failure,
     firm::{self, Owners, Reports},
     foreign::{Foreign, Offer, Quote, Side},
-    found, growth,
+    found,
     holdings::Holdings,
     kinds::Types,
     math::add,
     month::{self, Closing, Midmonth, Office, Opening},
     pricing,
-    purchase::{self, Book, Books, Selling},
+    purchase::{Book, Books},
     report::Ties,
     rules::REGION_KEYS,
     setup::{
@@ -36,6 +36,7 @@ use crate::{
 };
 
 mod credit;
+mod deal;
 mod failing;
 mod govern;
 
@@ -159,6 +160,8 @@ pub struct Simulation {
     /// Devletin kuralları (vergi, gümrük).
     government: Government,
     start: World,
+    /// Kapı hamlelerinin kaynağı: yoksa yerleşik politika (`moves`).
+    script: Option<crate::moves::Script>,
 }
 
 impl Simulation {
@@ -271,6 +274,7 @@ impl Simulation {
                 fallen: failure::slots(source.firms.as_ref()),
                 credit: crate::credit::Ledger::default(),
             },
+            script: None,
         })
     }
 
@@ -377,6 +381,7 @@ impl Simulation {
         let locals = state::public::give(locals, state.public.as_ref().and_then(|p| p.build))?;
         let facilities = firm::join_reports(reports, materials, &kinds)?;
         let report = MonthReport {
+            moves: crate::moves::record(&purchases, (&builds, &taken), &firm_reports),
             society: report,
             facilities,
             firms: firm_reports,
@@ -548,101 +553,6 @@ impl Simulation {
         let ((locals, firms, firm_reports), reports) =
             self.pay_owners((locals, firms, firm_reports), reports, paid)?;
         Ok(((locals, firms, firm_reports, owners.clone()), reports))
-    }
-
-    /// Firmaların bu ayki satın alma ve kurdurma kararları; kural yoksa hiçbir
-    /// şey değişmez. Her karar, karar kodundan bağımsız olarak yeniden kurulur.
-    fn deal(
-        &self,
-        (locals, firms, reports, owners): &Settled,
-        (sites, prospects, selling): (&[Site; Region::COUNT], &found::Prospects, &Selling),
-        month: u32,
-    ) -> Result<Dealt, CompanyError> {
-        let food = &self.rules[0].common;
-        let rules = self.firms.as_ref();
-        let (Some(firm_rules), Some(deals)) = (rules, rules.and_then(|r| r.deals.as_ref())) else {
-            let settled = (
-                locals.clone(),
-                firms.clone(),
-                reports.clone(),
-                owners.clone(),
-            );
-            return Ok((
-                settled,
-                Vec::new(),
-                (Vec::new(), Vec::new()),
-                Ties::default(),
-            ));
-        };
-        let books = self.books(locals)?;
-        let kinds = firm::kinds(locals);
-        let step = food.capacity_step_bps;
-        let purchases = match &firm_rules.purchase {
-            Some(buying) => {
-                let rules = (firm_rules, deals, buying);
-                purchase::offers(
-                    (firms, owners, selling),
-                    (sites, &books),
-                    rules,
-                    (step, month),
-                )?
-            }
-            None => Vec::new(),
-        };
-        let building = (firm_rules, deals, food.build_months);
-        let builds = growth::offers((firms, owners), sites, building)?;
-        let founds = found::offers(firms, (prospects, locals), building)?;
-        let builds = [builds, founds].concat();
-        let neighbors = self.trade.as_ref().map_or(&[][..], |t| &t.neighbors);
-        let offered = (&purchases[..], &builds[..]);
-        let draw = (firm_rules.tie_seed, month, &crate::character::tastes(food)?);
-        let decided = choose::decide((firms, reports), (owners, &kinds), offered, neighbors, draw)?;
-        let Decided {
-            firms: funds,
-            reports: books_after,
-            bought,
-            builds: built,
-            ties,
-        } = decided;
-        let deals_of = (bought.as_slice(), built.as_slice());
-        choose::check((firms, &funds), (reports, &books_after), deals_of, month)?;
-        let is_founding = |b: &Build| {
-            prospects[b.region]
-                .get(b.plant)
-                .is_some_and(Option::is_some)
-        };
-        let (taken, built): (Vec<Build>, Vec<Build>) = built.into_iter().partition(is_founding);
-        let after = purchase::apply(owners, &bought)?;
-        if let Some(buying) = &firm_rules.purchase {
-            let rules = ((firm_rules, deals, buying), step);
-            purchase::check(
-                (owners, &after, selling),
-                (sites, &books),
-                (firms, &bought),
-                rules,
-                month,
-            )?;
-        } else if !bought.is_empty() {
-            return Err(CompanyError::Inconsistent("satın alma kuralı yok"));
-        }
-        let given = growth::grants(owners, &built);
-        let locals = firm::give(locals.clone(), &given)?;
-        let placed = locals
-            .each_ref()
-            .map(|l| l.facilities().map(|p| p.company.grant).collect());
-        growth::check(
-            owners,
-            (sites, &placed),
-            (firms, &built),
-            (building, (step, food.market_price.is_some())),
-            month,
-        )?;
-        Ok((
-            (locals, funds, books_after, after),
-            bought,
-            (built, taken),
-            ties,
-        ))
     }
 
     /// Defter değerinin birim değerleri, tesis sırasıyla; hesap kontrolüyle aynı
