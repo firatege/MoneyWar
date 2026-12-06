@@ -15,7 +15,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.18.7"
+version = "0.18.8"
 edition = "2024"
 # **Asgari** desteklenen sürüm (MSRV) — "derlediğimiz sürüm" değil.
 # 1.88: let-chain (`if ... && let ...`) bu sürümde stabilleşti ve kodda
