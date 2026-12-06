@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::{
     Build, CompanyError, CompanyReport, CompanyRules, Direction, Firm, FirmReport, FirmRules,
     ForeignReport, ForeignRoute, GateReport, History, Kind, MonthReport, Plant, PriceReport,
-    Purchase, QuoteReport, ResourceRules, Route, TradeRules, books, capital,
+    Purchase, QuoteReport, ResourceRules, Route, TradeRules, books,
     choose::{self, Decided, Site},
     company::Local,
     firm::{self, Owners, Reports},
@@ -34,6 +34,7 @@ use crate::{
     trade::{self, Freights, Premium},
 };
 
+mod failing;
 mod govern;
 
 const GENERAL: usize = Job::General as usize;
@@ -129,12 +130,6 @@ type Closed = (
         (Vec<Route>, Vec<ForeignRoute>, Vec<(Kind, u64)>),
         Vec<PriceReport>,
     ),
-);
-
-/// Sermaye çağrısından sonra: bölgeler, firmalar, firma kayıtları ve tesis kayıtları.
-type CalledCapital = (
-    ([Local; Region::COUNT], Vec<Firm>, Vec<FirmReport>),
-    Reports,
 );
 
 /// Kuralları ve senaryosu doğrulanmış simülasyon.
@@ -342,11 +337,7 @@ impl Simulation {
         let abroad = self.check_abroad((&olds, &closings), (&routes, foreign), priced, world)?;
         let reports: firm::Reports = closings.each_ref().map(|c| c.facilities.clone());
         let materials = closings.each_ref().map(|c| c.materials.clone());
-        // Biten yapımlar ve kaldırılan seviyeler, firma hesabından önce deftere işlenir.
-        let resized = firm::resized(&world.owners, (&reports, &locals))?;
-        let paying = firm::paying_ledgers(&world.owners, &resized, &reports)?;
-        let (settled, reports) =
-            self.settle((&world.firms, &paying, &resized), locals, reports, month)?;
+        let (settled, reports) = self.settle(world, (locals, schools.limits()), reports, month)?;
         let kinds = firm::kinds(&settled.0);
         firm::check_ledgers((&world.owners, &settled.3), (&reports, &settled.0), month)?;
         let sites =
@@ -499,16 +490,20 @@ impl Simulation {
         }
     }
 
-    /// Firmaların ayı: kâr payları ve dönen yapım paraları. `paying`, kâr
-    /// paylarının bölündüğü defterler (`firm::paying_ledgers`), `owners` bu ayın
-    /// boyuna uymuş defterlerdir; `reports`, bütün tesislerin kayıtlarıdır.
+    /// Firmaların ayı: kâr payları, dönen yapım paraları ve sahiplerin ödemeleri.
+    /// Kâr payları `paying` (`firm::paying_ledgers`) defterleriyle bölünür; `owners`
+    /// bu ayın boyuna uymuş defterlerdir; `reports`, bütün tesislerin kayıtlarıdır.
     fn settle(
         &self,
-        (funds, paying, owners): (&[Firm], &Owners, &Owners),
-        locals: [Local; Region::COUNT],
+        world: &World,
+        (locals, limits): ([Local; Region::COUNT], (u64, u64)),
         reports: Reports,
         month: u32,
     ) -> Result<(Settled, Reports), CompanyError> {
+        // Biten yapımlar ve kaldırılan seviyeler, firma hesabından önce deftere işlenir.
+        let owners = &firm::resized(&world.owners, (&reports, &locals))?;
+        let paying = &firm::paying_ledgers(&world.owners, owners, &reports)?;
+        let funds = world.firms.as_slice();
         let pays = firm::pays(&reports, &firm::kinds(&locals))?;
         let (firms, firm_reports, unpaid) = match &self.firms {
             Some(rules) => firm::settle(funds, paying, &pays, rules)?,
@@ -530,37 +525,10 @@ impl Simulation {
                 book: "kamu kâr payı",
             });
         }
+        let paid = (paying, (world, limits), month);
         let ((locals, firms, firm_reports), reports) =
-            self.call_capital((locals, firms, firm_reports), reports, paying, month)?;
+            self.pay_owners((locals, firms, firm_reports), reports, paid)?;
         Ok(((locals, firms, firm_reports, owners.clone()), reports))
-    }
-
-    /// Sermaye çağrısı (`capital`): kasası bitmiş ama fiyatı maliyetini
-    /// karşılayan tesise sahipleri para koyar; kural yoksa hiçbir şey değişmez.
-    fn call_capital(
-        &self,
-        (locals, firms, books): ([Local; Region::COUNT], Vec<Firm>, Vec<FirmReport>),
-        reports: Reports,
-        paying: &Owners,
-        month: u32,
-    ) -> Result<CalledCapital, CompanyError> {
-        let common = &self.rules[0].common;
-        if common.market_price.is_none() {
-            return Ok(((locals, firms, books), reports));
-        }
-        let calls = capital::calls(&locals, &reports, common)?;
-        let (new_firms, new_books, answers) =
-            capital::answer((firms.clone(), books.clone()), paying, &calls)?;
-        let (new_locals, new_reports) = capital::apply(locals.clone(), reports.clone(), &answers)?;
-        let before = (&locals, &reports, firms.as_slice(), books.as_slice());
-        let after = (
-            &new_locals,
-            &new_reports,
-            new_firms.as_slice(),
-            new_books.as_slice(),
-        );
-        capital::check((before, after), paying, common, month)?;
-        Ok(((new_locals, new_firms, new_books), new_reports))
     }
 
     /// Firmaların bu ayki satın alma ve kurdurma kararları; kural yoksa hiçbir

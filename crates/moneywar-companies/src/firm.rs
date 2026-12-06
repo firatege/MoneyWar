@@ -11,7 +11,8 @@ use moneywar_society::Region;
 use serde::Serialize;
 
 use crate::{
-    Company, CompanyError, CompanyReport, FacilityReport, Grant, Kind, MaterialsReport, Plant,
+    Company, CompanyError, CompanyReport, FacilityReport, FirmFailure, Grant, Kind,
+    MaterialsReport, Plant,
     company::Local,
     holdings::Holdings,
     kinds::{FacilityType, Types},
@@ -82,7 +83,8 @@ pub(crate) fn join_reports(
 }
 
 /// Firmanın bir ayı.
-/// `opening + kept + returned = called + invested + bought + excess + closing`.
+/// `opening + kept + returned + founded = called + loss + lots_bought + invested + bought +
+/// excess + liquidated + closing` (son dördü `failure` içinde).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FirmReport {
     /// Ay başındaki kasa.
@@ -112,10 +114,14 @@ pub struct FirmReport {
     /// kuralında).
     #[serde(skip_serializing_if = "is_zero")]
     pub called: u64,
-    /// Sahibine giden bütün para: kâr payının kalmayan kısmı ve `excess`.
+    /// Sahibine giden bütün para: kâr payının kalmayan kısmı ve `excess` (iflas
+    /// kuralında tasfiye ve açık artırma kalanı da, `failure`).
     pub to_owner: u64,
     /// Ay sonundaki kasa.
     pub closing: u64,
+    /// Zarar payı, iflas ve kuruluş (`failure`); kural yokken boş, yazılmaz.
+    #[serde(skip_serializing_if = "FirmFailure::is_empty")]
+    pub failure: FirmFailure,
 }
 
 /// Firma hesabının bir tesisten gördüğü.
@@ -578,6 +584,7 @@ pub(crate) fn settle(
                 called: 0,
                 to_owner: add(income.payouts - income.kept, excess)?,
                 closing: fund - excess,
+                failure: FirmFailure::default(),
             })
         })
         .collect::<Result<Vec<_>, CompanyError>>()?;

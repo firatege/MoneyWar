@@ -102,6 +102,10 @@ pub struct StateReport {
     /// Sahip geliri (kural yoksa yok).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner_income: Option<OwnerReport>,
+    /// Hazineden firmalar için çıkan (`failure::state_outlay`): kamu seviyelerinin
+    /// zarar payı, açık artırmada alınan partiler, yeni firmaların başlangıç parası.
+    #[serde(skip_serializing_if = "crate::math::is_nil")]
+    pub firm_outlay: u64,
 }
 
 /// Dünyada tutulan: mal başına (tür numarasıyla) güncel ithalat gümrüğü ve

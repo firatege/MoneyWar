@@ -11,8 +11,8 @@ pub use crate::catalog::{
     Shipping, StartRules,
 };
 use crate::{
-    CompanyError, DealRules, ForeignRules, MarketPriceRules, PurchaseRules, StateRules,
-    WageResponseRules, kinds::Types, math::BPS,
+    CompanyError, DealRules, FailureRules, ForeignRules, MarketPriceRules, PurchaseRules,
+    StateRules, WageResponseRules, kinds::Types, math::BPS,
 };
 
 /// Para ve verim için üst sınır; toplum simülasyonununkiyle aynıdır.
@@ -60,6 +60,10 @@ pub struct FirmRules {
     /// Eşitliği bozan kuranın tohumu. Yoksa eşit kalan seçimde kimse seçilmez.
     #[serde(default)]
     pub tie_seed: Option<u64>,
+    /// Firmalar tesis zararını paylaşır; içinde iflas kuralı da olabilir
+    /// (`failure`). Yoksa ikisi de yoktur.
+    #[serde(default)]
+    pub failure: Option<FailureRules>,
 }
 
 /// Bölgeler arası ticaret; taşıma ücreti malın kuralındadır (`GoodRules.trade`).
@@ -334,12 +338,18 @@ impl CompanyRules {
                 && firms.purchase.is_none_or(|purchase| {
                     firms.deals.is_some() && (1..=MAX_PRICE_BPS).contains(&purchase.price_bps)
                 })
+                && (firms.failure.and_then(|f| f.bankruptcy)).is_none_or(|b| {
+                    firms.deals.is_some()
+                        && (1..=MAX_PRICE_BPS).contains(&b.floor_bps)
+                        && b.found_wait_months > self.build_months.saturating_add(1)
+                        && b.found_wait_months <= MAX_MONTHS
+                })
         });
         if is_valid {
             Ok(())
         } else {
             Err(CompanyError::InvalidRules(
-                "1–16 firma; kalan pay en çok %100, süreler en çok 120 ay, verim %50–200 olmalı; geri ödeme en çok 240 ay; satın alma işlem kuralı ister, fiyat değerin en çok 3 katı",
+                "1–16 firma; kalan pay en çok %100, süreler en çok 120 ay, verim %50–200 olmalı; geri ödeme en çok 240 ay; satın alma ve iflas işlem kuralı ister, fiyat ve taban değerin en çok 3 katı, yeni firma beklemesi yapımdan uzun",
             ))
         }
     }

@@ -557,9 +557,8 @@ pub(crate) struct Kitchen {
     shift: Shift,
 }
 
-/// Bir tesisin ay ortasındaki hâli: işçileri belli, malı henüz satılmadı
-/// (`Waiting`); ya da satmış, üretmiş ve girdilerini sipariş etmiştir
-/// (`Buyer`; girdisiz tesiste sipariş listesi boştur).
+/// Bir tesisin ay ortası: işçileri belli, malı satılmadı (`Waiting`); ya da satmış,
+/// üretmiş, girdilerini sipariş etmiştir (`Buyer`; girdisizde sipariş listesi boş).
 #[derive(Debug)]
 enum Stage {
     Waiting(Staffing),
@@ -1282,6 +1281,7 @@ fn describe(desk: &Desk, shift: &Shift, (values, skills): (Values, Skills)) -> C
         public_payout: 0,
         capital: 0,
         capital_outside: 0,
+        losses: crate::LossReport::default(),
         closing_cash: shift.cash,
         profit: 0,
         stock_value: values.stock,

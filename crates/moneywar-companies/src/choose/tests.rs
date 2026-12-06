@@ -134,6 +134,7 @@ fn report(closing: u64) -> FirmReport {
         called: 0,
         to_owner: 0,
         closing,
+        failure: crate::FirmFailure::default(),
     }
 }
 

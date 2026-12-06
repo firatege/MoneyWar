@@ -3999,11 +3999,11 @@ eden tesis kâr payı ödemez ama zararını kendi kasasından yer; firmalar yal
 bakar; borç ve batma yolu yok. Firma-ayında kâr payı almayan ay 0; en iyi / en kötü firma
 1,22×.
 
-### Anahtarlar (ikisi de `firms` altında, yokken oyun bit bit aynı)
+### Anahtar (`firms.failure`, yokken oyun bit bit aynı)
 
-- `loss_share: {}` — zarar paylaşımı.
-- `bankruptcy: { floor_bps, found_wait_months }` — iflas, açık artırma, yeni firma.
-  `loss_share` ve `deals` olmadan geçersiz; `found_wait_months > build_months + 1`.
+- `failure: {}` — zarar paylaşımı.
+- `failure: { bankruptcy: { floor_bps, found_wait_months } }` — üstüne iflas, açık artırma,
+  yeni firma. `deals` olmadan geçersiz; `found_wait_months > build_months + 1`.
 
 ### Zarar paylaşımı
 

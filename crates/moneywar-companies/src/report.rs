@@ -4,8 +4,8 @@ use moneywar_society::{Region, StepReport};
 use serde::Serialize;
 
 use crate::{
-    Build, Decision, Direction, FirmReport, ForeignRoute, Kind, PayDecision, Purchase, Refound,
-    Route, StateReport, TradeReason, World,
+    Build, Decision, Direction, FirmReport, ForeignRoute, Kind, LossReport, PayDecision, Purchase,
+    Refound, Route, StateReport, TradeReason, World,
 };
 
 /// Bir tesisin şirket olarak bir ayı. Para kuruştur; her ödemenin alıcısı
@@ -96,6 +96,9 @@ pub struct CompanyReport {
     pub capital: u64,
     #[serde(skip_serializing_if = "is_zero")]
     pub capital_outside: u64,
+    /// Zarar paylaşımı (`failure`); kural yokken boş, yazılmaz.
+    #[serde(skip_serializing_if = "LossReport::is_empty")]
+    pub losses: LossReport,
     pub closing_cash: u64,
 
     pub profit: i64,

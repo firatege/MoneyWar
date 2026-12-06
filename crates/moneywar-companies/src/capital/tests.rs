@@ -78,6 +78,7 @@ fn firm(fund: u64) -> (Vec<Firm>, Vec<FirmReport>) {
         called: 0,
         to_owner: 0,
         closing: fund,
+        failure: crate::FirmFailure::default(),
     };
     (vec![Firm { fund }], vec![report])
 }

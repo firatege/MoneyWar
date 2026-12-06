@@ -5,6 +5,12 @@ use crate::CompanyError;
 /// Baz puan ölçeği: 10.000 = %100.
 pub(crate) const BPS: u32 = 10_000;
 
+/// Sıfır mı (serde'nin yazmama sınaması için).
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde imzası")]
+pub(crate) const fn is_nil(value: &u64) -> bool {
+    *value == 0
+}
+
 pub(crate) fn add(a: u64, b: u64) -> Result<u64, CompanyError> {
     a.checked_add(b).ok_or(CompanyError::Overflow)
 }

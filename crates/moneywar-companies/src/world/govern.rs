@@ -38,8 +38,10 @@ impl Simulation {
         let buys = (bought.as_ref()).map_or(Some(0), |(b, _)| b.spent());
         let buys = buys.ok_or(CompanyError::Overflow)?;
         let spending = add(add(schools.spending()?, paid_premiums)?, buys)?;
-        let pool = (add(add(world.treasury, income)?, flows.2)?.checked_sub(spending))
-            .ok_or(CompanyError::Inconsistent("hazine eksiye düşer"))?;
+        let outlay = crate::failure::state_outlay(plants, firms)?;
+        let pool = (add(add(world.treasury, income)?, flows.2)?
+            .checked_sub(add(spending, outlay)?))
+        .ok_or(CompanyError::Inconsistent("hazine eksiye düşer"))?;
         let (allowance, reserve) = schools.limits();
         let purchases = public.purchases;
         let (public, book) = state::public::settle(public, (pool, reserve), flows);
@@ -91,6 +93,7 @@ impl Simulation {
             public,
             buying,
             owner_income: owners.map(|o| o.0),
+            firm_outlay: outlay,
         };
         let tax_bps = self.government.tax_bps();
         let deals = (routes, purchases, month);
