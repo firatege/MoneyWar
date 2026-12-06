@@ -353,6 +353,7 @@ fn bold_rules(limits: (u32, u32)) -> FirmRules {
         reserve_bps: 0,
         goal: crate::Goal::Payback,
         prefer: crate::Prefer::default(),
+        coverage_bps: None,
     };
     let own = crate::CharacterRules {
         payback_months: limits.0,

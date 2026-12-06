@@ -43,6 +43,7 @@ fn rules() -> FirmRules {
         tie_seed: None,
         failure: None,
         characters: None,
+        credit: None,
     }
 }
 

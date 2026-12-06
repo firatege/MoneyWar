@@ -41,6 +41,9 @@ pub struct CharacterRules {
     pub goal: Goal,
     #[serde(default)]
     pub prefer: Prefer,
+    /// Kredide karşılaması (`credit`); yoksa kredi kuralınınki.
+    #[serde(default)]
+    pub coverage_bps: Option<u32>,
 }
 
 /// Firmanın kendi teklifleri arasında neye baktığı.

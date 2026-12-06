@@ -46,9 +46,10 @@ pub(crate) fn check_state(
     }
     let income =
         wide(r.import_tariffs) + wide(r.export_tariffs) + wide(r.dividend_tax) + public_in + sales;
-    let held = wide(r.opening) + income + returned;
+    let held = wide(r.opening) + income + returned + wide(r.firm_income);
     let outlay = crate::failure::state_outlay(plants, firms).ok();
-    if outlay != Some(r.firm_outlay) {
+    let from_firms = crate::failure::state_income(firms).ok().map(|(all, _)| all);
+    if outlay != Some(r.firm_outlay) || from_firms != Some(r.firm_income) {
         return Err(broken("firmalar için hazine"));
     }
     let out = wide(r.spending) + built + wide(r.firm_outlay);

@@ -121,7 +121,12 @@ fn proceeds(
             entries[at].recovered = add(entries[at].recovered, *part)?;
         }
         let recovered = paid.iter().try_fold(0, |sum, p| add(sum, *p))?;
-        let remainder = earned - recovered;
+        // Sonra devletin kredi alacağı (`credit`), kalanı sahiplere.
+        let claim = &book.credit;
+        let owed = (claim.claim.checked_sub(add(claim.seized, claim.recovered)?))
+            .ok_or(CompanyError::Inconsistent("kredi: alacak"))?;
+        let to_state = (earned - recovered).min(owed);
+        let remainder = earned - recovered - to_state;
         let closing = (book.closing.checked_sub(spent))
             .ok_or(CompanyError::Inconsistent("açık artırma: kasa yetmedi"))?;
         out.push(FirmReport {
@@ -133,6 +138,10 @@ fn proceeds(
                 recovered,
                 remainder,
                 ..book.failure.clone()
+            },
+            credit: crate::FirmCredit {
+                recovered: add(book.credit.recovered, to_state)?,
+                ..book.credit
             },
             ..book
         });
@@ -365,16 +374,25 @@ fn firms_fair(
             let owed: u128 = was.debts.iter().map(|d| wide(d.amount)).sum();
             let count = was.debts.len() as u128;
             let recovered = wide(x.recovered);
+            let (was_c, now_c) = (&old.credit, &new.credit);
+            let to_state = wide(now_c.recovered).checked_sub(wide(was_c.recovered));
+            let state_owed =
+                wide(was_c.claim).checked_sub(wide(was_c.seized) + wide(was_c.recovered));
+            let state_ok = match (to_state, state_owed) {
+                (Some(t), Some(o)) => earned.checked_sub(recovered).map(|e| e.min(o)) == Some(t),
+                _ => false,
+            };
             let recovered_ok = if earned >= owed {
                 recovered == owed
             } else {
                 recovered <= earned && recovered + count > earned
             };
             recovered_ok
+                && state_ok
                 && (x.founded == 0 || x.founded == start)
                 && spent <= wide(old.closing)
                 && wide(x.lots_bought) == wide(was.lots_bought) + spent
-                && wide(x.remainder) + recovered == earned
+                && wide(x.remainder) + recovered + to_state.unwrap_or(0) == earned
                 && wide(new.to_owner) == wide(old.to_owner) + wide(x.remainder)
                 && wide(new.closing) + spent == wide(old.closing) + wide(x.founded)
                 && firms[f].fund == new.closing
@@ -389,6 +407,10 @@ fn firms_fair(
                             remainder: x.remainder,
                             founded: x.founded,
                             ..was.clone()
+                        },
+                        credit: crate::FirmCredit {
+                            recovered: now_c.recovered,
+                            ..*was_c
                         },
                         ..old.clone()
                     }

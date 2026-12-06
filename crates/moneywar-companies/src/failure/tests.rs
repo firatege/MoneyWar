@@ -57,6 +57,7 @@ fn firms(funds: &[u64]) -> (Vec<Firm>, Vec<FirmReport>) {
         to_owner: 0,
         closing: fund,
         failure: FirmFailure::default(),
+        credit: crate::FirmCredit::default(),
     };
     (
         funds.iter().map(|fund| Firm { fund: *fund }).collect(),

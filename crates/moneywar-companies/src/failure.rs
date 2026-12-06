@@ -138,14 +138,22 @@ pub(crate) fn slots(rules: Option<&crate::FirmRules>) -> Vec<Option<u32>> {
 }
 
 /// Bu ay hazineden firmalar için çıkan: kamu seviyelerinin zarar payı, devletin
-/// açık artırmada aldığı partiler ve yeni firmaların başlangıç parası.
+/// açık artırmada aldığı partiler, yeni firmaların başlangıç parası ve kredi.
 pub(crate) fn state_outlay(plants: &Reports, firms: &[FirmReport]) -> Result<u64, CompanyError> {
     let losses = (plants.iter().flatten()).try_fold(0, |sum, c| add(sum, c.losses.public))?;
     let lots = (firms.iter().flat_map(|f| &f.failure.lots))
         .filter(|lot| lot.buyer == Buyer::State)
         .try_fold(0, |sum, lot| add(sum, lot.price))?;
     let founded = (firms.iter()).try_fold(0, |sum, f| add(sum, f.failure.founded))?;
-    add(add(losses, lots)?, founded)
+    let lent = (firms.iter()).try_fold(0, |sum, f| add(sum, f.credit.borrowed))?;
+    add(add(add(losses, lots)?, founded)?, lent)
+}
+
+/// Bu ay firmalardan hazineye giren (`credit`) ve bunun faiz kısmı.
+pub(crate) fn state_income(firms: &[FirmReport]) -> Result<(u64, u64), CompanyError> {
+    let all = (firms.iter()).try_fold(0, |sum, f| add(sum, f.credit.paid_in()?))?;
+    let interest = (firms.iter()).try_fold(0, |sum, f| add(sum, f.credit.interest))?;
+    Ok((all, interest))
 }
 
 /// Hazinenin bu ay firmalar için harcayabileceği: bütçenin bu ay harcayamayacağı

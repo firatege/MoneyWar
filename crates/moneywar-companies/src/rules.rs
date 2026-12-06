@@ -68,6 +68,9 @@ pub struct FirmRules {
     /// kuralla (`deals`) çalışır.
     #[serde(default)]
     pub characters: Option<Vec<CharacterRules>>,
+    /// Devlet kredisi (`credit`); yoksa firmalar yalnız kendi parasıyla iş yapar.
+    #[serde(default)]
+    pub credit: Option<crate::CreditRules>,
 }
 
 /// Bölgeler arası ticaret; taşıma ücreti malın kuralındadır (`GoodRules.trade`).
@@ -295,6 +298,7 @@ impl CompanyRules {
         self.validate_trade()?;
         self.validate_firms()?;
         crate::character::validate(self)?;
+        crate::credit::validate(self)?;
         self.validate_months()?;
         if let Some(market) = &self.market_price {
             market.validate()?;

@@ -31,7 +31,11 @@ impl Simulation {
             abroad.map_or((0, 0), |a| (a.import_tariffs, a.export_tariffs));
         let flows = state::public::flows(plants, public.purchases)?;
         let tariffs = add(import_tariffs, export_tariffs)?;
-        let income = add(add(add(tariffs, dividend_tax)?, flows.0)?, flows.1)?;
+        let (from_firms, interest) = crate::failure::state_income(firms)?;
+        let income = add(
+            add(add(add(tariffs, dividend_tax)?, flows.0)?, flows.1)?,
+            interest,
+        )?;
         let routes = abroad.map_or(&[][..], |a| a.routes.as_slice());
         let premiums = state::premium_reports((&backed.0, &backed.1), routes)?;
         let paid_premiums = (premiums.iter()).try_fold(0, |sum, p| add(sum, p.paid))?;
@@ -39,7 +43,8 @@ impl Simulation {
         let buys = buys.ok_or(CompanyError::Overflow)?;
         let spending = add(add(schools.spending()?, paid_premiums)?, buys)?;
         let outlay = crate::failure::state_outlay(plants, firms)?;
-        let pool = (add(add(world.treasury, income)?, flows.2)?
+        let repaid = from_firms - interest;
+        let pool = (add(add(add(world.treasury, income)?, flows.2)?, repaid)?
             .checked_sub(add(spending, outlay)?))
         .ok_or(CompanyError::Inconsistent("hazine eksiye düşer"))?;
         let (allowance, reserve) = schools.limits();
@@ -94,6 +99,7 @@ impl Simulation {
             buying,
             owner_income: owners.map(|o| o.0),
             firm_outlay: outlay,
+            firm_income: from_firms,
         };
         let tax_bps = self.government.tax_bps();
         let deals = (routes, purchases, month);

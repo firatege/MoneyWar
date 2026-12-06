@@ -437,6 +437,7 @@ fn with_character(limits: (u32, u32), reserve_bps: u32) -> FirmRules {
         reserve_bps: 0,
         goal: crate::Goal::Payback,
         prefer: crate::Prefer::default(),
+        coverage_bps: None,
     };
     let own = crate::CharacterRules {
         name: "karakter".into(),

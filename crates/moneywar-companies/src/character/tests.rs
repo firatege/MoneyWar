@@ -12,6 +12,7 @@ fn character(name: &str, limits: (u32, u32), reserve_bps: u32, goal: Goal) -> Ch
         reserve_bps,
         goal,
         prefer: Prefer::default(),
+        coverage_bps: None,
     }
 }
 

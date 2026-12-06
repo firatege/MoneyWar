@@ -55,12 +55,13 @@ impl Simulation {
 
     /// Ayın işlerinden sonra (iflas kuralı varsa): ölü firmaların açık artırması,
     /// gelirin borca ve sahiplere dağılması, bekleyen yuvalara yeni firma; bağımsız
-    /// denetimiyle (`failure::wind::check`). `reports`, tesislerin kayıtlarıdır.
+    /// denetimiyle (`failure::wind::check`). `reports`, tesislerin kayıtlarıdır;
+    /// `lent`, hazinenin bu ay kredi sınırlarına ayrılan parasıdır.
     pub(super) fn wind_up(
         &self,
         dealt: Dealt,
         (world, sites, reports): (&World, &[Site<'_>; Region::COUNT], Reports),
-        (limits, month): ((u64, u64), u32),
+        (limits, lent, month): ((u64, u64), u64, u32),
     ) -> Result<(Dealt, Reports), CompanyError> {
         let firm_rules = self.firms.as_ref();
         let bankruptcy = firm_rules
@@ -82,6 +83,7 @@ impl Simulation {
         };
         let used = (reports.iter().flatten()).try_fold(0, |sum, c| add(sum, c.losses.public))?;
         let free = (failure::free_treasury(world.treasury, limits).checked_sub(used))
+            .and_then(|free| free.checked_sub(lent))
             .ok_or(CompanyError::Inconsistent("iflas: hazine"))?;
         let state_buys = self.government.public().is_some();
         let slots = (

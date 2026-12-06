@@ -35,6 +35,7 @@ use crate::{
     trade::{self, Freights, Premium},
 };
 
+mod credit;
 mod failing;
 mod govern;
 
@@ -58,6 +59,9 @@ pub struct World {
     /// Firma yuvaları, iflas kuralında (`failure`): `Some(ay)` o ay battı, yenisi bekliyor.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) fallen: Vec<Option<u32>>,
+    /// Devlet kredisinin defteri (`credit`; kural yoksa boş).
+    #[serde(skip)]
+    pub(crate) credit: crate::credit::Ledger,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde bu imzayı ister")]
@@ -265,6 +269,7 @@ impl Simulation {
                 treasury: 0,
                 policy,
                 fallen: failure::slots(source.firms.as_ref()),
+                credit: crate::credit::Ledger::default(),
             },
         })
     }
@@ -352,15 +357,12 @@ impl Simulation {
         let seens = found::seens(&areas, &self.types, (&self.freights, &landed))?;
         let prospects = found::prospects(&areas, &seens, &self.types)?;
         let selling = self.government.selling(&world.policy, &world.owners, month);
-        let dealt = self.deal(&settled, (&sites, &prospects, &selling), month)?;
-        let (((locals, firms, firm_reports, owners), purchases, (builds, taken), ties), reports) =
-            self.wind_up(
-                dealt,
-                (world, &sites, reports.clone()),
-                (schools.limits(), month),
-            )?;
+        let market = (&sites, &prospects, &selling[..]);
+        let at = (reports.clone(), schools.limits(), month);
+        let (dealt, reports, ready, credit) = self.deal_on_credit(world, &settled, market, at)?;
+        let ((locals, firms, firm_reports, owners), purchases, (builds, taken), ties) = dealt;
         let (locals, refounds) =
-            self.refound(locals, (&prospects, &seens), (&taken, &settled.1), month)?;
+            self.refound(locals, (&prospects, &seens), (&taken, &ready), month)?;
         let locals = self.refresh(locals, &owners)?;
         let now = (
             (&locals, &owners, &reports),
@@ -397,6 +399,7 @@ impl Simulation {
             treasury: report.state.closing,
             policy,
             fallen: failure::wind::fallen(&world.fallen, &report.firms, month),
+            credit,
         };
         Ok((next, report))
     }
@@ -549,30 +552,6 @@ impl Simulation {
 
     /// Firmaların bu ayki satın alma ve kurdurma kararları; kural yoksa hiçbir
     /// şey değişmez. Her karar, karar kodundan bağımsız olarak yeniden kurulur.
-    /// Kapalı tesislerin bekleme sayaçları ve yeniden kuruluşları (`found`),
-    /// karar kodundan bağımsız denetimiyle. `firms`, ayın kararlarından önceki
-    /// firma kasalarıdır.
-    fn refound(
-        &self,
-        locals: [Local; Region::COUNT],
-        (prospects, seens): (&found::Prospects, &found::Seens),
-        (taken, firms): (&[Build], &[Firm]),
-        month: u32,
-    ) -> Result<([Local; Region::COUNT], Vec<found::Refound>), CompanyError> {
-        let wait = self.rules[0].common.found_wait_months;
-        let efficiency = self.firms.as_ref().map_or(&[][..], |f| &f.input_bps[..]);
-        let dealt = locals.clone();
-        let (locals, refounds) = found::settle(locals, prospects, taken, (efficiency, wait))?;
-        found::check(
-            (&dealt, &locals),
-            (seens, &self.types, &self.rules),
-            (firms, &refounds),
-            (self.firms.as_ref(), wait),
-            month,
-        )?;
-        Ok((locals, refounds))
-    }
-
     fn deal(
         &self,
         (locals, firms, reports, owners): &Settled,

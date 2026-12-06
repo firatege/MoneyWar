@@ -4570,8 +4570,10 @@ aynı. İflas kuralı (`failure.bankruptcy`) ve işlem kuralı (`deals`) ister.
    artırma teklifi) kendi harcanabilir parası (kasa − yedek) karşılamıyorsa farkı. Önce
    kendi parası harcanır, kalanı borçtur; ay sonunda firmanın kasası yalnız kendi harcadığı
    kadar azalır. İşler kredi sınırı eklenmiş kasayla seçilir; kural dışında seçim aynıdır.
-3. **Kredi.** Anapara `P`, faiz sabit ve baştan: `I = ⌈P × rate_bps × term_months /
-   (12 × 10.000)⌉`. Her ay taksit: `⌈kalan anapara / kalan ay⌉ + ⌈kalan faiz / kalan ay⌉`;
+3. **Kredi.** Anapara `P`; faiz kalan borç üzerinden ama baştan hesaplanır: anapara eşit
+   taksitle inerken ortalama borç `P × (vade + 1) / (2 × vade)`, yani `I = ⌈P × rate_bps ×
+   (term_months + 1) / (24 × 10.000)⌉` (96 ayda anaparanın %35,4'ü). Her ay taksit:
+   `⌈kalan anapara / kalan ay⌉ + ⌈kalan faiz / kalan ay⌉`;
    son ay kalan hepsi. Böylece kredi tam olarak (kuruşu kuruşuna) `P + I` öder ve taksit hiç
    artmaz (ilk taksit en büyüğüdür). Aynı ay alınan borç tek kredidir.
 4. **Faiz: `rate_bps = 875` (yıllık).** Normal kâr marjı (`normal_margin_bps`): devlet,
@@ -4628,8 +4630,9 @@ aynı. İflas kuralı (`failure.bankruptcy`) ve işlem kuralı (`deals`) ister.
 **Sahip adına verilen kararlar.** Victoria 3'te firmaların kredisi yok (devlet borçlanır,
 yatırım havuzu var; şirket borçlanmaz); bu yüzden kararların çoğu en basit para koruyan
 seçenek: (a) borç veren yalnız hazinenin serbest parası, üst sınır toplam kalan anapara;
-(b) kredi yalnız işin kendi parasını aşan kısmı için; (c) sabit faiz, baştan hesaplanır,
-taksit tavanla, kuruşu kuruşuna kapanır; (d) faiz %8,75 = normal marj; (e) vade 96 ay =
+(b) kredi yalnız işin kendi parasını aşan kısmı için; (c) faiz kalan borç üzerinden,
+baştan hesaplanıp eşit taksite yayılır (taksit sabit; yıllık bileşik eşdeğeri bu oranın
+biraz üstü), kuruşu kuruşuna kapanır; (d) faiz %8,75 = normal marj; (e) vade 96 ay =
 geri ödeme sınırı; (f) gelir = son 12 ayın kasada kalan kâr payı ortalaması (sahibe giden
 kısım taksit ödeyemez); (g) karşılama 1× / 2× / 1,5×; (h) taksit yedekten de ödenir;
 (i) eksik ödeme kredide kalır, en eski kredi ve önce faiz; (j) gecikmeli ve batmış firma

@@ -82,7 +82,7 @@ pub(crate) struct Book {
 
 impl Book {
     /// Tesisin girdi stoklarının değeri: `Σ stok_i × değer_i`.
-    fn materials(&self, plant: &Plant) -> Result<u64, CompanyError> {
+    pub(crate) fn materials(&self, plant: &Plant) -> Result<u64, CompanyError> {
         if plant.materials.len() != self.materials.len() {
             return Err(CompanyError::Inconsistent("defterin girdi sayısı farklı"));
         }
