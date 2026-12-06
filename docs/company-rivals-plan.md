@@ -4135,6 +4135,45 @@ paylaşımı yalnız sermaye çağrısı gibi kasa bitince ve sınırlı süre �
 tek başına doğurmaz; firmaların zarar eden tesise girmesi için düşmanca devralma ya da
 rekabetin (fiyat kırma) gelmesi gerekir.
 
+## Zarar paylaşımı bağımsızsız: anahtar açıldı, 2026-12-06
+
+Sonuç önce: **`firms.failure` (iflas kuralıyla) `country.json`'da açık.** Önceki
+bölümde açılmamasının kökü olan karar (b) değişti; açma koşulları tuttu. **Hiç iflas
+yok** (50 oyunda 0): firmalar zarar eden tesise az giriyor; iflasların şans ve firma
+karakterinden gelmesi bekleniyor (sonraki adımlar).
+
+**Kural (sahip adına karar, Vic3'e en yakın):** bağımsızlar zarar payı ödemez. Zarar
+`Holdings::split` ile yine bölünür; firmalar ve devlet paylarını (önceki gibi) öder,
+bağımsızların payını ve bölünmeyen kuruşları tesis kendi kasasından yer (anahtardan
+önceki gibi). Kayıttan `losses.outside` kalktı. Hesap eşitliği: `Σ firma kasası azalışı
++ hazineden çıkan = Σ tesis kasası artışı + sahiplere giden`; denetim (`loss::check`)
+tesise girenin yalnız firma ve kamu payı olduğunu sınar.
+
+Açılan anahtar: `firms.failure: { bankruptcy: { floor_bps: 10000, found_wait_months: 12 } }`.
+
+### 50 oyun × 500 ay (eşli; önce = anahtarsız, sonra = açık)
+
+Düzenek `target/backup/s33/` (`run.sh before bk`, `analyze33.py`), tablo
+`target/backup/s33/out/table-s33-job1.md`.
+
+| ölçü | önce | sonra |
+|---|---|---|
+| kapanan tesis /oyun (hepsi yenilmiş: Ege ve Marmara tomruğu) | 1,98 | 1,98 |
+| sepet <%95 bölge-ay | 0 | 0 |
+| gıda / ısınma / sepet en düşük bps | 13.701 / 13.435 / 10.000 | 13.701 / 13.435 / 10.000 |
+| işsiz son 60 ay (kişi) | 2.042 | 2.042 (eşli +0,03, SH 0,55) |
+| girdi eksiği (birim/oyun) | 3.654 | 3.655 (eşli +0,24, SH 0,24; tek oyunda 12 birim) |
+| zarar ayı (tesis-ay, 24+) /oyun | 139 | 136 |
+| kasa sınırı tesis-ay /oyun ; sermaye çağrısı /oyun | 87,2 ; 0,62 | 87,2 ; 0,58 |
+| firma zarar payı ayı /oyun ; ödenen TL/yıl | 0 ; 0 | 27,0 ; 53 |
+| iflas ; açık artırma ; yeni firma | 0 ; 0 ; 0 | 0 ; 0 ; 0 |
+| tesis satışı M birim/yıl 261–500 | 9,882 | 9,882 |
+
+Kapanış ve durmaların hepsi maliyeti gelen malın en ucuz varışından yüksek tesislerde
+(1.977 + 1.976 durma, 99 kapanış). Güvence testleri dokunulmadan geçti
+(`market_price_stops_only_beaten_plants` dahil); `worlds/trace-country.json` yeniden
+kaydedildi, `company-trace check` 100/100 ve 20/20.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.

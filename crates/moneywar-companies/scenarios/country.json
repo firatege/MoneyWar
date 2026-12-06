@@ -269,7 +269,13 @@
     "purchase": {
       "price_bps": 11000
     },
-    "tie_seed": 47
+    "tie_seed": 47,
+    "failure": {
+      "bankruptcy": {
+        "floor_bps": 10000,
+        "found_wait_months": 12
+      }
+    }
   },
   "normal_margin_bps": 875,
   "min_margin_bps": 250,
