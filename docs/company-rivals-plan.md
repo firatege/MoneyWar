@@ -4304,6 +4304,116 @@ aynı oyun, farklı tohum farklı oyun ve başlangıç; boş şans ve `with_seed
 oyunla aynı; 500 aylık şanslı oyun her ayın denetiminden — para ve mal — geçer, üç olay
 türü görülür). Hiçbir güvence testi değişmedi.
 
+## Dış pazar yastığı: meyve ve pamuk dışarıdan da satılır (yalnız ölçüm), 2026-12-06
+
+Şans açıkken açlığın kaynağı meyve ve pamuk: dışarıdan alınamayan iki ürün. Deneme
+(commit'siz kopya, `S26_COUNTRY`): meyve Afrika'ya, pamuk Asya ve Afrika'ya satılık eklendi;
+fiyat ve derinlik tek örneğe, Amerika'nın tahıl satışına göre (9000 / 1500 bps). Bir varyant
+patlayıcıyı da Avrupa'ya kimya fiyatıyla ekledi; fark anlamsız. 20 tohum × (baseline,
+together), 500 ay, karşılaştırma s33 "şanslar açık".
+
+| ölçü (baseline, 261–500. ay) | şans açık | + yastık |
+|---|---|---|
+| güvence kırılan bölge-mal-ay | 454 [64–1.074] | 222 [1–679] |
+| gıda en düşük bps (ort [en az–en çok]) | 4.965 [1.069–8.073] | 6.324 [2.486–9.456] |
+| gıda dışı mal en düşük bps | 7.228 | 12.256 |
+| girdi eksiği 72+ (birim/oyun) | 270.805 | 68.667 |
+| zarar ayı (tesis-ay) | 1.946 | 1.502 |
+| yenilmemiş kapanış/durma olayı (40 oyun toplamı) | 1 | 8 (2 oyun) |
+| işsiz (kontrol şanssız 1.896) | 2.067 | 2.114 |
+| satılan birim M/yıl (kontrol 9,713) | 9,407 | 9,290 |
+
+Tohum başına (40 oyun): kırılma şans açıkken 40/40, yastıkla 40/40; kırılan ay ortancası
+423 → 181, en uzun kesintisiz kırılma ortancası 43 → 35 ay, en derin ortanca 4.908 → 6.168 bps.
+Kalan kırılmalar neredeyse hep gıda (Marmara, Doğu, İç Anadolu, Güneydoğu).
+
+Neden yetmiyor (tohum 4 incelendi): üç meyve bölgesi aynı anda kuraklıkta; dış derinlik
+(ulusal kullanımın %15'i) bütün ülkeye paylaşılıyor ve üreten bölgeler de "dışarısı ucuz"
+diye alıyor; Akdeniz bahçesi 19.132 → ~4.000 birime düşüyor ve kuraklık bittikten 100+ ay
+sonra da toparlanmıyor (bahçe yeniden büyümüyor). Açlık dış kıtlıktan değil, yerli arzın
+geri gelmemesinden uzuyor.
+
+Güvence testleri (yastık + şans `country.json`'a geçici kondu, geri alındı): `food_stays_available`,
+`market_price_stops_only_beaten_plants`, `market_prices_stay_in_their_band_and_move_slowly`,
+`prices_stay_near_cost_and_move_slowly`, `staffing_is_calm_and_waves_do_not_grow` kırıldı
+(hepsi 69–79. ay Marmara gıda/ham). Sonuç: yastık açlığı yarıya indiriyor, durdurmuyor;
+açılacak bir şey yok. Asıl kol: kuraklıktan sonra bahçenin/tarlanın geri büyümesi.
+
+## Firma karakterleri: yazıldı, açılmadı, 2026-12-06
+
+Beş firma bugün aynı kuralla düşünüyor; seviyeleri 1,08×, nakitleri 1,20× içinde. Karakter,
+firmanın neyi istediğini değiştirir; ne kadar verimli olduğunu (`input_bps`) değil.
+
+### Kural (`firms.characters`; yokken oyun bit bit aynı)
+
+Her firmaya: iki geri ödeme sınırı (normal / kötü durum), yedek (başlangıç kasasının payı;
+satın alma, kurdurma, yeniden kuruluş ve açık artırmada harcanmaz; zarar payı ondan da
+ödenir), amaç (`payback` en kısa geri ödeme — bugünkü kural; `gain` en büyük aylık kazanç),
+tercih (iş türü, tesis türleri, bölgeler; hepsi tutmalı; tercih amaçtan önce gelir). Bir
+tesiste iki firma yarışınca kazanan bugünkü kuralla (en kısa geri ödeme, eşitlikte tohumlu
+kura) seçilir. Tamsayı, deterministik; denetimler de karakterin sınırını ve yedeğini sınar.
+
+| yuva | karakter | sınır (ay) | yedek | amaç | tercih |
+|---|---|---|---|---|---|
+| 0 | atılgan | 144 / 180 | 0 | gain | kurdurma |
+| 1 | temkinli | 64 / 80 | ½ | payback | satın alma |
+| 2 | tarım-gıda uzmanı | 96 / 120 | ¼ | payback | tahıl, bahçe, pamuk, gıda |
+| 3 | Marmaralı | 96 / 120 | ¼ | payback | Marmara |
+| 4 | genelci | 96 / 120 | 0 | payback | — (bugünkü kural) |
+
+Sahibi adına kararlar: sınırlar bugünkünün ×1,5 ve ×⅔'ü, yedekler ½ / ¼ (ayar değil, yuvarlak
+ilke); açık artırma için ayrı düğme yok (açık artırma hiç olmuyor, ölçülemez); yarış kuralı
+değişmedi, böylece karakter yalnız talebi değiştirir.
+
+### Ölçüm (50 oyun × 500 ay, eşli; kontrol = HEAD; ikinci görünüm 20 tohum şanslı)
+
+| ölçü | kontrol | karakterli | eşli fark (SH) |
+|---|---|---|---|
+| işsiz son 60 ay | 2.041,7 | 2.039,1 | −2,6 (1,2) |
+| girdi eksiği 72+ birim/oyun | 0 | 21,6 | +21,6 (21,3); tek oyun, 65. ayda kereste ← tomruk |
+| kapanan tesis /oyun | 1,98 | 1,96 | 0 |
+| sepet <%95 bölge-ay | 0 | 0 | 0 |
+| gıda en düşük bps | 14.155 | 14.147 | −8 |
+| satılan M birim/yıl 261–500 | 9,882 | 9,899 | +0,02 |
+| bağımsız seviye payı bps | 1.310 | 1.189 | −121 (29) |
+| firma seviyesi en çok ÷ en az | 1,08 | 1,47 | +0,39 |
+| firma nakdi en çok ÷ en az | 1,20 | 2,16 | +0,96 |
+| aynı tesisi isteyen firma yarışı /oyun | 1.659 | 883 | −777 |
+| iflas | 0 | 0 | 0 |
+
+Firma başına (karakterli, 500. ay): seviye atılgan 944, temkinli 663, uzman 714, Marmaralı
+696, genelci 707; kasa bin TL 928 / 498 / 609 / 449 / 471; kâr payı bin TL/yıl 698 / 288 /
+403 / 254 / 277. Marmaralı seviyesinin %45'i Marmara'da (kontrolde %10); uzmanın %67'si
+tarım-gıdada (kontrol %17); temkinli hiç kurdurmuyor. Atılgan kasası 24. aydan sonra 47/50
+oyunda 1.000 TL'nin altına iniyor (en düşük 1,63 TL) ama zarar payları küçük (en kötü ay
+286 TL) olduğundan batmıyor. Şanslı 20 tohumda tablo aynı yönde: seviye 1,35×, nakit 2,52×,
+işsiz −2,7 (1,8), gıda en düşük +0, kırılma +2,2 (1,8), iflas 0.
+
+Dönüşüm (karakter i yuva (i+k)%5'te, k=0..4; her karakter her verimde bir kez): seviye
+atılgan 943, temkinli 651, uzman 720, Marmaralı 697, genelci 710. Fark verimden değil
+karakterden: atılgan her yuvada %30+ önde.
+
+### Sonuç: anahtar kapalı kalıyor
+
+1. Bariz kazanan var: iflas hiç olmadığı için daha çok ve daha uzun vadeli yatırım cezasız;
+   "daha cesur olan kazanır" tek ders. Bu, istenen "bariz kazanansız" koşulunu bozuyor.
+2. Var olan test `a_tie_at_the_auction_is_broken_by_the_seeded_draw` karakterler
+   `country.json`'dayken dokunulmadan kırılıyor (eşit firmalar varsayıyor; tohum 47'de
+   kazanan değişiyor). Testi değiştirmek koşulun dışında.
+3. Ekonomi satırları (işsizlik, gıda, sepet, birim, ücret) değişmiyor; zarar karakterin
+   kendisinde değil, rekabetin tek boyutlu olmasında.
+
+### İflas neden yok, seçenekler
+
+En kötü ay zarar payı kasanın ‰1,5–3,7'si (şanslı: ‰7–15); en kötü 12 ay kasanın %0,4–1'i
+(şanslı: %3,7–6,4). Zarar 5 firmaya ve bağımsızlara yayıldığı için hiçbir firma yaralanmıyor.
+Mekanik uydurulmadı; seçenekler: (a) yoğun pay — bir firma bir tesisin çoğunu tutsun, kapanan
+tesisin zararı tek sahibe düşsün (Victoria 3'e en yakın: sahiplik yoğun, zarar sahibinde);
+(b) kredi — atılgan yatırımı borçla yapsın, faiz zararı büyütsün (Vic3'te yatırım havuzu/borç
+var; yeni para yolu, denetim gerekir); (c) daha büyük maruziyet — zarar payını seviye
+yerine ciroya bağlamak (yalnız bir oran, ama sepet güvencelerine dokunur). (a) hem iflası
+hem karakter farkını anlamlı kılar: atılganın yoğun ve borçlu duruşu cezalandırılabilir.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
