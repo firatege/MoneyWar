@@ -4538,6 +4538,13 @@ kısa (en uzun 14 ay) kırılıyor; yastık da eklenirse 4'ünde (en uzun 6 ay).
 izleri yeniden kaydetmek ve kalan kısa kıtlığı kabul etmek ya da güvence testlerini şansla
 yeniden yazmak.
 
+## `harvest_hold` ülkede açıldı, 2026-12-06
+
+`country.json`'a `"harvest_hold": true` kondu (gıda senaryosu ve `worlds/trace.json`
+değişmedi). Beklendiği gibi yalnız ülke izinin `crisis` oyunları değişti (iki kural
+takımında 3 iz); `worlds/trace-country.json` yeniden kaydedildi, `company-trace check`
+100/100 ve 20/20. Güvence testleri dokunulmadan geçti: 568 / 568.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
