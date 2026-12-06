@@ -330,6 +330,140 @@ ay sürer; (d) iki simülasyon aynı emirlerle aynı ay karmasını verir; (e) y
 kâr payı yalnız çalışan seviyelere, zarar bütün seviyelere, kaldırma en yeniden; her ay
 para tam tutar.
 
+## 7. Aşama 0 ölçümü (2026-12-07)
+
+Davranış değişmedi; `country.json` değişmedi. Düzenek `target/backup/s38/`
+(`exp/` = s37'nin kural kurucusu + yeni ölçüler; `analyze38.py`); tam tablo
+`out/table-s38.md`. A = `country.json`, 50 oyun × 500 ay ve 20 tohum × (baseline,
+together). D = s36'nın D'si (beş karakter + `luck.start`/`luck.foreign` + kredi). Ek
+görünüm: D + yoksul başlangıç P1, P3 (s37). Ölçüler 24. aydan sonra.
+
+### 7.1 Seviyenin geri ödemesi ve bir seviyelik kredi
+
+Geri ödeme = seviye bedeli (`lp × iş_yeri_değeri`) ÷ çalışan seviye başına aylık kâr
+(`kâr × lp ÷ iş`), toplamların oranı. Taksit: 875/96 kredisinin ilk taksiti; pay: seviye
+başına kâr payı × 0,75 (kasada kalan).
+
+| tür | geri ödeme ay A | fiyat baz ±%5 iken | zarar ayı payı | taksit ÷ kalan pay |
+|---|---|---|---|---|
+| gıda | 23,7 | 23,7 | %0 | 0,5 |
+| tahıl | 28,7 | 29,0 | %0 | 0,7 |
+| bahçe | 26,4 | 27,2 | %0 | 0,6 |
+| yakıt | 6,6 | 6,6 | %0 | 0,1 |
+| kömür | 7,1 | 7,2 | %0 | 0,2 |
+| demir | 10,0 | 10,0 | %0 | 0,2 |
+| petrol | 14,1 | 14,1 | %0 | 0,3 |
+| kimya | 18,4 | 19,7 | %0 | 0,4 |
+| gübre | 9,3 | 11,0 | %1 | 0,2 |
+| patlayıcı | 16,6 | 17,9 | %0 | 0,4 |
+| plastik | 13,5 | 14,5 | %0 | 0,3 |
+| çelik | 12,7 | 13,3 | %0 | 0,3 |
+| alet | 14,8 | 19,1 | %1 | 0,3 |
+| ev eşyası | 7,2 | 7,2 | %0 | 0,2 |
+| pamuk | 11,8 | 11,8 | %0 | 0,3 |
+| dokuma | 10,4 | 10,4 | %0 | 0,2 |
+| konfeksiyon | 5,3 | 5,3 | %0 | 0,1 |
+| orman | 24,2 | 29,3 | %3 | 0,5 |
+| kereste | 24,6 | 30,4 | %1 | 0,6 |
+| mobilya | 10,1 | 10,3 | %0 | 0,2 |
+| **hepsi** | **14,9** | **15,3** | | **0,33** |
+
+Tohumlarda (40 oyun) aynı: 14,8 / 15,3 / 0,33. D: 13,9 / 14,5 / 0,32. Yoksul
+başlangıç: P1 9,6 / 14,7 / 0,22; P3 7,0 / 12,4 / 0,16. Fiyat zamanın %75–100'ünde bazın
+±%5'inde; tesis-ayların %0–3'ü zararda (D'de alet %10).
+
+### 7.2 Boş seviyeler (iş yeri − iş, tam seviye)
+
+| yıl | A: iş yeri / iş / kadro | A: boş seviye payı | A: boş seviyelere giden kâr payı | A: firmaların kâr payında | D: boş seviye / kâr payı |
+|---|---|---|---|---|---|
+| 1 | 7.968 / 6.862 / 5.862 | %12,2 | %11,3 | – | %12,3 / %6,3 |
+| 3 | 8.044 / 6.888 / 5.754 | %13,1 | %12,1 | %11,9 | %12,4 / %10,8 |
+| 10 | 8.163 / 6.871 / 5.775 | %15,1 | %14,3 | %13,7 | %16,3 / %15,4 |
+| 20 | 8.308 / 6.900 / 5.800 | %16,2 | %14,9 | %13,8 | %17,7 / %16,7 |
+| 41 | 8.503 / 6.974 / 5.875 | %17,4 | %15,5 | %15,0 | %18,7 / %17,1 |
+
+İş yeri 40 yılda +%7, iş +%2: kurulan yerin çoğu boş kalıyor ve kâr payı alıyor. P3'te
+41. yılda boş seviye %21,2, kâr payının %21,1'i.
+
+### 7.3 Tahmin ne önerirdi (sanal; oyuna dokunmadı)
+
+Tahmin §4.2'nin **ulusal** sürümü: mal başına `U` (bölgelerin toplamı, başka bölgeden
+kıtlıkla gelen düşülür), `S`, `M`, `T`, `I` = bütün boş kapasite, `Q` = gerçek yapımlar
++ karakterin gördüğü sanal girişimler (12 ay sonra düşer). Yer: izinli, açık, fiyatı ≥
+baz, geri ödemesi sınırı geçen tesislerden karşılanmayan siparişi en büyük olan.
+
+| ölçü (oyun başına) | A | A tohum | D | D + P1 | D + P3 |
+|---|---|---|---|---|---|
+| öneri: atılgan / temkinli / uzman / Marmaralı / genelci | 45 / 17 / 0,1 / 0,1 / 27 | 51 / 25 / 0 / 0 / 34 | 80 / 20 / 0 / 0,6 / 49 | 526 / 66 / 19 / 45 / 203 | 440 / 86 / 30 / 50 / 214 |
+| atılganın önerisi: seviye; bedel M TL | 2,4; 0,12 | 2,0; 0,11 | 2,0; 0,22 | 11,1; 3,38 | 7,0; 2,01 |
+| en sık yer (atılgan) | Güneydoğu petrol %81 | %85 | %82 | petrol %35, demir %20, çelik %18 | petrol %40, demir %15 |
+| ≥ 2 karakterin aynı mal-aya koştuğu pay | %47 | %52 | %44 | %32 | %42 |
+| önerilen birim ÷ ölçülen açık | 1,01 | 1,92 | 1,09 | 0,30 | 0,40 |
+| ÷ (açık + 12 ayda gerçekleşen talep artışı) | 0,83 | 1,80 | 0,92 | 0,26 | 0,31 |
+| öneriler gerçekleşeni aştı (mal-ay payı) | %54 | %75 | %53 | %11 | %19 |
+| oyunun kendi firma kurdurmaları (seviye) | 412 | 304 | 439 | 1.119 | 1.577 |
+
+**Neden bu kadar az (tek oyun, A, 24+ ay ortalaması, birim/ay):** her malda ülkenin boş
+kapasitesi talebin %20–30'u (gıda 15.077 / 58.967, tahıl 14.263 / 41.314, ev eşyası
+18.737 / 72.237). Karşılanmayan sipariş görünen her malda başka bölgeden kıtlıkla
+karşılanıyor (bahçe 13.452 / 13.447, kömür 35.058 / 35.058, pamuk 34.363 / 34.357). Bastırılmış
+talep ~0 (fiyat bazda). Açık yalnız petrolde artı (kıtlık ithalatı 3.650; ayların
+%34'ü) ve ormanda (%3). Bölgeler arası birim maliyet farkı küçük: satılan malın ortalama
+maliyeti en ucuz bölgenin %0–22 üstünde (kereste %22, kimya %15, dokuma %10, tahıl %9,
+öbürleri ≤ %8); yani "ucuz bölgede kurup pazarı alma" fırsatı da dar.
+
+**Sonuç:** bugünkü durgun ülkede doğru tahmin "kurma" der; firmalar arasında kapasite
+yarışı yok, çünkü talep artmıyor (satış 40 yılda %4) ve her yerde boş yer var. Yoksul
+başlangıçta tahmin canlı ve gerçekleşen açığın altında kalıyor (0,26–0,40), yani
+karakterler aşırı kurmuyor; aşma ancak şanslı/büyüyen oyunlarda görünüyor. Bahis oyunu
+talebin oynadığı yerde (büyüme, şok, kıt başlangıç) doğar. Uzman ve Marmaralı bugünkü
+ülkede neredeyse hiç önermiyor: tercihleri açık olmayan yerde.
+
+### 7.4 Nakit kuralı iki P3 iflasını durdurur muydu
+
+Atılgan (yuva 0), D + P3, tohum 18 baseline ve tohum 1 together; `target/backup/s38/out/cash-*.txt`.
+
+| ay | tohum 18: iş (TL) | kapanış kasası | zarar payı | tohum 1: iş | kapanış | zarar payı |
+|---|---|---|---|---|---|---|
+| 12 | kurdurma 140.220 | 13.851 | 0 | kurdurma 149.688 | 4.383 | 0 |
+| 13 | kurdurma 11.400 | 2.451 | 0 | kurdurma 1.620 | 2.763 | 0 |
+| 14 | satın alma 2.088 | 363 | 0 | kurdurma 1.020 | 1.743 | 0 |
+| 15 | – | 237 | 126 | satın alma 1.107 | 637 | 0 |
+| 16 | – | 85 | 152 | kurdurma 594 | 42 | 0,5 |
+| 17 | – | 0 | 85 + 79 ödenmedi: **iflas** | – | 27 | 15 |
+| 18 | | | | – | 0 | 27 + 1,7 ödenmedi: **iflas** |
+| 19 | (yapım bitti) gider payı 36.077/ay | | | gider payı 38.694/ay | | |
+
+- **Geçmişe bakan eşik (taslak, `3 × Z12`)**: işlerin hepsinde 0 (zarar geçmişi yok).
+  Hiçbir işi durdurmazdı.
+- **Bugünkü gider payıyla (`3 × gider × 875/10.000`)**: işlerin hepsinde 0 (henüz
+  seviyesi yok). Durdurmazdı.
+- **Gecikme kuralı**: ödenmeyen 79 TL ve 1,7 TL borç olarak beklerdi; yapım 19. ayda
+  bitiyor ve s37'ye göre ölü firmaya ayda 4–27 bin TL kâr payı geliyordu. İkisi de
+  yaşardı.
+- **Geleceğin gider payıyla (§4.4)**, `C` 19. ayın gider payıyla tahmin edilirse
+  (**tahmin, ölçüm değil**): tohum 18'de `R` ≈ 9.470 TL; 12. ay işi geçer (13.851),
+  13. ve 14. ay işleri durur, firma 13.851 TL ile kalır, zarar payları toplam 363 TL.
+  Tohum 1'de `R` ≈ 10.157 TL; 12. ay işi ~%4 küçülmek zorunda kalır, sonrakiler durur.
+
+### 7.5 Karar 4'ün hükmü
+
+Geri ödeme 15 ay < 24 ay; taksit kalan payın üçte biri; tesis-ayların %0–3'ü zararda;
+boş seviye bedava. **Bugünkü bedelle yanlış bahis acıtmaz.** İlkeli bedel §4.5: ×2
+(`place_cost_wages` 12). Kendi başına iflas yaratmaz (ölçülecek, aşama 1b); bahsin
+acıtması için yaş sırası ve krediyle birlikte gerekir.
+
+### Doğrulanmamış / sınırlar
+
+- Sanal girişimler oyuna girmediği için gerçek oyunda açığı kapatan tesis büyümesiyle
+  yarışmıyor; öneri sayıları ilk dereceden bir tahmin.
+- "Ölçülen açık" ulusal; bölgesel `I_ulaşan` ölçülmedi.
+- Bir seviyelik kredi oranı ilk taksitle; faiz kalan borçla düştüğü için sonraki
+  taksitler küçük.
+- §7.4'teki `R`, yapım bittikten sonraki gider payından tahmin; kural yazılınca kendi
+  hesabı (tesisin seviye başına gideri × k) farklı çıkabilir.
+- Yer seçiminde eşitlik en küçük bölge numarasıyla (yalnız ölçüm; kuralda tohumlu kura).
+
 ## 8. Araştırma notları
 
 Kaynaklar 2026-12-07'de okundu; okunamayanlar işaretli.
