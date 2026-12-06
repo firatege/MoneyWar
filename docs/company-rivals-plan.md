@@ -3987,6 +3987,105 @@ bilinmeyen kod kendisiyle yazılır, karar kodları (`below_cost`, `cash_limit`)
 kod olarak görünür. Sermaye çağrısı ve yeniden başlama olay ya da kayıt sütunu değil;
 sayfalarda görünmüyor.
 
+## Firmalar zarar eder ve batar: zarar paylaşımı, iflas, açık artırma, yeni firma (tasarım), 2026-12-06
+
+Sahibin sözü: "oyunda batma normal olmalı ... şirketler hiç zarar etmiyor, birbirlerinin
+önlerini de kesmeliler". Onaylanan ilk adım: firmalar tesis zararını paylaşır; ödeyemeyen
+firma batar; seviyeleri açık artırmaya çıkar; yerine yeni bir firma kurulur. Düşmanca
+devralma sonraki adım; toplum crate'i değişmez.
+
+**Bugün (ölçüldü/okundu):** firma kasası yalnız büyür (kâr payı + dönen yapım parası); zarar
+eden tesis kâr payı ödemez ama zararını kendi kasasından yer; firmalar yalnız parası yeten işe
+bakar; borç ve batma yolu yok. Firma-ayında kâr payı almayan ay 0; en iyi / en kötü firma
+1,22×.
+
+### Anahtarlar (ikisi de `firms` altında, yokken oyun bit bit aynı)
+
+- `loss_share: {}` — zarar paylaşımı.
+- `bankruptcy: { floor_bps, found_wait_months }` — iflas, açık artırma, yeni firma.
+  `loss_share` ve `deals` olmadan geçersiz; `found_wait_months > build_months + 1`.
+
+### Zarar paylaşımı
+
+1. **Ne zaman:** her ay, kâr payları ve sermaye çağrısından sonra, ay sonunda açık olan
+   (iş yeri > 0) ve ay kârı eksi olan her tesiste. Zarar `Z = −kâr` (tesis kaydının kârı:
+   gelir − gider + stok değişimi). Sermaye çağrısı yalnız zararsız ayda olduğu için ikisi
+   aynı ay aynı tesiste olmaz.
+2. **Bölüşüm:** kâr payının defteri ve kuralı (`Holdings::split`): her firma
+   `⌊Z × k / L⌋`, devlet `⌊Z × kamu / L⌋`, kalanın tamamı bağımsızlar; bağımsız seviye
+   yoksa bölünmeyen birkaç kuruşu tesis taşır.
+3. **Firma:** bütün tesislerdeki payının toplamı kasasına yetiyorsa hepsini öder. Yetmiyorsa
+   bütün kasasını öder, alacaklı tesislere borcu oranında (aşağı yuvarlanmış) dağıtılır; kalan
+   ödenmemiş pay borcudur. İflas kuralı yokken borç silinir (tesis kendi kasasından yer,
+   bugünkü gibi) ve kuruş artığı kasada kalır.
+4. **Bağımsızlar:** payları dışarıdan gelir (sermaye çağrısının `capital_outside` yolu; yeni
+   bir para yolu değil).
+5. **Devlet:** payı hazineden ödenir, ama en çok "bütçenin bu ay harcayamayacağı" kadar:
+   `hazine − bu ayın harcama tavanı` (tavan = `min(aylık bütçe, hazine − kasada kalacak)`),
+   bu ay iflas işleri için zaten ödenen düşülerek. Böylece hazine hiçbir yolda eksiye
+   inmez. Ödenemeyen kısmı tesis taşır. (Kamu tesisi kuralındaki "devlet zararı kapatmaz"
+   bu anahtar açıkken geçerli değildir.)
+6. Ödenen her kuruş tesisin kasasına girer (kayıtta `losses`).
+
+**Hesap eşitliği (ay başına, test edilir):**
+`Σ firma kasası azalışı + dışarıdan gelen + hazineden çıkan = Σ tesis kasası artışı + sahiplere
+giden (tasfiye ve açık artırma kalanı)`. Firma kaydı: `açılış + kalan pay + dönen + kuruluş
+parası = çağrı + zarar payı + açık artırma alımı + kurdurma + satın alma + fazla + tasfiye +
+kapanış`.
+
+### İflas
+
+1. Yaşayan bir firmanın ayın zarar payı kasasını aşarsa firma o ay batar (ödeyebildiğini
+   öder, kalanı tesis başına borcu olur). Ölü firma iş yapamaz: kasası her ay (ayın
+   işlerinden önce) sahiplerine gider, eline geçen her seviye (ör. önceden parasını ödediği
+   yapımın bitmesi) aynı ay açık artırmaya çıkar.
+2. **Açık artırma** ayın işlerinden (satın alma, kurdurma) sonra. Parti: bir tesisteki
+   seviyeleri, birer büyüme adımı (`level_step(L)`), sonuncusu küçük olabilir.
+3. **Taban fiyat:** defter değerindeki pay, `⌈değer × k × floor_bps / (L × 10.000)⌉`;
+   `floor_bps = 10.000` (defter değeri, primsiz ve indirimsiz; olağan satın alma 11.000 öder).
+4. **Teklifler:** batmamış her yaşayan firma, partinin ona aylık kazancından (`stake::gain`)
+   iki geri ödeme sınırını geçen en yüksek fiyatı verir: `min(kazanç × payback_months,
+   kötü kazanç × bad_payback_months)`, kasasıyla sınırlı; tabanın altındaki teklif sayılmaz.
+5. **Turlar (Vic3'te yok; sıraya bakmayan kural):** her turda her firma (teklif − taban)
+   farkının en büyük olduğu tesisi seçer (eşitlikte tohumlu kura); seçilen her tesiste en
+   yüksek teklif bir parti alır (eşitlikte tohumlu kura), **ikinci en yüksek teklifi ya da
+   tabanı** öder (açık artırmanın, artan tekliflerle, bittiği yer). Kimse seçmeyince turlar
+   biter. Kura `choose::draw` (tohum, ay, firma, bölge, tür); firma numarasına ya da liste
+   sırasına bakılmaz.
+6. **Kalan partiler:** kamu tesisi kuralı (`state.public_plants`) varsa devlet tabanla alır
+   (hazinenin yukarıdaki serbest parası yetiyorsa; kamu seviyesi olur), yoksa ya da yetmezse
+   bağımsızlar tabanla alır (para dışarıdan). Hiçbir seviye sahipsiz kalmaz.
+7. **Gelir:** önce borç, alacaklı tesislere (yetmezse oranında, aşağı); kalan (ve
+   bölünmeyen kuruşlar) batan firmanın sahiplerine (`to_owner`; vergi ve sahip geliri
+   yolundan hanelere).
+
+### Yeni firma
+
+- Batan firmanın **numarası (yuvası) yeniden kullanılır**: verimi (`input_bps`) yuvaya
+  bağlı, defterler ve sayfalar firmaları numarayla tutuyor; kayıtta `firm.founded` olayı yeni
+  firmanın başladığı ayı gösterir.
+- **Ne zaman:** batışından en az `found_wait_months` ay sonra, firmanın hiçbir seviyesi,
+  parası ve yolda yapım/kuruluş parası kalmamışsa. `found_wait_months = 12`: kâr geçmişinin
+  penceresi (`PROFIT_MONTHS`) kadar; yapım süresinden (6 + 1 ay) uzun.
+- **Para:** `start_fund`, hazineden (Vic3'te şirketleri devlet kurar), yukarıdaki serbest
+  paradan; yetmezse ay ay bekler. Aynı ay birden çok yuva bekliyorsa önce erken batan, sonra
+  tohumlu kura.
+
+### Kayıt
+
+Yeni olaylar: `firm.loss_share` (firma zarar payı öder), `firm.bankrupt`, `firm.auction`
+(parti satıldı; alan firma, devlet ya da bağımsız), `firm.founded`. Firma kaydında
+`failure`, tesis kaydında `losses` (ikisi de boşken yazılmaz).
+
+**Sahip adına verilen kararlar:** (a) zarar = tesis kaydının kârı (stok değişimi dahil), tam
+olarak paylaşılır; (b) bağımsızın payı dışarıdan; (c) devletin payı hazinenin serbest
+parasından, yetmezse tesis taşır; (d) firma kasası yetmezse oranında öder, iflas yokken borç
+silinir; (e) parti = büyüme adımı, İngiliz usulü açık artırma (kazanan ikinci teklifi öder);
+(f) taban = defter değeri; (g) satılmayan parti önce devlete (kamu tesisi kuralı varsa), sonra
+bağımsızlara; (h) gelir önce borca, kalanı sahiplere; (i) yuva yeniden kullanılır; (j) yeni
+firmanın parası hazineden, 12 ay bekleme; (k) ölü firmanın sonradan eline geçen para ve
+seviye her ay tasfiye edilir.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
