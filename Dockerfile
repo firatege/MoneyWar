@@ -25,7 +25,30 @@ RUN npm ci --ignore-scripts
 COPY web/ ./
 RUN npm run build
 
-# ── Stage 3: Runtime ──────────────────────────────────────────────────────────
+# ── Stage 3: Statik dosyaları önceden sıkıştır ───────────────────────────────
+#
+# Pod'un işlemcisi deploy sonrası şirket kaydına gidiyor; anında sıkıştırma o
+# arada aç kalıp 1,9 MB'lık sayfayı dakikalarca bekletiyordu. Büyük statik
+# dosyaların `.br` ve `.gz` kardeşleri burada bir kez üretilir, sunucu onları
+# olduğu gibi verir (crates/moneywar-web/src/serve.rs). Bütün dosyalar bu tek
+# RUN'da, düz dosyalar son halini aldıktan sonra sıkıştırılır: düz dosyadan
+# eski bir kardeş imaja giremez (sunucu ayrıca bayat kardeşi reddeder).
+FROM debian:bookworm-slim AS static-compress
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends brotli \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=frontend-builder /app/web/dist /static
+COPY --from=rust-builder /app/target/companies/sirketler /static/sirketler
+RUN find /static -type f -size +1k \
+        \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.svg' \
+           -o -name '*.json' -o -name '*.txt' \) \
+        -exec brotli --best --keep --force {} + \
+        -exec gzip --best --keep --force --no-name {} + \
+    && find /static -name '*.br' | wc -l
+
+# ── Stage 4: Runtime ──────────────────────────────────────────────────────────
 FROM debian:bookworm-slim
 
 RUN apt-get update \
@@ -35,8 +58,7 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY --from=rust-builder /app/target/release/moneywar-web /usr/local/bin/moneywar-web
-COPY --from=frontend-builder /app/web/dist /app/web/dist
-COPY --from=rust-builder /app/target/companies/sirketler /app/web/dist/sirketler
+COPY --from=static-compress /static /app/web/dist
 
 RUN mkdir -p /app/debug
 
