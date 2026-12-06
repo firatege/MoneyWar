@@ -34,14 +34,13 @@ const fn is_zero(value: &u64) -> bool {
 }
 
 /// Bir tesisin ayın zarar paylaşımı: sahiplerinden kasasına giren (firmalar,
-/// dışarıdan bağımsızlar, hazineden devlet), firmaların ödeyemediği ve bunun
-/// açık artırma gelirinden karşılanan kısmı.
+/// hazineden devlet), firmaların ödeyemediği ve bunun açık artırma gelirinden
+/// karşılanan kısmı. Bağımsızlar zarar payı ödemez: onların payını (Vic3'teki
+/// gibi) tesis kendi kasasından yer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct LossReport {
     #[serde(skip_serializing_if = "is_zero")]
     pub firms: u64,
-    #[serde(skip_serializing_if = "is_zero")]
-    pub outside: u64,
     #[serde(skip_serializing_if = "is_zero")]
     pub public: u64,
     #[serde(skip_serializing_if = "is_zero")]
@@ -57,10 +56,7 @@ impl LossReport {
 
     /// Bu ay kasaya giren bütün para.
     pub(crate) fn paid_in(&self) -> Result<u64, CompanyError> {
-        add(
-            add(add(self.firms, self.outside)?, self.public)?,
-            self.recovered,
-        )
+        add(add(self.firms, self.public)?, self.recovered)
     }
 }
 

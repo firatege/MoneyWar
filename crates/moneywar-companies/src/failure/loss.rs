@@ -34,13 +34,13 @@ pub(crate) fn pay_parts(budget: u64, parts: &[u64]) -> Result<Vec<u64>, CompanyE
     }
 }
 
-/// Bir tesisin paylaşımı: yeri, firmaların payları, kamu ve bağımsız payı.
+/// Bir tesisin paylaşımı: yeri, firmaların payları ve kamu payı. Bağımsızların
+/// payı (ve bölünmeyen kuruşlar) paylaşılmaz; tesis kendi kasasından yer.
 struct Row {
     region: usize,
     plant: usize,
     firms: Vec<(usize, u64)>,
     public: u64,
-    outside: u64,
 }
 
 fn rows(locals: &[Local; N], reports: &Reports, paying: &Owners) -> Result<Vec<Row>, CompanyError> {
@@ -62,7 +62,6 @@ fn rows(locals: &[Local; N], reports: &Reports, paying: &Owners) -> Result<Vec<R
                 plant,
                 firms: split.firms,
                 public: split.public,
-                outside: split.independent,
             });
         }
     }
@@ -163,12 +162,11 @@ pub(crate) fn share(
         .collect::<Result<Vec<_>, _>>()?;
     let public: Vec<u64> = rows.iter().map(|row| row.public).collect();
     let public = pay_parts(free, &public)?;
-    let entries: Vec<LossReport> = (rows.iter().enumerate())
-        .map(|(at, row)| LossReport {
-            firms: firms_in[at],
-            outside: row.outside,
-            public: public[at],
-            unpaid: unpaid[at],
+    let entries: Vec<LossReport> = (firms_in.iter().zip(&public).zip(&unpaid))
+        .map(|((firms, public), unpaid)| LossReport {
+            firms: *firms,
+            public: *public,
+            unpaid: *unpaid,
             recovered: 0,
         })
         .collect();
@@ -220,7 +218,6 @@ pub(crate) fn credit(
 fn merged(a: &LossReport, b: &LossReport) -> Result<LossReport, CompanyError> {
     Ok(LossReport {
         firms: add(a.firms, b.firms)?,
-        outside: add(a.outside, b.outside)?,
         public: add(a.public, b.public)?,
         unpaid: add(a.unpaid, b.unpaid)?,
         recovered: add(a.recovered, b.recovered)?,
@@ -228,7 +225,7 @@ fn merged(a: &LossReport, b: &LossReport) -> Result<LossReport, CompanyError> {
 }
 
 /// Paylaşımın hesabı, `share` kullanılmadan (u128): her tesise giren, kendi
-/// zararının firma, kamu ve bağımsız paylarından fazla değil; firma kasası yetiyorsa
+/// zararının firma ve kamu paylarından fazla değil (bağımsızlar ödemez); firma kasası yetiyorsa
 /// payının tamamını, yetmiyorsa (kuruş artığı dışında) bütün kasasını öder;
 /// ödenmeyen borçtur ve iflas kuralında yaşayan firmayı batırır; batan ya da ölü
 /// firmanın kalan kasası sahiplerine gider; kasalardan çıkan, tesislere girenle
@@ -319,17 +316,12 @@ fn plants_fair(
                 taken += part(k);
                 firms_part += part(k);
             }
-            let outside = if held.independent_levels() > 0 {
-                lost - taken
-            } else {
-                0
-            };
             let entry = &new_report.losses;
-            let added = wide(entry.firms) + wide(entry.outside) + wide(entry.public);
+            let added = wide(entry.firms) + wide(entry.public);
             tally.into_plants += wide(entry.firms);
             tally.public_paid += wide(entry.public);
             tally.unpaid += wide(entry.unpaid);
-            let is_right = wide(entry.outside) == outside
+            let is_right = taken <= lost
                 && wide(entry.public) <= part(held.public_levels())
                 && wide(entry.firms) + wide(entry.unpaid) == firms_part
                 && report.losses.is_empty()

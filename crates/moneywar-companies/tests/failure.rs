@@ -65,8 +65,9 @@ fn check_month(report: &MonthReport) {
     assert_eq!((into, unpaid), (paid, debt));
 }
 
-/// Zarar paylaşımı açıkken firmalar zarar payı öder; hesaplar her ay tutar; iflas
-/// kuralı yokken kimse batmaz. (`baseline`'da 500 ayda firma seviyesi olan tesis hiç
+/// Zarar paylaşımı açıkken firmalar zarar payı öder (bağımsızlar ödemez; kayıtta
+/// yalnız firma ve kamu payı var); hesaplar her ay tutar; iflas kuralı yokken
+/// kimse batmaz. (`baseline`'da 500 ayda firma seviyesi olan tesis hiç
 /// zarar etmiyor; `together`'da ediyor.)
 #[test]
 fn firms_pay_their_share_of_losses() {
@@ -75,11 +76,6 @@ fn firms_pay_their_share_of_losses() {
         .map(|f| f.failure.loss)
         .sum();
     assert!(paid > 0, "hiç zarar payı ödenmedi");
-    let outside: u64 = (h.reports().iter())
-        .flat_map(|r| r.facilities.iter().flatten())
-        .map(|f| f.company.losses.outside)
-        .sum();
-    assert!(outside > 0, "bağımsızlar hiç ödemedi");
     for report in h.reports() {
         check_month(report);
         assert!(report.firms.iter().all(|f| !f.failure.bankrupt));

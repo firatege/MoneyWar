@@ -71,8 +71,9 @@ fn shared(before: &Books, owners: &Owners, terms: loss::Terms<'_>) -> Books {
     after
 }
 
-/// 1.000 kuruşluk zarar: 30 seviyeli firma 750, bağımsızlar (dışarıdan) 250 öder;
-/// tesisin kasası tam dolar. Kurcalanmış kayıt denetimden geçmez.
+/// 1.000 kuruşluk zarar: 30 seviyeli firma 750 öder; bağımsızların 250'lik payını
+/// tesis kendi kasasından yer (dışarıdan para gelmez). Kurcalanmış kayıt
+/// denetimden geçmez.
 #[test]
 fn a_loss_is_shared_by_levels() {
     let (locals, reports) = month(-1_000);
@@ -83,14 +84,15 @@ fn a_loss_is_shared_by_levels() {
     let terms = (&[false][..], 0, false);
     let after = shared(&before, &owners, terms);
     let entry = after.1[0][0].losses;
-    assert_eq!((entry.firms, entry.outside, entry.unpaid), (750, 250, 0));
-    assert_eq!(after.0[0].facilities[0].company.cash, 2_000);
-    assert_eq!(after.1[0][0].closing_cash, 2_000);
+    assert_eq!((entry.firms, entry.public, entry.unpaid), (750, 0, 0));
+    assert_eq!(after.0[0].facilities[0].company.cash, 1_750);
+    assert_eq!(after.1[0][0].closing_cash, 1_750);
     assert_eq!((after.2[0].fund, after.3[0].failure.loss), (9_250, 750));
     let others = after.1.iter().flatten().skip(1);
     assert!(others.clone().all(|r| r.losses.is_empty()));
     let mut forged = after.clone();
-    forged.1[0][0].losses.outside += 1;
+    forged.0[0].facilities[0].company.cash += 250;
+    forged.1[0][0].closing_cash += 250;
     assert!(loss::check((&before, &forged), &owners, terms, 1).is_err());
     let mut forged = after;
     forged.2[0].fund += 1;
@@ -129,7 +131,7 @@ fn a_firm_short_of_money_pays_all_it_has() {
         (300, 450, false, 0)
     );
     assert_eq!(after.1[0][0].losses.unpaid, 450);
-    assert_eq!(after.0[0].facilities[0].company.cash, 1_000 + 300 + 250);
+    assert_eq!(after.0[0].facilities[0].company.cash, 1_000 + 300);
     let after = shared(&before, &owners, (&[false][..], 0, true));
     let f = &after.3[0].failure;
     assert!(f.bankrupt);
@@ -165,7 +167,7 @@ fn a_short_fund_is_split_by_debt_and_the_rest_is_liquidated() {
 }
 
 /// Kamu payı hazinenin serbest parasından ödenir; yetmezse oranında, hiç yoksa
-/// tesis taşır.
+/// tesis taşır (bağımsızların payını da).
 #[test]
 fn the_state_pays_its_share_from_free_money() {
     let (locals, reports) = month(-1_000);
@@ -176,7 +178,9 @@ fn the_state_pays_its_share_from_free_money() {
     let public = |free| shared(&before, &owners, (&[false][..], free, true)).1[0][0].losses;
     assert_eq!(public(5_000).public, 250);
     assert_eq!(public(100).public, 100);
-    assert_eq!((public(0).public, public(0).outside), (0, 750));
+    assert_eq!(public(0).public, 0);
+    let none = shared(&before, &owners, (&[false][..], 0, true));
+    assert_eq!(none.0[0].facilities[0].company.cash, 1_000);
 }
 
 /// Hazinenin serbest parası: bütçe tavanı ve kasada kalacak düşülerek.
