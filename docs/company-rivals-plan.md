@@ -4174,6 +4174,136 @@ Kapanış ve durmaların hepsi maliyeti gelen malın en ucuz varışından yüks
 (`market_price_stops_only_beaten_plants` dahil); `worlds/trace-country.json` yeniden
 kaydedildi, `company-trace check` 100/100 ve 20/20.
 
+## Tohum ve şans (`luck`): yazıldı, açılmadı, 2026-12-06
+
+Sonuç önce: **`luck` anahtarı kapalı kalıyor (`country.json` ve iz kayıtları
+değişmedi).** Oyun tohumu ve şans yazıldı, anahtarsız oyun bit bit aynı (`company-trace
+check` 100/100, 20/20). Ama bölgesel hasat şoku güvenceleri her tohumda kırıyor: meyve ve
+pamuk yalnız üç bölgede yetişiyor, yurt dışından alınamıyor; üretici bölgede kuraklık
+olunca **alıcı bölgeler** (Marmara, İç Anadolu, Doğu, Güneydoğu) gıda ve giysiden açta
+kalıyor (gıda stoğu ihtiyacın %10'una kadar iniyor, kesintisiz 135 aya kadar). Açlığın
+kabul edilip edilmeyeceği sahibin kararı.
+
+### Kurallar
+
+- **Oyun tohumu.** Oyunun bütün kurası tek tohumdan: `firms.tie_seed` (eşitlik kurası, dış
+  fiyat dalgasının evresi, devletin kurası ve şans). Oyun başına verilir:
+  `CompanyRules::with_seed`, `company-report --seed N`, `company-log record --seed N`.
+  Varsayılan bugünkü 47. Kayıt süreci (canlıdaki 3 oyun) oyun başına `tohum + sıra` ile
+  oynar (ilk oyun 47; küçük değişiklik, `RuleSet::seeded`). Saat, sistem rastgelesi,
+  kayan nokta yok; her kura `SplitMix64` ile (tohum, tuz, anahtar, ay/dönem) karmasıdır.
+- **Başlangıç (`luck.start`).** Her kaynağın (ör. tomruk) bölge verimi ve her tesis türünün
+  bölgedeki başlangıç boyu tohumla değişir. Kaynağın/türün olduğu bölgeler kurayla sıralanır,
+  ardışık ikililerden biri `+d`, öbürü `−d` alır (`d` 0–sapma arası kura), tek kalan aynı
+  kalır. **Toplam böyle korunur:** bir kaynağın bölge çarpanlarının toplamı tam olarak
+  bölge sayısı × 10.000; boy çarpanları da öyle. Sıfır verim sıfır kalır (kaynak icat
+  edilmez). Ölçülen başlangıç kapasitesi (ülke, iş yeri) baseline 7.926 → 7.884
+  [7.835–7.944], together 8.062 → 8.038 [7.941–8.169]: ±%1,5.
+- **Hasat (`luck.harvest`).** Seçilen türlerde (tahıl tarlası, meyve bahçesi, pamuk
+  tarlası) her bölge × tür × 12 aylık ürün yılında kura: kuraklık ya da bereketli yıl;
+  bütün yıl sürer, verim (`harvest_bps`) çarpılır. Toplum crate'ine dokunmaz (şirket
+  tarafında, `luck::conditions`).
+- **Dış şok (`luck.foreign`).** Her pazar × malda her 12 aylık dönemde kura: fiyat çöküşü ya
+  da sıçraması; dönem içinde kurayla başlar, 6–12 ay sürer; mevcut hareketin (eğilim,
+  döngü, yazılı şoklar) üstüne çarpılır, aynı sınırla kırpılır.
+- **Kayıt.** `MonthReport.luck` süren şokları tutar (boşken yazılmaz). Olaylar başlangıç
+  ayında: `world.drought`, `world.bumper` (bölge, tür, `after` = çarpan, `extra` = son ay),
+  `world.foreign_shock` (pazar, mal, `reason` = `crash`/`boom`); aktör `world`
+  (`kayit.js`: "kuraklık", "bereketli yıl", "dış fiyat şoku", "dünya").
+
+**Sahip adına verilen kararlar (büyüklükler ilkeden, sonuca göre ayarlanmadı):**
+(a) başlangıç sapması verimde ve boyda ±%20: tasarımdaki bölge farkıyla aynı boy (tahıl
+8.000–13.000, ortalamasına göre ±%24); tohum hangi bölgenin iyi olduğunu değiştirebilsin,
+coğrafyayı silmesin; (b) sapma bölge çiftlerine artı/eksi (toplam korunsun, şans zayıflatma
+ya da güçlendirme olmasın); (c) hasat: bölge × ürün yılı başına %15 kuraklık, %15
+bereketli yıl, büyüklük %10–30, bir yıl; Türkiye buğday üretiminin kötü ve iyi yıllardaki
+ülke çapındaki %13–20 oynamasından (2007, 2014 düşüş; 2015 artış — hafızadan, kaynak
+denetlenmedi), bölgede daha büyük; simetrik olduğu için ortalama verim değişmez;
+(d) dış şok: pazar × mal × yıl başına %10 çöküş, %10 sıçrama, büyüklük %20–40, 6–12 ay;
+2008, 2014 ve 2022'deki emtia fiyat oynamalarından (hafızadan); (e) bölgeler bağımsız kura
+çeker (kuraklık bölgesel); (f) şok dönem dışına taşmaz, bir yuvada aynı anda en çok bir
+şok; (g) oyun tohumu `firms.tie_seed`'dir (firmasız kurallarda tohum 0, değiştirilemez);
+(h) kayıt sürecinin oyunları `tohum + sıra`; (i) başlangıç boyu %100'ü geçebilir (bölgenin
+talebinden büyük tesis, fazlasını satar).
+
+### Ölçüm (2026-12-06)
+
+Düzenek `target/backup/s33/` (`run.sh`, `analyze33.py`, `analyze_seeds.py`); tablolar
+`out/table-s33-job2.md` (standart, 50 oyun, tohum 47) ve `out/seeds-s33.md` (tohumlar).
+Kontrol = `country.json` (HEAD: pazar fiyatı ve iflas açık, şans yok). Parçalar ayrı da
+ölçüldü: yalnız başlangıç, yalnız hasat, yalnız dış şok.
+
+**Standart tablo (50 oyun × 500 ay, tohum 47; seçme satırlar):**
+
+| ölçü | kontrol | şans | yalnız başlangıç | yalnız hasat | yalnız dış |
+|---|---|---|---|---|---|
+| sepet <%95 bölge-ay / oyun | 0 / 0 | 697 / 30 | 0 / 0 | 505 / 28 | 0 / 0 |
+| gıda / ısınma / sepet en düşük bps | 13.701 / 13.435 / 10.000 | 4.396 / 9.750 / 6.545 | 12.966 / 9.771 / 10.000 | 5.107 / 13.502 / 7.677 | 13.656 / 13.605 / 10.000 |
+| işsiz son 60 ay | 2.042 | 2.042 | 2.033 | 2.065 | 2.033 |
+| girdi eksiği (24+, birim/oyun) | 3.655 | 217.128 | 2.130 | 224.236 | 4.798 |
+| kapanan tesis /oyun (hepsi yenilmiş orman) | 1,98 | 1,94 | 1,56 | 2,00 | 1,98 |
+| zarar ayı (tesis-ay 24+) /oyun | 136 | 1.215 | 278 | 1.006 | 775 |
+| firma zarar payı ayı /oyun | 27 | 1.048 | – | – | – |
+| iflas | 0 | 0 | 0 | 0 | 0 |
+| tesis satışı M birim/yıl 261–500 | 9,882 | 9,751 | – | – | – |
+
+**Tohumlar arası (baseline, 20 tohum, 261–500. ay; ort [en az–en çok]):**
+
+| ölçü | şanssız (yalnız tohum) | yalnız başlangıç | yalnız dış | yalnız hasat | şans |
+|---|---|---|---|---|---|
+| işsiz (ülke) | 1.896 [1.891–1.902] | 1.950 [1.874–2.018] | 1.904 [1.870–1.919] | 2.060 [1.891–2.409] | 2.067 [1.898–2.346] |
+| ortalama maaş (kuruş) | 11.266 [11.253–11.281] | 11.368 [11.301–11.477] | 11.359 [11.293–11.461] | 12.710 [11.986–13.733] | 12.725 [12.160–13.588] |
+| satılan M birim/yıl | 9,713 [9,707–9,718] | 9,695 [9,677–9,718] | 9,724 [9,711–9,737] | 9,405 [8,781–9,667] | 9,407 [9,071–9,640] |
+| gıda en düşük bps | 14.295 | 11.290 [9.742–14.322] | 14.218 | 5.397 [1.112–7.834] | 4.965 [1.069–8.073] |
+| güvence kırılan bölge-mal-ay | 0 | 0 | 0 | 459 [44–1.354] | 454 [64–1.074] |
+| girdi eksiği 72+ | 0 | 0 | 1 [0–14] | 259.209 | 270.805 |
+| zarar ayı | 31 [25–45] | 167 [23–400] | 504 [350–662] | 1.654 | 1.946 |
+| firma zarar payı ayı | 4 | 81 [0–553] | 459 | 963 | 1.201 |
+| iflas / açık artırma / yeni firma | 0 | 0 | 0 | 0 | 0 |
+| firma seviyesi en çok ÷ en az | 1,08 | 1,10 [1,05–1,18] | 1,08 | 1,06 | 1,06 |
+| firma nakdi en çok ÷ en az | 1,21 | 1,31 [1,09–2,05] | 1,36 [1,09–1,83] | 1,17 | 1,14 |
+| seviye / firma | 759 | 746 | 770 | 785 | 765 |
+
+`together`'da aynı tablo `out/seeds-s33.md`'de; sayılar benzer, yalnız başlangıçta bir
+tohumda 72. aydan sonra 4.170 birim girdi eksiği (kereste ← tomruk) var.
+
+**Bölgeler arası (baseline):** şanssız oyunda bölge işsizi tohumdan tohuma ±1–6 kişi
+oynuyor (Ege 326–334); yalnız başlangıçla bölge başına 240–427 (Ege), 244–404 (Marmara),
+bölge maaşı ±%5. Tohum tek başına (şanssız) neredeyse hiç fark yaratmıyor: işsizin
+tohumlar arası sapması 3 kişi.
+
+### Güvenceler (şans açıkken)
+
+- **Sepet/gıda ≥ %95 (24. aydan sonra):** hasat şokuyla **40 tohumun 40'ında kırılıyor**.
+  Tohum başına 52–1.207 bölge-mal-ay (ortanca 417), en derin 1.011–7.092 bps (ortanca
+  4.763), en uzun kesintisiz 7–135 ay (ortanca 44), ilk kırılma 25.–228. ay. Yerler hep
+  aynı: gıda Marmara, İç Anadolu, Doğu, Güneydoğu (meyve almak zorunda olan bölgeler);
+  giysi Marmara, İç Anadolu, Karadeniz, Doğu (pamuğu dışarıdan gelen dokuma). Tohum 47'de
+  güvence testlerinin iki oyununda (baseline 180, together 242 bölge-mal-ay) da kırılıyor.
+- **Yalnız yenilen tesis durur/kapanır:** şanslı 40 tohumda 1 yenilmemiş olay (together,
+  hasat parçasında 4'e kadar: Doğu alet ve gübre).
+- **Girdi eksiği 72. aydan sonra yok:** hasatla on binlerce birim (pamuk → kumaş, meyve →
+  gıda, kumaş → giysi); yalnız başlangıçla bir tohumda 4.170, yalnız dış şokla bir tohumda
+  14 birim. Yani **hiçbir parça tek başına bütün tohumlarda bütün güvencelerden geçmiyor**;
+  başlangıç ve dış şok sepet ve gıdayı hiç kırmıyor.
+- **Kök:** meyve (Ege, Akdeniz, Karadeniz) ve pamuk (Ege, Akdeniz, Güneydoğu) üç bölgede;
+  hiçbir dış pazar meyve satmıyor; üretici bölge önce kendi alıcısına satıyor, açığı alıcı
+  bölgeler yiyor; bir yıllık kuraklığı karşılayacak stok yok ve bereketli yıl açığı geri
+  vermiyor (fazla mal ihraç ediliyor ya da kalıyor).
+
+**Sahibin kararı gereken:** (1) bölgesel açlığı oyunun parçası olarak kabul etmek (o zaman
+güvence testleri şansla yeniden yazılır), (2) şokları koruyan bir yol (ör. dış pazarın
+meyve/pamuk satması, devletin kıtlık alımı, stok yedeği), (3) yalnız başlangıç ve dış şoku
+açmak (sepet ve gıda güvenceleri tutuyor; girdi eksiği testi birer tohumda küçük kırılıyor).
+
+### Testler
+
+Eklenen: `luck::tests` (eşleme toplamı ve sınırı, şokların sınırı ve sıklığı, başlangıçta
+toplamların korunması, bozuk kuralların reddi, tohumun yeri), `tests/luck.rs` (aynı tohum
+aynı oyun, farklı tohum farklı oyun ve başlangıç; boş şans ve `with_seed(47)` bugünkü
+oyunla aynı; 500 aylık şanslı oyun her ayın denetiminden — para ve mal — geçer, üç olay
+türü görülür). Hiçbir güvence testi değişmedi.
+
 ## Sıra
 
 1. Commit'teki küçük test değişikliği denendi.
