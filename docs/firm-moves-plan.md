@@ -216,6 +216,72 @@ Saf yeniden düzenleme; davranış değişmedi (`company-trace check` kaydetmede
 check` 100/100 ve 20/20 **yeniden kaydetmeden**, bütün testler dokunulmadan. Yeni
 alanlar boşken yazılmaz.
 
+### 3.6 Yapılan: aşama 1c girişim, yaş sırası, gecikme (2026-12-07; kapalı anahtar)
+
+Anahtar `ventures` (`CompanyRules`, varsayılan yok). Yokken oyun bit bit aynı:
+`company-trace check` 100/100 ve 20/20 yeniden kaydetmeden, bütün testler dokunulmadan.
+`country.json`'da açık değil.
+
+- **Kural** (`venture.rs`, `VentureRules`): `build_months` (12), `missed_months` (3),
+  `common`, `careful` (sepet zinciri), `careful_payback_months` (64) ve karakter adıyla
+  tahmin sayıları (`trend_bps`, `share_bps`, `see_months`; `see_months` yok = yalnız
+  kendi girişimleri). `firms.deals` ve `firms.failure` ister.
+- **Sepet zinciri** girdi ağından türetilir: gelir esnekliği ≤ 1 olan hane malları
+  (gıda, yakıt, giyim) ve doğrudan girdileri = s37 listesiyle aynı yedi tür.
+- **Tahmin** (`venture/forecast.rs`): §4.2 bölgesel, `I_ulaşan` (kendi bölgesi ve
+  birim maliyet + taşıma ≤ bu bölgenin fiyatı olan çalışan tesisler), `Q_görünen`
+  (tesis yapımları herkese; girişimler karaktere göre). Kapılar: fiyat ≥ baz, geri
+  ödeme + yapım ≤ sınır (sepette `min(kendi, 64)`).
+- **Politika** (`venture/policy.rs`): firmalar firma sırasıyla, aynı ay sonu
+  kaydından; adaylar açığa göre, eşitlikte tohumlu kura. Nakit kuralı tutmazsa seviye
+  sayısı tutan en büyük sayıya iner. Kaydedilmiş hamleler (`Script`) varsa onlar.
+- **Kapı** `moves/venture_gate.rs` (`Move::Venture`): firma yaşıyor, tesis var ve açık,
+  ayda tesis başına bir girişim, sayılar kuralın verdiği, geri ödeme sınırı, kasa
+  (yedek dışı) yeter, nakit kuralı (`taksit + 3 × max(Z12, ⌊C × 875 ÷ 10.000⌋)`, `C`
+  tutulan ve kurulmakta olan seviyelerin aylık gider payı).
+- **Adım** (`world/venture.rs`, ayın bütün hesaplarından sonra): kaldırılan seviyeler
+  kohortlardan düşer ve sebebiyle yazılır; gecikme; batan firmanın girişimleri iptal
+  (`owner_bankrupt`); biten girişim tesise (iş yeri) ve deftere (`grown(firma, k)`)
+  geçer, kohort yazılır; yeni girişimler parası kasadan çıkarak (`invested`,
+  `projects`); süren girişimi olan tesis kendi büyümez. Bağımsız denetim
+  (`world/venture_check.rs`): kasalar, tesis kasaları, iş yeri, defter, kohortlar,
+  girişim sayısı.
+- **Firmalar tesisin istediği adıma para vermez** (`world/deal.rs`, `Build` teklifi
+  yok); satın alma, yeniden kuruluş ve açık artırma aynı.
+- **Yaş sırası** (`venture/vintage.rs`, `world/settle.rs`): kâr payı çalışan
+  seviyelere (`W = min(L, ⌈iş ÷ lp⌉)`, boş olan en yeni kohortlar), zarar payı ve
+  sermaye çağrısı bütün seviyelere; tesis seviye kaldırınca önce en yeni kohortlar;
+  kalan kaldırma bugünkü sırayla (yapılamıyorsa bugünkü defter). Kaldırılan seviye
+  sahibinin varlığıdır, borç kalır.
+- **Gecikme** (`venture/arrears.rs`, `failure/loss.rs` `share_with`): ödenemeyen pay o
+  ay batırmaz, firmanın tesise borcu olur; ay sonunda kasadan (yedek dahil) en eskiden
+  ödenir (tesisin kasasına ve kaydına `losses.firms` olarak). Üç ay üst üste kalırsa ya
+  da borç varlığı (seviyelerinin defter değeri payı, ödenmiş yapımlar, süren girişimlerin
+  bedeli; `credit::month::assets`) aşarsa gelecek
+  ay batar; kalan borç silinir (tesis zaten taşıdı).
+- **Fiş yeri** `construction::order`: bütün tesis yapımları (`month::spend`) geçiyor;
+  bugün aynen verir. Girişim henüz bu fişten değil, kendi adımında ödeniyor (inşaat
+  sektörü ikisini birleştirecek).
+- **Kayıt ve olaylar**: `MonthReport::ventures` (girişim, biten, iptal, kaldırma,
+  gecikme, süren; boşken yazılmaz); `firm.venture`, `firm.venture_done`,
+  `firm.venture_cancelled`, `facility.level_removed`, `firm.arrear` (`kayit.js`'te
+  etiketli). `World::venture_cohorts()` ölçüm için.
+- **Testler** (`venture/tests.rs`, `venture/game_tests.rs`): tahmin aritmetiği ve
+  karakterlerin rakip yapımını görmesi; aynı açığa koşan iki firmanın ikisi de kurar;
+  kapının her sebebi ve nakit kuralının fazla bağlanmayı kesmesi; çalışan seviyeye kâr
+  payı ve en yeniden kaldırma; s37 P3 olayının (79 TL ödenemedi) gecikme olarak
+  beklemesi, ödenmesi, üç ayda batması; beş karakter, iki senaryo, 500 ay her ayın
+  denetimleri geçer ve iki koşu aynı; kaydedilmiş hamlelerle 240 ay aynı dünya;
+  anahtarsız kayıtta hiçbir şey.
+
+**Sahip adına verilen yeni kararlar (1c):** (11) karakterin "alım/kurma" tercihi
+girişime bakmaz (girişim yeni bir iş türü; temkinli de kurar), tür ve bölge tercihi
+sert süzgeçtir. (12) Batan firmanın süren girişimi iptal edilir, parası batmıştır
+(inşaat sektöründe emanet olacak, §9.4). (13) Açık artırmada el değiştiren kohort
+seviyeleri eski seviye sayılır. (14) Gecikme ay sonunda, zarar paylaşımından sonra
+ödenir; batma kararı gelecek ayın zarar paylaşımında verilir. (15) Nakit kuralı
+yalnız girişimlere uygulanır; satın alma ve açık artırma bugünkü kuralıyla.
+
 ## 4. Bahsin ekonomisi
 
 Bahis = önceden kapasite kurmak. Ekonomi yazınında kapasite, sonra fiyatla yarışılan
@@ -711,3 +777,110 @@ zaten bunu yapar), demir yolu kârlanır ve kurulur. Sert sınır yalnız bilin�
 
 İnşaat sektöründen ve yoksul başlangıçtan sonra (§6). Fiş yeri: `trade::freights`
 ve `abroad` ücretleri tek bir "taşıma fiyatı" adımından okunur hale getirilir.
+
+## 11. Aşama 1c ölçümü (2026-12-07; anahtar açık/kapalı)
+
+Düzenek `target/backup/s39/` (`exp/`, `run.sh`, `analyze39.py`; tam tablo
+`out/table-s39.md`). Kredi yok. 50 oyun × 500 ay ve 20 tohum × (baseline, together),
+her biri anahtarsız (`off`) ve anahtarlı (`ven`). Girişim sayıları §4.2 tablosu
+(`VENTURES`, `venture/game_tests.rs` ile aynı). Ölçüler 24. aydan sonra (girişim
+sayıları bütün oyun).
+
+- **W1** `country.json` (karakter yok: beş firma aynı tahminle).
+- **W2** + beş karakter + `luck.start` + `luck.foreign` (s36 "C").
+- **W3** W2 + tam şans (hasat).
+- **W4** W2 + yoksul başlangıç: sepetin girdi kapanışı (girdi ağından türetildi:
+  gıda, tahıl, bahçe, yakıt, kömür, demir, petrol, kimya, gübre, patlayıcı, çelik,
+  alet, pamuk, dokuma, konfeksiyon) tam boy, kalan beş tür (plastik, ev eşyası,
+  orman, kereste, mobilya) 5.000 bps. Bunlardan **ev eşyası, mobilya ve kereste
+  hiç ithal edilemez** (dış pazarlar satmıyor); plastik ve tomruk edilebilir.
+
+"Aşma": bir türde ülkenin iş yeri, gerekli işin %115'ini 6 ay üst üste aşıyor.
+Bugünkü ülkede boş kapasite zaten talebin %20–30'u olduğu için bu ölçü anahtarsız da
+doymuş (her oyunda 40–95 bölüm); bu yüzden ayrıca **girişime bağlı aşma** sayıldı:
+başladığında o türde son 24 ayda girişim bitmiş bölüm.
+
+| ölçü (50 oyun; oyun başına) | W1 off / ven | W2 off / ven | W3 off / ven | W4 off / ven |
+|---|---|---|---|---|
+| girişim: atılgan / temkinli / uzman / Marmaralı / genelci | – / 20,7 ×5 (karaktersiz) | – / 53 / 18 / 1,2 / 0,8 / 52 | – / 55 / 16 / 4,3 / 0,8 / 54 | – / 105 / 35 / 0,6 / 16 / 45 |
+| girişim seviyesi | – / 139 | – / 219 | – / 252 | – / 1.532 |
+| en sık yer | kimya %34, orman %31; Güneydoğu %54 | kimya %17, ev eşyası %15; Güneydoğu %32 | kimya %17, ev eşyası %14 | yakıt %23, orman %16, mobilya %16; Akdeniz %25 |
+| girişime bağlı aşma bölümü; ≥1 olan oyun | – / 3,2; %98 | – / 10,4; %100 | – / 11,9; %100 | – / 14,4; %100 |
+| boş seviye payı | %16,1 / %16,6 | %17,2 / %17,8 | %18,0 / %18,6 | %19,2 / **%29,4** |
+| boş kohort yüzünden kaçan kâr payı ÷ alınan: atılgan / temkinli / genelci | – / %1 / %1 / %1 | – / %4 / %6 / %11 | – / %4 / %6 / %12 | – / %15 / %27 / **%48** |
+| kaldırılan girişim seviyesi: yenildi / boş kaldı | – / 0 / 5,5 | – / 0 / 1,9 | – / 0 / 10,5 | – / 3,9 / **635** |
+| zarar ayı: atılgan | 4,3 / 5,2 | 79 / 39 | 128 / 37 | 282 / 91 |
+| gecikme firma-ayı; iflas | 0; 0 / 0; 0 | 0; 0 / 0; 0 | 0; 0 / 0; 0 | 0; 0 / 0; 0 |
+| birinci %: atılgan | 36 / 48 | 100 / 100 | 100 / 100 | 100 / 100 |
+| en çok ÷ en az seviye (ortanca) | 1,1 / 1,1 | 1,4 / 1,6 | 1,4 / 1,6 | 1,5 / 2,2 |
+| satılan birim, 40. yıl penceresi ÷ ilk | 1,029 / 1,028 | 1,047 / 1,046 | 1,057 / 1,057 | 1,348 / 1,331 |
+| sepet <%95 bölge-ayı | 0 / 0 | 0 / 0 | 0 / 0 | 33.846 / 30.892 |
+| gıda en düşük bps | 13.701 / 13.642 | 13.074 / 13.198 | 8.128 / 8.103 | 12.747 / 12.832 |
+| işsiz (son 60 ay) | 2.042 / 2.043 | 2.004 / 2.008 | 2.007 / 2.005 | 1.825 / 1.822 |
+| girdi eksik tesis-girdi-ayı | %0,02 / %0,01 | %0,01 / %0,01 | %0,07 / %0,07 | %3,79 / %3,58 |
+
+Tohumlar (20 × 2) aynı resmi verir: W2 birinci atılgan %100 / %100, W3 sepet <%95
+21 / 22 bölge-ayı (oyunların %12 / %10'u; anahtarsız da var), W4 boş seviye %18,1 →
+%26,2, girişim kaldırılan 432/oyun; gecikme ve iflas hepsinde 0.
+
+**Yapım bedeli 6 → 12 maaş ayı (anahtar açık, 50 oyun):**
+
+| ölçü | W2 6 / 12 | W4 6 / 12 |
+|---|---|---|
+| girişim seviyesi | 219 / 201 | 1.532 / 898 |
+| genelci girişimi | 52 / 56 | 45 / 24 |
+| boş seviye payı | %17,8 / %17,7 | %29,4 / %25,0 |
+| kaçan kâr payı: genelci | %11 / %10 | %48 / %36 |
+| boş kalıp kaldırılan girişim seviyesi | 1,9 / 1,6 | 635 / 293 |
+| birinci %: atılgan | 100 / 96 | 100 / 100 |
+| iflas | 0 / 0 | 0 / 0 |
+
+### 11.1 Hüküm (durma kuralı tetiklendi)
+
+Başarı ölçüleri: aşma ≥ 1/oyun oyunların ≥ %50'sinde — **tuttu** (girişime bağlı aşma
+W1'de %98, ötekilerde %100); atılgan birinci ≤ %70 — **tutmadı** (W2–W4 %100, anahtarsız
+da %100; anahtar değiştirmedi); anahtarsız 0 olan yerde sepet kırılması 0 — **tuttu**.
+§6 1c satırı: iflas 0,3–3/oyun **tutmadı** (her yerde 0); boş seviye payı kontrolün +5
+puanı **W4'te aşıldı** (+10,2). Durma kuralı: "iki ilkeli denemede iflas 0 ya da tek
+kazanan sürerse durup sahibe". İki deneme (pay sayıları 7.500/5.000 ve plandaki
+7.000/4.000) ikisi de iflas 0 ve tek kazanan; **ayar yapılmadı, sahibe**.
+
+- **Bahis aşma yaratıyor ve bedelini kuran ödüyor.** Biten girişimden sonra aynı
+  türde ülke kapasitesinin uzun süre fazla kaldığı bölüm her oyunda var. W4'te
+  genelci kâr payının %48'ini, temkinli %27'sini boş kohortları yüzünden kaçırıyor;
+  bu seviyeler sonra kaldırılıyor (oyun başına 635 seviye, para yok oluyor). Ortaklar
+  ödemiyor (yaş sırası çalışıyor).
+- **Ama acıtmıyor.** Hiçbir firma zarar payını ödeyemedi: gecikme hiç doğmadı, iflas
+  yok. Zarar ayları anahtarla düştü (atılgan W4 282 → 91), çünkü firmalar artık
+  tesisin istediği zararlı büyümelere para vermiyor. Girişimin parası baştan ödendiği
+  ve kredi olmadığı için yanlış bahis yalnız kasayı küçültüyor, borç bırakmıyor.
+- **Tek kazanan anahtardan bağımsız.** Atılgan (yedeksiz, en uzun geri ödeme) W2–W4'te
+  her oyunda birinci; anahtar en çok ÷ en az oranını 1,4 → 1,6 (W4 1,5 → 2,2) açtı.
+- **Ülke büyümüyor**, girişim bunu değiştirmedi (satış 40 yılda +%3–5; W4 +%33 yoksul
+  başlangıçtan toparlanma). W4'ün sepet kırılması anahtarsız da var (ev eşyası,
+  mobilya ithal edilemiyor); anahtar biraz azalttı.
+- **Yapım bedeli ×2** girişimi W4'te %41 azaltıp boşta kalanı yarıya indiriyor, iflas
+  ve kazananı değiştirmiyor. Bedel geçirilmedi (görev: yalnız rapor).
+
+### 11.2 Anahtar `country.json`'da açılınca kırılacak testler
+
+W2 + anahtar geçici olarak `country.json`'a yazıldı, bütün takım koşuldu, dosya geri
+alındı (`out/guard-W2ven.txt.gz`); karşılaştırma için W2 anahtarsız
+(`out/guard-W2.txt.gz`).
+
+- Anahtarsız W2'de de kırılanlar (karakter/şans yüzünden; fikstür kopyasına taşınacak
+  ya da beklenen): `character::tests::without_characters_everyone_uses_the_common_rule`,
+  `failure::game_tests::a_tie_at_the_auction_is_broken_by_the_seeded_draw`,
+  `luck::tests::the_start_deal_keeps_totals`, `tests/characters.rs`
+  (`the_plain_character_changes_nothing`, `five_characters_play_500_months_within_their_limits`),
+  `tests/country.rs::staffing_is_calm_and_waves_do_not_grow` (Marmara ham madde 29
+  dönüş; anahtarla 23), `tests/luck.rs::empty_luck_changes_nothing`,
+  `tests/trace.rs::the_quick_country_trace_matches_the_record`.
+- **Anahtar yüzünden eklenenler:**
+  - `tests/country.rs::market_price_stops_only_beaten_plants`: together, 313. ay,
+    Doğu Anadolu alet fabrikasında 4 birim girdi eksiği. **Güvence kırılması**;
+    sebebi incelenmedi.
+  - `tests/failure.rs::without_the_key_nothing_is_recorded` ve
+    `tests/state.rs::the_dividend_tax_changes_only_the_treasury`: testler
+    `firms.failure` ya da `firms.deals`'i siliyor, `ventures` kalıyor ve kural
+    doğrulaması reddediyor (girişim ikisini ister). Fikstür kopyası çözer.
