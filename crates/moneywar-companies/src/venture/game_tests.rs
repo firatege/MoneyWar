@@ -22,15 +22,15 @@ pub(super) const FIVE: &str = r#"[
 ]"#;
 
 /// Testlerin girişim kuralı: atılgan rakipleri görmez ve açığın tamamını
-/// kurar; temkinli hepsini hemen görür, yarısını kurar; öbürleri 3 ay gecikmeyle.
+/// kurar; temkinli hepsini hemen görür, %40'ını kurar; öbürleri 3 ay gecikmeyle.
 pub(super) const VENTURES: &str = r#"{
   "build_months": 12, "missed_months": 3,
-  "common": {"trend_bps": 5000, "share_bps": 7500, "see_months": 3},
-  "careful": {"trend_bps": 0, "share_bps": 5000, "see_months": 0},
+  "common": {"trend_bps": 5000, "share_bps": 7000, "see_months": 3},
+  "careful": {"trend_bps": 0, "share_bps": 4000, "see_months": 0},
   "careful_payback_months": 64,
   "characters": {
     "atılgan": {"trend_bps": 10000, "share_bps": 10000},
-    "temkinli": {"trend_bps": 0, "share_bps": 5000, "see_months": 0}
+    "temkinli": {"trend_bps": 0, "share_bps": 4000, "see_months": 0}
   }
 }"#;
 
