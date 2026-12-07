@@ -39,6 +39,9 @@ mod credit;
 mod deal;
 mod failing;
 mod govern;
+mod settle;
+mod venture;
+mod venture_check;
 
 const GENERAL: usize = Job::General as usize;
 
@@ -63,6 +66,9 @@ pub struct World {
     /// Devlet kredisinin defteri (`credit`; kural yoksa boş).
     #[serde(skip)]
     pub(crate) credit: crate::credit::Ledger,
+    /// Girişimlerin defteri (`venture`; kural yoksa boş).
+    #[serde(skip)]
+    pub(crate) ventures: crate::venture::Book,
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde bu imzayı ister")]
@@ -273,6 +279,7 @@ impl Simulation {
                 policy,
                 fallen: failure::slots(source.firms.as_ref()),
                 credit: crate::credit::Ledger::default(),
+                ventures: crate::venture::Book::default(),
             },
             script: None,
         })
@@ -347,7 +354,6 @@ impl Simulation {
         let materials = closings.each_ref().map(|c| c.materials.clone());
         let (settled, reports) = self.settle(world, (locals, schools.limits()), reports, month)?;
         let kinds = firm::kinds(&settled.0);
-        firm::check_ledgers((&world.owners, &settled.3), (&reports, &settled.0), month)?;
         let sites =
             std::array::from_fn(|i| site(&settled.0[i], &outside[i], &reports[i], &closings[i]));
         let areas = std::array::from_fn(|i| found::Area {
@@ -395,6 +401,7 @@ impl Simulation {
             foreign: abroad.map(|a| a.with_treasury(state.closing)),
             luck: crate::luck::report(&self.rules[0].common, &self.types, month)?,
             state,
+            ventures: crate::venture::VentureReport::default(),
         };
         let next = World {
             society,
@@ -405,8 +412,9 @@ impl Simulation {
             policy,
             fallen: failure::wind::fallen(&world.fallen, &report.firms, month),
             credit,
+            ventures: world.ventures.clone(),
         };
-        Ok((next, report))
+        self.after_month(world, next, report)
     }
 
     /// Bölge başına, tür numarasıyla, dış girdinin bu ayki normal birim bedeli.
@@ -512,47 +520,6 @@ impl Simulation {
             building,
             step_bps: food.capacity_step_bps,
         }
-    }
-
-    /// Firmaların ayı: kâr payları, dönen yapım paraları ve sahiplerin ödemeleri.
-    /// Kâr payları `paying` (`firm::paying_ledgers`) defterleriyle bölünür; `owners`
-    /// bu ayın boyuna uymuş defterlerdir; `reports`, bütün tesislerin kayıtlarıdır.
-    fn settle(
-        &self,
-        world: &World,
-        (locals, limits): ([Local; Region::COUNT], (u64, u64)),
-        reports: Reports,
-        month: u32,
-    ) -> Result<(Settled, Reports), CompanyError> {
-        // Biten yapımlar ve kaldırılan seviyeler, firma hesabından önce deftere işlenir.
-        let owners = &firm::resized(&world.owners, (&reports, &locals))?;
-        let paying = &firm::paying_ledgers(&world.owners, owners, &reports)?;
-        let funds = world.firms.as_slice();
-        let pays = firm::pays(&reports, &firm::kinds(&locals))?;
-        let (firms, firm_reports, unpaid) = match &self.firms {
-            Some(rules) => firm::settle(funds, paying, &pays, rules)?,
-            None => (
-                Vec::new(),
-                Vec::new(),
-                pays.each_ref().map(|r| vec![0; r.len()]),
-            ),
-        };
-        let rules = self.firms.as_ref();
-        firm::check(funds, paying, (&pays, &unpaid), &firm_reports, rules, month)?;
-        let before = reports.clone();
-        let (locals, reports) = firm::retain(locals, reports, &unpaid)?;
-        let reports = state::public::with_payouts(reports, (paying, &before))?;
-        if !state::public::are_payouts_right(paying, (&before, &reports)) {
-            return Err(CompanyError::BooksBroken {
-                region: "devlet",
-                month,
-                book: "kamu kâr payı",
-            });
-        }
-        let paid = (paying, (world, limits), month);
-        let ((locals, firms, firm_reports), reports) =
-            self.pay_owners((locals, firms, firm_reports), reports, paid)?;
-        Ok(((locals, firms, firm_reports, owners.clone()), reports))
     }
 
     /// Defter değerinin birim değerleri, tesis sırasıyla; hesap kontrolüyle aynı

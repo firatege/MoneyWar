@@ -98,7 +98,7 @@ fn settle_firm(
     (firm, book): (usize, &FirmReport),
     rows: &[Row],
     (firms_in, unpaid): (&mut [u64], &mut [u64]),
-    (dead, bankruptcy): (bool, bool),
+    (dead, bankruptcy, spare): (bool, bool, Option<bool>),
 ) -> Result<FirmReport, CompanyError> {
     let fund = book.closing;
     let parts = firm_parts(firm, fund, rows)?;
@@ -117,7 +117,7 @@ fn settle_firm(
             });
         }
     }
-    let bankrupt = bankruptcy && !dead && debt > 0;
+    let bankrupt = bankruptcy && !dead && spare.unwrap_or(debt > 0);
     let left = fund - loss;
     let liquidated = if bankruptcy && (dead || bankrupt) {
         left
@@ -141,10 +141,22 @@ fn settle_firm(
 
 /// Ayın zarar paylaşımı (kâr payları ve sermaye çağrısından sonra). `paying`,
 /// kâr paylarının bölündüğü defterlerdir.
+#[cfg(test)]
 pub(crate) fn share(
+    books: Books,
+    paying: &Owners,
+    terms: Terms<'_>,
+) -> Result<Books, CompanyError> {
+    share_with(books, paying, terms, None)
+}
+
+/// `share`; `spare` varken (girişim kuralı, §4.4) ödenemeyen pay firmayı
+/// batırmaz, yalnız `spare[f]` (gecikmesi dolan firma) batar.
+pub(crate) fn share_with(
     (locals, reports, firms, books): Books,
     paying: &Owners,
     (dead, free, bankruptcy): Terms<'_>,
+    spare: Option<&[bool]>,
 ) -> Result<Books, CompanyError> {
     if firms.len() != books.len() || dead.len() != firms.len() {
         return Err(CompanyError::Inconsistent("zarar: firma sayısı"));
@@ -157,7 +169,8 @@ pub(crate) fn share(
     let books = (books.iter().enumerate())
         .map(|(firm, book)| {
             let side = (firms_in.as_mut_slice(), unpaid.as_mut_slice());
-            settle_firm((firm, book), &rows, side, (dead[firm], bankruptcy))
+            let forced = spare.map(|s| s.get(firm).copied().unwrap_or(false));
+            settle_firm((firm, book), &rows, side, (dead[firm], bankruptcy, forced))
         })
         .collect::<Result<Vec<_>, _>>()?;
     let public: Vec<u64> = rows.iter().map(|row| row.public).collect();
@@ -230,13 +243,24 @@ fn merged(a: &LossReport, b: &LossReport) -> Result<LossReport, CompanyError> {
 /// ödenmeyen borçtur ve iflas kuralında yaşayan firmayı batırır; batan ya da ölü
 /// firmanın kalan kasası sahiplerine gider; kasalardan çıkan, tesislere girenle
 /// eşittir; hazine serbest parasını aşmaz. Başka hiçbir sayı değişmez.
+#[cfg(test)]
 pub(crate) fn check(
-    (before, after): (&Books, &Books),
+    books: (&Books, &Books),
     paying: &Owners,
-    (dead, free, bankruptcy): Terms<'_>,
+    terms: Terms<'_>,
     month: u32,
 ) -> Result<(), CompanyError> {
-    if is_fair((before, after), paying, (dead, free, bankruptcy)) {
+    check_with(books, paying, (terms, None), month)
+}
+
+/// `check`, `share_with`'in kuralıyla.
+pub(crate) fn check_with(
+    (before, after): (&Books, &Books),
+    paying: &Owners,
+    (terms, spare): (Terms<'_>, Option<&[bool]>),
+    month: u32,
+) -> Result<(), CompanyError> {
+    if is_fair((before, after), paying, terms, spare) {
         Ok(())
     } else {
         Err(CompanyError::BooksBroken {
@@ -262,6 +286,7 @@ fn is_fair(
     (before, after): (&Books, &Books),
     paying: &Owners,
     (dead, free, bankruptcy): Terms<'_>,
+    spare: Option<&[bool]>,
 ) -> bool {
     let n = before.2.len();
     if [after.2.len(), before.3.len(), after.3.len(), dead.len()] != [n; 4] {
@@ -271,7 +296,7 @@ fn is_fair(
         return false;
     };
     let firms = (before.3.as_slice(), after.3.as_slice(), after.2.as_slice());
-    firms_fair(firms, &tally, (dead, bankruptcy)) && tally.public_paid <= u128::from(free)
+    firms_fair(firms, &tally, (dead, bankruptcy, spare)) && tally.public_paid <= u128::from(free)
 }
 
 /// Her tesise giren, kendi zararının paylarıyla uyuşur; tesiste başka hiçbir şey
@@ -352,7 +377,7 @@ fn plants_fair(
 fn firms_fair(
     (books, new_books, new_firms): (&[FirmReport], &[FirmReport], &[Firm]),
     tally: &Tally,
-    (dead, bankruptcy): (&[bool], bool),
+    (dead, bankruptcy, spare): (&[bool], bool, Option<&[bool]>),
 ) -> bool {
     let wide = u128::from;
     let each = |f: usize| {
@@ -365,7 +390,8 @@ fn firms_fair(
         } else {
             paid <= fund && paid + tally.parts[f] >= fund
         };
-        let bankrupt = bankruptcy && !dead[f] && debt > 0;
+        let forced = spare.map(|s| s.get(f).copied().unwrap_or(false));
+        let bankrupt = bankruptcy && !dead[f] && forced.unwrap_or(debt > 0);
         let liquidates = bankruptcy && (dead[f] || bankrupt);
         let debts: u128 = x.debts.iter().map(|d| wide(d.amount)).sum();
         paid_ok

@@ -17,6 +17,7 @@ mod character;
 mod chart;
 mod choose;
 mod company;
+mod construction;
 mod credit;
 mod error;
 pub mod events;
@@ -50,6 +51,7 @@ mod stake;
 mod state;
 pub mod trace;
 mod trade;
+mod venture;
 mod world;
 
 pub use catalog::Names;
@@ -100,4 +102,8 @@ pub use state::{
     StateRules, TariffPolicy, TariffReview, TaxRules, Tenders,
 };
 pub use trade::{Direction, ForeignRoute, Route, RouteKind, TradeReason};
+pub use venture::{
+    Arrear, ArrearReport, Cancelled, Cause, Cohort, ForecastRules, Removal, Venture, VentureReport,
+    VentureRules,
+};
 pub use world::{Simulation, World};

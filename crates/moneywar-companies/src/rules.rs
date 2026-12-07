@@ -193,6 +193,10 @@ pub struct CompanyRules {
     /// satış alıcının isteği sayılmaz. Yoksa (`false`) bugünkü kural.
     #[serde(default)]
     pub harvest_hold: bool,
+    /// Firma girişimi, yaş sırası ve zarar payı gecikmesi (`venture`); yoksa
+    /// firmalar tesisin istediği adıma para verir (bugünkü kural).
+    #[serde(default)]
+    pub ventures: Option<crate::VentureRules>,
 }
 
 impl CompanyRules {
@@ -299,6 +303,9 @@ impl CompanyRules {
         self.validate_firms()?;
         crate::character::validate(self)?;
         crate::credit::validate(self)?;
+        if let Some(ventures) = &self.ventures {
+            ventures.validate(self)?;
+        }
         self.validate_months()?;
         if let Some(market) = &self.market_price {
             market.validate()?;

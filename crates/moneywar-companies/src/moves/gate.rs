@@ -27,7 +27,12 @@ pub(crate) enum Reason {
     /// İş açık ama sayıları (seviye, bedel, kazanç) ayın teklifinden farklı.
     StaleTerms,
     /// Açık artırma ve borç bugünkü yollarında karar verilir; kapıdan geçmez.
+    /// Girişim de bu kapıdan değil kendi kapısından (`validate_venture`) geçer.
     Automatic,
+    /// Tesis kapalı (seviyesi yok): girişim yalnız açık tesise kurulur.
+    Closed,
+    /// İşten sonra harcanabilir para nakit kuralının eşiğinin altında kalır.
+    CashRule,
 }
 
 /// Uygulanırsa ne olur: firma, kasasından çıkacak para, alınan ya da kurulan
@@ -102,7 +107,7 @@ fn preview(candidate: &Move, deal: &dyn Bid) -> Preview {
     let levels = match candidate {
         Move::Buy(p) => p.levels,
         Move::Build(b) | Move::Refound(b) => b.levels,
-        Move::Bid { .. } | Move::Borrow { .. } | Move::Hold { .. } => 0,
+        Move::Bid { .. } | Move::Borrow { .. } | Move::Hold { .. } | Move::Venture(_) => 0,
     };
     Preview {
         firm: deal.firm(),

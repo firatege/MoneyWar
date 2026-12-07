@@ -958,7 +958,7 @@ fn spend(
     };
     let paid = (built.grant.map(|g| (g.places, g.money, Some(g.firm))))
         .or(built.public_grant.map(|g| (g.places, g.money, None)));
-    let started = match paid {
+    let started = crate::construction::order(match paid {
         _ if is_closing => None,
         _ if founded.is_some() => founded,
         Some(granted) => granted_project(&built, granted, place_value, rules)?,
@@ -966,7 +966,7 @@ fn spend(
             finance::expansion(&built, cash, reserve, place_value, month, rules)?
         }
         None => None,
-    };
+    });
     let construction = started.map_or(0, |(_, cost)| cost);
     // Firmanın parası yalnız onun yapımına gider; kalan bütünüyle ona döner.
     let offered = built.grant.map_or(0, |g| g.money);

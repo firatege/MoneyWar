@@ -263,6 +263,9 @@ pub struct MonthReport {
     /// Devlet: hazinenin satırları, dışarı giden kâr payı, okul açığı, gümrük
     /// incelemeleri.
     pub state: StateReport,
+    /// Girişimler, yaş sırası ve gecikme (`venture`); kural yokken boş, yazılmaz.
+    #[serde(skip_serializing_if = "crate::VentureReport::is_empty")]
+    pub ventures: crate::VentureReport,
 }
 
 /// Bir ayın dış ticareti: gönderiler, gümrük, ay sonu hazine ve teklifler.

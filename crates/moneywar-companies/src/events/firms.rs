@@ -2,7 +2,7 @@
 //! ve yeni firma (`failure`); kredi, geciken taksit ve temerrüt (`credit`).
 
 use super::{Actor, Event, EventKind, some};
-use crate::{Buyer, CompanyError, DefaultCause, FirmReport, MonthReport};
+use crate::{Buyer, CompanyError, DefaultCause, FirmReport, MonthReport, Venture, VentureReport};
 
 /// Açık artırmada alanın kodu (`reason`).
 const fn buyer_code(buyer: Buyer) -> &'static str {
@@ -80,6 +80,63 @@ pub(super) fn firms(month: u32, report: &MonthReport) -> Result<Vec<Event>, Comp
                 ..firm(EventKind::FirmToOwner)
             });
         }
+    }
+    out.extend(ventures(month, &report.ventures)?);
+    Ok(out)
+}
+
+/// Girişim olayları (`venture`): yeni girişim ve biten (`amount` bedel, `units`
+/// seviye, `extra` iş yeri, `after` kalan yapım ayı), iptal (`reason` sebep),
+/// tesisin kaldırdığı seviye (`units` seviye, `extra` girişim kohortundan olan,
+/// `reason` sebep) ve zarar payı gecikmesi (`amount` yeni borç, `extra` ödenen,
+/// `after` kalan, `units` üst üste ay, `reason` "doomed": gelecek ay batar).
+fn ventures(month: u32, report: &VentureReport) -> Result<Vec<Event>, CompanyError> {
+    let one = |kind, v: &Venture| -> Result<Event, CompanyError> {
+        Ok(Event {
+            region: Some(v.region),
+            facility: Some(v.kind),
+            good: Some(v.kind),
+            amount: some(v.cost)?,
+            units: some(v.levels)?,
+            extra: some(v.places)?,
+            after: some(v.left)?,
+            ..Event::new(month, kind, Actor::Firm(v.firm))
+        })
+    };
+    let mut out = Vec::new();
+    for v in &report.committed {
+        out.push(one(EventKind::FirmVenture, v)?);
+    }
+    for v in &report.completed {
+        out.push(one(EventKind::VentureDone, v)?);
+    }
+    for c in &report.cancelled {
+        let event = one(EventKind::VentureCancelled, &c.venture)?;
+        out.push(Event {
+            reason: Some(c.cause.code()),
+            ..event
+        });
+    }
+    for r in &report.removed {
+        out.push(Event {
+            region: Some(r.region),
+            facility: Some(r.kind),
+            good: Some(r.kind),
+            units: some(r.levels)?,
+            extra: some(r.vintage)?,
+            reason: Some(r.cause.code()),
+            ..Event::new(month, EventKind::LevelRemoved, Actor::Facility)
+        });
+    }
+    for a in &report.arrears {
+        out.push(Event {
+            amount: some(a.new)?,
+            extra: some(a.paid)?,
+            after: some(a.owed)?,
+            units: some(a.missed)?,
+            reason: a.doomed.then_some("doomed"),
+            ..Event::new(month, EventKind::FirmArrear, Actor::Firm(a.firm))
+        });
     }
     Ok(out)
 }

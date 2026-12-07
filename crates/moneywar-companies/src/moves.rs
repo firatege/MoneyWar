@@ -18,6 +18,7 @@ use crate::{Build, Buyer, FirmReport, Kind, Lot, Purchase, character::DealKind};
 pub(crate) mod gate;
 pub(crate) mod observe;
 pub(crate) mod policy;
+pub(crate) mod venture_gate;
 
 pub(crate) use observe::{Observation, Terms};
 pub(crate) use policy::{CharacterPolicy, Orders, Policy, Script};
@@ -41,6 +42,9 @@ pub enum Move {
     Borrow { firm: usize, amount: u64 },
     /// Bu ay hiçbir iş.
     Hold { firm: usize },
+    /// Tahmine göre var olan bir tesise seviye kurdurma (`venture`); teklifi
+    /// yoktur, kendi kapısından geçer (`gate::validate_venture`).
+    Venture(crate::venture::Venture),
 }
 
 impl Move {
@@ -50,6 +54,7 @@ impl Move {
             Self::Buy(p) => p.firm,
             Self::Build(b) | Self::Refound(b) => b.firm,
             Self::Bid { firm, .. } | Self::Borrow { firm, .. } | Self::Hold { firm } => *firm,
+            Self::Venture(v) => v.firm,
         }
     }
 
@@ -58,7 +63,7 @@ impl Move {
         match self {
             Self::Buy(p) => Some(p),
             Self::Build(b) | Self::Refound(b) => Some(b),
-            Self::Bid { .. } | Self::Borrow { .. } | Self::Hold { .. } => None,
+            Self::Bid { .. } | Self::Borrow { .. } | Self::Hold { .. } | Self::Venture(_) => None,
         }
     }
 

@@ -47,8 +47,13 @@ impl Simulation {
         let free = failure::free_treasury(world.treasury, limits);
         let terms = (dead.as_slice(), free, rules.bankruptcy.is_some());
         let before = (locals, reports, firms, books);
-        let after = loss::share(before.clone(), paying, terms)?;
-        loss::check((&before, &after), paying, terms, month)?;
+        let spare = self.rules[0]
+            .common
+            .ventures
+            .as_ref()
+            .map(|_| world.ventures.doomed(dead.len()));
+        let after = loss::share_with(before.clone(), paying, terms, spare.as_deref())?;
+        loss::check_with((&before, &after), paying, (terms, spare.as_deref()), month)?;
         let (locals, reports, firms, books) = after;
         Ok(((locals, firms, books), reports))
     }

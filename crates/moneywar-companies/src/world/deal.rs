@@ -60,7 +60,11 @@ impl Simulation {
             None => Vec::new(),
         };
         let building = (firm_rules, deals, food.build_months);
-        let builds = growth::offers((firms, owners), sites, building)?;
+        // Girişim kuralında firmalar tesisin istediği adıma para vermez (§4.1).
+        let builds = match food.ventures {
+            Some(_) => Vec::new(),
+            None => growth::offers((firms, owners), sites, building)?,
+        };
         let founds = found::offers(firms, (prospects, locals), building)?;
         let seen = Observation {
             month,
