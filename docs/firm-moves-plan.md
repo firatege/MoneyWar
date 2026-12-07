@@ -13,7 +13,9 @@ benzetmesine: "Evet bunu istiyorum; plan ve güzel bir araştırma yap, taslak �
 başla." Aynı gün: "oyunda batma normal olmalı", "şirketler hiç zarar etmiyor,
 birbirlerinin önlerini de kesmeliler", "her şey çok eşit", "başta fakir bir ülkeden
 başlasın", "her turda aynı olmasın". Sonra: oyuncunun şirketi, sonra çok oyunculu
-(deterministik, aynı adımlı).
+(deterministik, aynı adımlı). 2026-12-07 akşamı iki fikir daha (kabul edildi):
+"inşaatı başka bir sektöre atsak mı" (§9) ve "lojistik var; fabrikalar lojistik yese
+harika olur; oyuna demir yolu liman ekleriz, onlar da kaynak tüketir" (§10).
 
 ## Sonuç önce
 
@@ -353,6 +355,11 @@ Yeni:
 | 3 | çıkış (seviye satışı), fiyat duruşu / boş kapasite değişken maliyette (fiyat savaşı) | rakip yenilip çekilen oyun > 0 | sepet güvencesi kırılırsa kapalı |
 | 4 | düşmanca alım, oyuncu şirketi, çok oyunculu | ayrı planlar | — |
 
+**Sıra (2026-12-07 akşamı güncellendi):** iskelet (1a, yapıldı) → girişim + yaş sırası
++ nakit kuralı + gecikme (1c, bu iş; yapım bedeli 1b yalnız ölçülür) → **inşaat
+sektörü** (§9) → yoksul başlangıç → **lojistik** (§10). Kredi (2) ve sonrası bunların
+arkasından; sahip sırayı değiştirebilir.
+
 **Güvence testleri.** Anahtar kapalıyken bütün testler aynen kalır. Anahtar
 `country.json`'da açılınca, şunlar bugün de karakter/kredi açılınca kırılıyor ve
 **fikstür kopyasına** taşınmalı (değiştirilmeden, eski kurallarla koşar):
@@ -564,3 +571,143 @@ yapma" açık bir hamle ve bazen kazanmalı (OTC'de borçsuz oyuncu).
 Okunamayan: docs.openttd.org, Victoria 3 vikisi ve forum günlük sayfaları (forum
 alıntıları arama özetlerinden). Capitalism Lab'da düşmanca alım ve OTC yapay zekâsının
 oyuncuyla aynı hamleleri kullandığı **doğrulanmadı**.
+
+## 9. İnşaat sektörü (tasarım, 2026-12-07; sıradaki iş)
+
+Sahibin sözü: "inşaatı başka bir sektöre atsak mı". Kabul edildi. Bu işte yalnız fiş
+yeri bırakıldı (§3.6: her yapım bölgenin "inşaat siparişi" adımından geçer, bugün
+sınırsız kapasiteyle hepsini hemen verir); sektörün kendisi sonraki işte yazılır.
+
+### 9.1 Ne
+
+- **Tesis.** Her bölgede bir inşaat tesisi (`construction`), öbür türlerle aynı model:
+  bölgede her türden tek tesis, seviyeli, seviyeler tek tek sahipli (bağımsız, firma,
+  devlet), yaş sırası ve zarar paylaşımı aynı.
+- **Ürünü: aylık inşaat kapasitesi** (iş yeri/ay). Mal değil, taşınmaz (`trade:
+  "local"` gibi; başka bölgeye gönderilemez). Stok tutmaz: o ay kullanılmayan kapasite
+  yanar.
+- **Girdileri** (`country.json`'da var olan mallar): kereste (`lumber`), çelik (`steel`;
+  "demir/çelik" — oyunda işlenmiş demir yalnız çelik, demir cevheri doğrudan kullanılmaz)
+  ve alet (`tools`). İşçi çalıştırır (genel iş, ücret bölgenin ücreti + prim, öbür
+  tesisler gibi).
+- **Bütün yapımlar ondan geçer:** firma girişimi, tesisin kendi büyümesi, yeniden
+  kuruluş, devlet yapımı. Her biri kendi bölgesinin kapasitesini kullanır.
+
+### 9.2 Para nereye gider (para tutar)
+
+Bugün yapım bedeli `iş yeri × iş_yeri_değeri`, `iş_yeri_değeri = genel ücret ×
+place_cost_wages` (6). Para ödeyenden tesise, tesisten "yapım" (`construction`) olarak
+çıkar ve **kimseye gitmez** (ekonomiden çıkar; `books.rs::is_cash_balanced` yalnız
+çıkışı sayar). İnşaat sektörüyle bu çıkış kapanır:
+
+```
+yapım bedeli (iş yeri başına) = inşaatın fiyatı (pazar fiyatı kuralı, öbür mallar gibi)
+inşaatın birim maliyeti = malzeme + ücret
+  malzeme = a_kereste × fiyat_kereste + a_çelik × fiyat_çelik + a_alet × fiyat_alet
+  ücret   = iş yeri başına emek × ücret
+kâr = fiyat − birim maliyet (normal marj 875)
+```
+
+Oranlar başlangıçta bugünkü bedeli verecek biçimde kurulur (başlangıç fiyatlarıyla):
+iş yeri değerinin ~%45'i ücret, ~%45'i malzeme (kereste %25, çelik %15, alet %5),
+~%10'u marj; birimler (`amount_bps`) bu paylardan ve başlangıç fiyatlarından türetilir
+(ilke: bugünkü oyunun yapım bedeli değişmesin, yalnız nereye gittiği değişsin).
+Ödeyenin parası inşaat tesisinin satışıdır; tesis ücreti hanelere, malzemeyi
+üreticilere öder, kârı sahiplerine dağıtır. Böylece para tam tutar ve denetim
+(`is_cash_balanced`) "yapım" çıkışı yerine inşaat tesisinin satışını görür.
+`place_cost_wages` (§4.5 sorusu) bu sektörde "iş yeri başına emek + malzeme" olur;
+6 ya da 12 sorusu malzeme ve emek miktarı sorusuna dönüşür.
+
+### 9.3 Sıra (kapasite yetmezse)
+
+- Ay `t`'nin siparişleri bölge bölge toplanır. Her siparişin bir **teklif fiyatı**
+  vardır (iş yeri başına): tesisin kendi büyümesi, yeniden kuruluş ve devlet liste
+  fiyatını öder; firma girişimi liste fiyatının üstünde teklif verebilir (karakterin
+  sayısı: atılgan yüksek, temkinli liste).
+- Sıra: **önce teklif fiyatı (yüksek önce), sonra tohumlu kura**
+  (`choose::draw(tie_seed, ay, (firma, bölge, tür))`; devlet ve tesis kendi numarasıyla).
+  Numara ya da geliş sırası bakılmaz (aynı adımlı çok oyunculu için şart).
+- Kapasite sırayla dağıtılır, tam seviye olarak; yetmeyen sipariş kısmen başlar,
+  kalanı kuyrukta bekler. Kuyruk her ay aynı kurala göre yeniden sıralanır (bekleyen
+  siparişe öncelik yok; isteyen teklifini artırabilir — ayrı hamle). Firmaların
+  birbirinin önünü kesmesi buradan gelir: kalabalık bölgede yüksek teklif veren önce
+  kurar, öbürünün yapımı gecikir.
+- Yapım süresi kapasitenin verildiği aydan sayılır; kuyrukta beklenen ay ayrıca.
+- Para: girişimde baştan ödenir (karar değişmez) ama inşaat tesisine **verilen
+  kapasite kadar** geçer; kuyrukta bekleyen kısmı emanette durur (firmanın varlığı
+  sayılır, kasası değil).
+
+### 9.4 Ödeyen batarsa
+
+- Emanetteki (henüz kapasite verilmemiş) para firmanın tasfiye kasasına döner, sipariş
+  silinir (`owner_bankrupt` kaydı).
+- Kapasitesi verilmiş, süren kısım biter; biten seviyeler açık artırmada firmanın
+  partisi gibi satılır (bugünkü iflas yolu; alan çıkmazsa bağımsız).
+- Bu işte (fiş yeri) emanet yok: sipariş hemen verildiği için batan firmanın süren
+  girişimi §3.6'daki kurala göre kesilir.
+
+### 9.5 Patlama ve çöküş
+
+İnşaat siparişi kereste, çelik ve alet talebidir. Yapım patlamasında bu üç malın
+talebi ve fiyatı yükselir (ormancılık, kereste, demir cevheri, kömür, çelik, alet
+zincirine yayılır); yapım kesilince inşaat tesisinin seviyeleri boş kalır (yaş
+sırasıyla zararını kuranı taşır) ve malzeme talebi düşer: çöküş zincire yayılır.
+
+### 9.6 Yapılacak (sonraki iş) ve sınırlar
+
+- Tür: `construction` (seviyeli, `trade: local`, mal yerine kapasite); fiş yeri
+  `construction::order`'ın içine kapasite, malzeme ve sıra girer; çağıranlar değişmez.
+- Ölçüm: sepet/gıda güvenceleri, kereste-çelik-alet fiyatının oynaması, kuyrukta
+  bekleyen ay, kim önce kurdu.
+- Bilinmeyen: başlangıçta inşaat tesisinin boyu (bugünkü yapım hızından: ülke
+  ortalaması ayda ~20–30 iş yeri, yoksul başlangıçta çok daha fazla) ve kapasite
+  yanarken boş seviyenin sahibine yükü.
+
+## 10. Lojistik sektörü (tasarım, sonraki aşama)
+
+Sahibin sözü: "lojistik var; fabrikalar lojistik yese harika olur; oyuna demir yolu
+liman ekleriz, onlar da kaynak tüketir".
+
+### 10.1 Bugünkü taşıma
+
+- Her taşınan malın birim başına adım ücreti var (`country.json` `goods[].trade.freight`:
+  tahıl 15, meyve 20, kömür 40, demir cevheri 40, ham petrol 30, kimyasal 25, gübre 20,
+  patlayıcı 25, plastik 20, çelik 40, alet 30, pamuk 15, kumaş 15, tomruk 30, kereste
+  20 kuruş; gıda, ısınma yakıtı, ev eşyası, giysi, mobilya yerel).
+- Yurt içi: `trade::freights` komşuluk grafında (`trade.neighbors`) en kısa yolun adım
+  sayısı × ücret. Alıcı öder (`trade.rs::total`: "taşımacıya ödenen"); para kimseye
+  gitmez (ekonomiden çıkar).
+- Yurt dışı: deniz ücreti = pazarın kapıya adımı (`foreign.markets[].steps`) × ücret,
+  iç ücret = kapıdan bölgeye yol (`trade/abroad.rs`: `sea_freight`, `inland_freight`).
+  Kapılar: Marmara, Ege, Akdeniz, Karadeniz, Doğu Anadolu, Güneydoğu Anadolu.
+
+### 10.2 Ne
+
+- **Demir yolu**: her bölgede bir tesis, ürünü kara taşıma kapasitesi (birim-adım/ay);
+  girdileri kömür, çelik, alet; işçi çalıştırır.
+- **Liman**: kıyı bölgelerinde (Marmara, Ege, Akdeniz, Karadeniz) bir tesis, ürünü
+  ithalat/ihracat kapasitesi (birim/ay); girdileri kömür (yakıt; oyunda ayrı gemi yakıtı
+  malı yok, ısınma yakıtı hanelere yerel) ve kereste. Doğu ve Güneydoğu kara kapısı olarak
+  kalır (demir yolu taşır).
+- **Tesisler taşıma "yer":** bir gönderi, yolundaki her bölgenin demir yolundan adım
+  başına birim kapasite kullanır; yurt dışı gönderi kapı bölgesinin limanından.
+- **Eşleme:** bugünkü adım ücreti demir yolunun **taban fiyatı** olur (birim-adım
+  başına, mal başına bugünkü sayı); alıcının ödediği taşıma ücreti demir yolunun
+  satışıdır, ücret ve girdi olarak ekonomiye döner (bugünkü çıkış kapanır, §9.2 gibi).
+  Deniz ücreti limanın fiyatı, iç ücret demir yolunun.
+
+### 10.3 Kapasite aşılınca (önerim, sahibe)
+
+**Mal durmaz, taşıma pahalanır.** Kapasite aşılınca ücret pazar fiyatı kuralıyla
+(doluluk yükseldikçe adım adım) artar; gönderi yine gider. Sebep: sepet bölgeler arası
+gönderiye bağlı (meyve yalnız Akdeniz, Ege, Karadeniz'de yetişiyor; kömür yalnız
+Karadeniz'de; demir İç ve Doğu Anadolu'da). Kapasite sert sınır olursa bir demir yolu
+darboğazı gıda ve ısınmayı keser ve sepet güvencesi kırılır. Pahalı taşıma ise
+uzaktaki alıcıyı yerel ya da yakın satıcıya iter (bugünkü "en ucuz varış" kuralı
+zaten bunu yapar), demir yolu kârlanır ve kurulur. Sert sınır yalnız bilinçli bir
+şok olarak (grev, kaza) ayrıca düşünülebilir.
+
+### 10.4 Sıra
+
+İnşaat sektöründen ve yoksul başlangıçtan sonra (§6). Fiş yeri: `trade::freights`
+ve `abroad` ücretleri tek bir "taşıma fiyatı" adımından okunur hale getirilir.
